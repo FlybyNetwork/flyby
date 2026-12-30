@@ -30,6 +30,8 @@ let ledger = 0;
 let status: Place | undefined;
 let hub: Hub | undefined;
 let hasCallers = false;
+/** Apps that still named another session when they were asked. */
+let behind: Record<string, string> = {};
 
 const bars = Array.from({ length: BARS }, () => document.createElement("i"));
 $("bars").replaceChildren(...bars);
@@ -227,6 +229,12 @@ function take(entries: Entry[], latest: number, done: boolean) {
   }
 }
 
+const missing = (e: unknown) => console.warn("Names are missing:", e);
+async function nameApps(apps?: Record<string, string>) {
+  behind = {};
+  behind = await learnApps(status!, named, apps).catch((e) => (missing(e), {}));
+}
+
 showReadings(1000);
 const callers = showCallers();
 void watchChange($("keys"), onSession);
@@ -241,6 +249,7 @@ onLedger((l) => {
   if (!l) return;
   ledger = Math.max(ledger, l.sequence);
   drawBars();
+  if (Object.keys(behind).length) void nameApps(behind);
 });
 onSession(async (s, crowded) => {
   if (s && status && hasMoved(status, s.status)) return location.reload();
@@ -261,8 +270,7 @@ onSession(async (s, crowded) => {
   status = found;
   hub = openHub(status.network, status.hub);
   $("hub").append("The hub contract: ", link(pageOf(status.hub), status.hub));
-  const missing = (e: unknown) => console.warn("Names are missing:", e);
   learnNames(status).then(named, missing);
-  learnApps(status, named).catch(missing);
+  void nameApps();
   void readHub(status, take);
 });

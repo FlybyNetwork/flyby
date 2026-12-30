@@ -43,9 +43,9 @@ export async function learnNames(status: Pick<Status, "network" | "tokens">) {
   return contracts;
 }
 
-/** Our own apps go by the names that the foot of the page has. */
-export function learnApps({ hub }: Pick<Status, "hub">, learned: () => void) {
-  return homes(APPS, hub, (address, app) => {
+/** Our own apps go by the names that the foot of the page has. Returns those to ask again. */
+export function learnApps(session: Pick<Status, "hub" | "operator">, learned: () => void, apps = APPS) {
+  return homes(apps, session, (address, app) => {
     known.set(address, document.querySelector(`footer [data-app="${app}"]`)!.textContent!);
     learned();
   });

@@ -8,10 +8,12 @@ test("the status page's title says that everything answers only if each part doe
   // Such as Tapline while its XLM board is closed.
   assert.equal(says(true, null), "Everything answers");
   assert.equal(says(true, undefined), "Checking");
-  assert.equal(says(true, "moving"), "B is being moved to the new session");
-  assert.equal(says("moving", "moving", null), "2 apps are being moved to the new session");
-  assert.equal(says("moving", undefined), "Checking");
-  assert.equal(says(false, "moving", undefined), "A has a problem");
+  assert.equal(says(true, "behind", "stopped", undefined), "B isn't on this session yet");
+  assert.equal(says("behind", "behind", null), "2 apps aren't on this session yet");
+  assert.equal(says(false, "behind", undefined), "A has a problem");
+  assert.equal(says(true, "stopped", null), "B takes nothing new right now");
+  assert.equal(says("stopped", "stopped"), "2 apps take nothing new right now");
+  assert.equal(says("stopped", undefined), "Checking");
   assert.equal(says(false, true, false), "A and C have a problem");
   assert.equal(says(false, false, false), "A, B and C have a problem");
   assert.equal(says(false, false, false, false), "A, B and 2 others have a problem");
