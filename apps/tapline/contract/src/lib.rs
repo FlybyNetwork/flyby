@@ -59,6 +59,9 @@ const ENOUGH: usize = 3;
 pub const WAIT: u64 = 50 * MS;
 /// If none came in this time, the stake goes back. No column starts before that, as `lead` is a second or more.
 pub const PATIENCE: u64 = SECOND;
+/// A tap can pay more than at the odds it came at only if it is decided this soon, and before its column starts. Whoever could
+/// wait and see where the price goes would first decide the tap that wins, and give it what the room leaves.
+pub const RAISED: u64 = 2 * SECOND;
 /// The most that a tap can ask of its odds, in hundredths of those it comes at: it is refused if it asks for more. Else it would
 /// count mainly when they rose.
 pub const KEPT_ODDS: u32 = 80;
@@ -130,7 +133,7 @@ pub struct Share {
     pub jumpy: u64,
     /// The most hundredths that a box pays. `odds::MOST` at most, or half of that for columns that start within `odds::SOON`.
     pub most: u64,
-    /// While the slow average is more than this, in millionths of the price, all boxes pay `cut` hundredths less.
+    /// While the fast or the slow average is more than this, in millionths of the price, all boxes pay `cut` hundredths less.
     pub wild: u64,
     pub cut: u64,
     /// And so many hundredths less while the markets that the price is made from are far apart.
@@ -594,7 +597,8 @@ impl Tapline {
 
     /// What a tap that waited pays by the price it was to wait for, whenever that is asked: at the odds of then, unless they
     /// are under the least its player takes. What is set aside for it is always there. If the odds rose, it pays as much
-    /// more as the column's room, its player's part of that and the most for a box leave. None if the stake goes back.
+    /// more as the column's room, its player's part of that and the most for a box leave, but nothing if this is asked too late,
+    /// see `RAISED`. None if the stake goes back.
     fn decide(
         &mut self,
         config: &Config,
@@ -602,6 +606,7 @@ impl Tapline {
         place: &Place,
         tap: &Tap,
         wait: &Wait,
+        now: u64,
     ) -> Option<i128> {
         let Place {
             column,
@@ -625,7 +630,8 @@ impl Tapline {
             let room = has_part.then(|| rooms.at(&wait.is_above).get());
             let part = room.unwrap_or(0) / SHARE - self.won(player, wait.is_above, column);
             let more = part.min(config.most_payout - tap.payout - wait.payout - paid);
-            payout.min(wait.payout + more.max(0))
+            let is_late = now >= starts(column).min(wait.came + RAISED);
+            payout.min(wait.payout + if is_late { 0 } else { more.max(0) })
         });
         if payout.is_some_and(|payout| payout > wait.payout) {
             self.claim(player, wait.is_above, column);
@@ -676,7 +682,7 @@ impl Tapline {
                 self.set_aside(&player, wait.is_above, column, wait.stake - wait.payout);
                 Some(wait.stake)
             } else {
-                self.decide(config, market, place, &tap, &wait)
+                self.decide(config, market, place, &tap, &wait, now)
             };
             if let Some(payout) = payout {
                 tap.stake += wait.stake;
@@ -1069,9 +1075,8 @@ impl Tapline {
     }
 
     /// Decides the taps on these boxes whose price came, see `tap`. Anyone may call this for anyone. When they do matters only to
-    /// how much more a tap pays if its odds rose: that is as much as the column has room for by then, and nothing once its player
-    /// has tapped in the column that comes `COLUMNS` later. If no price came within
-    /// `PATIENCE`, the stake goes back. Once the feed no longer knows, a tap counts at its stake: a hit brings no more than that.
+    /// how much more a tap pays if its odds rose: that is as much as the column has room for by then, and nothing `RAISED` after
+    /// it came or once its column has started. If no price came within `PATIENCE`, the stake goes back. Once the feed no longer knows, a tap counts at its stake: a hit brings no more than that.
     pub fn land(&mut self, taps: Vec<Place>) {
         let config = self.config.get();
         let now = *get_block_timepoint();

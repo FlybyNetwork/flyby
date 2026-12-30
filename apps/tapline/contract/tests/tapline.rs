@@ -3024,6 +3024,66 @@ fn taps_that_share_little_room_pay_no_less_than_they_came_at_whoever_is_decided_
     assert_eq!(paid[..2], paid[2..]);
 }
 
+/// What a price raised goes to whichever of a player's taps is decided first, as long as nobody can know which of them wins.
+#[test]
+fn nobody_can_wait_for_the_touch_and_then_pick_the_tap_that_gets_more() {
+    let start = 10_000;
+    // When both taps came, and when they are decided, in milliseconds before or after the first of two columns starts.
+    let cases = [
+        (0, 100, true),
+        (0, 1999, true),
+        (0, 2000, false),
+        (0, start - 1, false),
+        (0, start + 1500, false),
+        (start - 1001, start - 1, true),
+        (start - 1001, start, false),
+    ];
+    for (came, at, is_raised) in cases {
+        let decided = [[1, 2], [2, 1]].map(|order| {
+            let g = Game::new();
+            g.open(2);
+            for ms in (500..came).step_by(500) {
+                g.price(ms, PRICE + ms as u64 / 500 % 2 * WOBBLE);
+            }
+            g.wait((g.column * COLUMN * SECOND) + came as u64 * MS);
+            let part = g.room(2).unwrap() / 4;
+            let board = g.board(2);
+            for ahead in [1, 2] {
+                // Each would win two fifths of what one player may win here.
+                let stake = part * 40 / (board[6 + ahead] as i128 - 100);
+                g.tap("alice", 2, ROW_NOW + ahead as u64, stake, 0)
+                    .assert_success();
+                g.next_block_alone();
+            }
+            g.waiting.take();
+            let had = [1, 2].map(|ahead| g.tap_of("alice", 2, ROW_NOW + ahead).unwrap());
+            g.wait(g.now.get() + WAIT);
+            g.push(PRICE - 2 * ROW);
+            g.wait((g.column * COLUMN * SECOND) + at as u64 * MS);
+            for ahead in order {
+                let landed = g.land(vec![place(&g, "alice", 2, ROW_NOW + ahead)]);
+                assert_eq!(events(&landed).0.len(), 1);
+                g.next_block_alone();
+            }
+            let held = g.balance("tapline");
+            assert_eq!(
+                held,
+                g.free() + g.rooms(2).unwrap().iter().sum::<i128>() + g.totals().owed
+            );
+            [1, 2].map(|ahead| {
+                let more = g.tap_of("alice", 2, ROW_NOW + ahead).unwrap().payout;
+                more - had[ahead as usize - 1].waits[0].payout
+            })
+        });
+        if is_raised {
+            assert!(decided[0][0] > decided[1][0], "{came} {at}: {decided:?}");
+            assert!(decided[0][1] < decided[1][1], "{came} {at}: {decided:?}");
+        } else {
+            assert_eq!(decided, [[0, 0]; 2], "{came} {at}");
+        }
+    }
+}
+
 /// Who sees an exchange before the feed does gains nothing by a price that is posted after the tap, but made of offers from before it.
 #[test]
 fn a_tap_waits_for_a_price_of_offers_that_are_newer_than_it() {
@@ -3638,7 +3698,8 @@ fn a_tap_pays_the_same_in_whatever_order_all_is_called() {
             g.settle("alice", 2, row);
             g.next_block_alone();
             let won = g.balance("alice") - FUND + 100;
-            assert!(won > seen * 11 / 10, "{order:?}: {won}, seen at {seen}");
+            // It closes only once it has started, when what rose brings nothing more.
+            assert_eq!(won, seen, "{order:?}");
             paid.push(won);
         }
     }
