@@ -141,7 +141,7 @@ test("a square that is not on sale beside others that are shows a dash, the pric
   assert.equal(lines(3.2), lines(2.8) - 1, "nor on to now, once none has come for as long");
 });
 
-test("a square of the player's says what one more tap on it pays if there is room, and else what it cost", (t) => {
+test("an open square says what it cost and what it pays, and what one more tap pays now if there is room", (t) => {
   browser(t);
   const words: string[] = [];
   const pen: object = new Proxy({}, {
@@ -153,18 +153,20 @@ test("a square of the player's says what one more tap on it pays if there is roo
     const chart = new Chart(canvas as unknown as HTMLCanvasElement, PAIR, new Heights(PAIR.row), () => {});
     const first = 340_000_002, now = (first * COLUMN - 3) * 1000;
     const board: Board = { column: first, lines: Array.from({ length: COLUMNS }, () => ({ height: ROW, row: 5992, pays: Array<number>(ROWS).fill(632) })) };
-    const mark = { column: first + ahead, row: 6000, stake, payout, counts: { stake, payout }, waits: [], state: "open", opened: 1 };
+    const mark = { column: first + ahead, row: 6000, stake, payout, counts: { stake, payout }, waits: [], state: "open" };
     words.length = 0;
     for (let i = 0; i < 2; i++) {
       Object.assign(chart, { drawn: performance.now() - 200 });
       chart.draw({ now, prices: [{ at: now, price: 60_005 }], board, marks: [mark].values(), marked: () => true, others: [].values(), lead: 1000 } as unknown as Parameters<Chart["draw"]>[0]);
     }
-    return [...new Set(words.filter((word) => /for|tap|max/.test(word)))];
+    const from = words.findLastIndex((word) => word.includes(payout.toFixed(2)));
+    return words.slice(from).filter((word) => /for|now:|max|^\$/.test(word));
   };
-  assert.deepEqual(says(1440, { stake: 1, payout: 6.4 }), ["tap again: 6.32×"]);
-  assert.deepEqual(says(1000, { stake: 1, payout: 6.4 }), ["for $1"], "no room for it");
-  assert.deepEqual(says(1440, { stake: 5, payout: 499.9 }), ["for $5 · max"]);
-  assert.deepEqual(says(1440, { stake: 1, payout: 6.4, ahead: -1 }), ["for $1"], "none can be added");
+  assert.deepEqual(says(1440, { stake: 1, payout: 6.4 }), ["$6.40", "$1 for ", "now: 6.32×"]);
+  assert.deepEqual(says(1440, { stake: 22, payout: 103.4 }), ["$103.40", "$22 for ", "now: 6.32×"], "several taps");
+  assert.deepEqual(says(390, { stake: 1, payout: 6.4 }), ["$6.40", "$1 for"], "no room for more");
+  assert.deepEqual(says(1440, { stake: 5, payout: 499.9 }), ["$499.90", "$5 for ", "max"]);
+  assert.deepEqual(says(1440, { stake: 1, payout: 6.4, ahead: -1 }), ["$6.40", "$1 for "], "none can be added");
 });
 
 test("a tap goes by the odds that were seen or read out, and nobody buys far from those", (t) => {

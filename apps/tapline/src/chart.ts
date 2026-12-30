@@ -7,6 +7,8 @@ export const PAST = 14;
 export const ROWS = 17;
 /** About how many show. */
 const SHOW = 9;
+/** "$1 for $2.90" stands on one line if its letters are this high or higher, in pixels. */
+const LEAST_LINE = 12;
 /** Pixels that a row has at least: under a finger, or under a mouse. */
 const LOWEST = matchMediaOf("(pointer: coarse)") ? 44 : 26;
 /** The tests have no browser. */
@@ -960,7 +962,7 @@ export class Chart {
     };
   }
 
-  /** What a square of the player's says: the sum, and what it is. */
+  /** What a square of the player's says: "$1 for $2.90" and what one more tap on it pays now, or how it ended. */
   private caption(mark: Mark, width: number, height: number, text: number, at: number) {
     const { column, row, stake, state, dropped, why, opened } = mark;
     // The odds may have moved until it landed, and the sum goes there.
@@ -971,30 +973,44 @@ export class Chart {
     const { x, y, won, tone, solid } = this.looks(mark, at);
     const { sign } = this;
     const sum = dropped ? `${sign}${exactly(stake)}` : won ? `+${sign}${exactly(payout)}` : state === "lost" ? `−${sign}${stake.toFixed(2)}` : `${sign}${exactly(state === "back" ? stake : payout)}`;
-    const costs = `${sign}${stake % 1 ? stake.toFixed(2) : stake}`;
+    const isRunning = !dropped && (state === "sending" || state === "open");
+    const costs = isRunning ? `${sign}${stake % 1 ? stake.toFixed(2) : stake} for ` : "";
     // What one more tap on it pays, while there is room for one.
     const now = this.isOnSale(column) ? payAt(this.board, column, row) : 0;
     const isFull = sign && mark.payout + (Math.min(...STAKES) * Math.max(now, 105)) / 100 > MOST_PAYOUT;
-    const more = isFull ? [`for ${costs} · max`, `${costs} · max`] : now ? [`tap again: ${(now / 100).toFixed(2)}×`] : [];
-    const fits = (words: string) => words.length * 0.61 * 10 <= width - 9;
-    const forIt = [...more, `for ${costs}`].find(fits) ?? costs;
-    const words = dropped ? (why ?? "refused") : { sending: why ?? forIt, open: forIt, hit: "touched", won: "paid", lost: "missed", back: "returned" }[state];
-    const hasWords = height > 3.2 * text;
-    const size = Math.min(text, (width - 8) / (sum.length * 0.62));
-    const left = x + (width - sum.length * this.figure(size)) / 2;
+    const more = isFull ? "max" : now ? `now: ${(now / 100).toFixed(2)}×` : "";
+    const sized = (words: string, sides = 12) => (width - sides) / (words.length * 0.62);
+    // The size goes by where the sum ends, so that it holds while that counts.
+    const whole = Math.min(text, sized(costs + sum), sized(`${costs}${sign}${exactly(mark.payout)}`));
+    const isOneLine = !!costs && whole >= Math.min(text, LEAST_LINE);
+    const words = dropped ? (why ?? "refused") : { sending: why ?? (isOneLine ? more : costs.trim()), open: isOneLine ? more : costs.trim(), hit: "touched", won: "paid", lost: "missed", back: "returned" }[state];
+    const hasWords = !!words && height > 3.2 * text;
+    // What it cost stands above what it pays, and all else below.
+    const isAbove = words === costs.trim();
+    const size = isOneLine ? whole : Math.min(text, sized(sum, 8));
     const small = Math.min(Math.max(10, text * 0.72), (width - 9) / (words.length * 0.61));
+    const middle = y + height / 2;
+    const before = isOneLine ? costs : "";
+    const left = x + (width - (before + sum).length * this.figure(size)) / 2;
     const say = (colour: string, much: number) => {
       if (!much) return;
       pen.globalAlpha = much;
       pen.fillStyle = colour;
-      this.font(size, 600);
       pen.textAlign = "left";
       pen.textBaseline = "middle";
-      pen.fillText(sum, left, y + height / 2 - (hasWords ? text * 0.5 : 0));
+      const line = middle + (hasWords ? text * (isAbove ? 0.5 : -0.5) : 0);
+      this.font(size, 600);
+      pen.fillText(sum, left + before.length * this.figure(size), line);
+      if (before) {
+        this.font(size, 500);
+        pen.globalAlpha = much * 0.85;
+        pen.fillText(before, left, line);
+        pen.globalAlpha = much;
+      }
       if (!hasWords) return;
       this.font(small, 500);
       const across = words.length * this.figure(small);
-      pen.fillText(words, x + (width - across) / 2, y + height / 2 + text * 0.75);
+      pen.fillText(words, x + (width - across) / 2, middle + text * (isAbove ? -0.75 : 0.75));
     };
     if (won) say(colours["on-mark"], 1);
     else say(isUp ? colours.win : colours["on-mark"], solid), say(isUp ? colours.win : tone, 1 - solid);
