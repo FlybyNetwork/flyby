@@ -439,6 +439,8 @@ async function read() {
 }
 
 function show({ mine, approved, found, place, before }: Awaited<ReturnType<typeof read>>) {
+  // It was read before the program here started, and another tab has opened a later one.
+  if (running && place?.session !== running.session) return void again();
   const ran = isOpen(), was = session, its = place?.session;
   // Money came from elsewhere, so it isn't spent any more.
   if (found && now && its === was && found.left > now.left) stopped = undefined;
@@ -663,6 +665,7 @@ on("add", "Adding to the budget", async () => {
   stopped = undefined;
   // What it changed is read while the next button works again.
   void again();
+  if (session !== place.session) return "The money is in the budget that you added it to. This page now shows one that another tab opened since.";
   return isOn() || !isOurs() || isTaken ? `The ${many() ? "programs have" : "program has"} more to spend now.` : `The money is in. Start the ${programs()} to go on.`;
 });
 on("run", "", async () => {

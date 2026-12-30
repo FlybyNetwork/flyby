@@ -678,6 +678,29 @@ test("each press goes to the budget on the page with its own terms, also if anot
   await until(() => spending === 0);
 });
 
+test("a program that starts is not held up by a later budget that the page was just reading", async () => {
+  await visit(running(), mine);
+  others = { 7: running(), 8: { ...running(), left: 3n * TOKEN } };
+  place = { ...mine, id: 1n, session: 8n };
+  const late = await watch.read();
+  await part("run").click();
+  await until(() => spending === 1);
+  watch.show(late);
+  assert.equal(await mayPay(), true);
+  await part("run").click();
+  await until(() => spending === 0);
+});
+
+test("money that is added is said to be in the budget it went to, also if the page shows a later one since", async () => {
+  await visit(waiting(), mine, { fund: async () => {
+    others = { 7: running(), 8: running() };
+    place = { ...mine, id: 1n, session: 8n, keys: [new Uint8Array(32).fill(1)] };
+    await again();
+  } });
+  await part("add").click();
+  assert.equal(text("notice"), "The money is in the budget that you added it to. This page now shows one that another tab opened since.");
+});
+
 test("after a reload the program goes on, also if the clock here is fast", async () => {
   ahead = 300_000;
   await visit(running(), mine, {}, "7");
