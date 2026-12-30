@@ -595,7 +595,10 @@ test("what a player won from another is on the hub, with the council's signature
   await until("both to be found right", () => members.every((m) => !m.report().open));
   assert(["one", "two"].every((name) => !unsignedIn(join(root, name)).some(({ body }) => both.includes(fromText(body).results?.block))));
   // While Stellar takes a question and never answers it, one that is right doesn't hide one that is wrong after it, and isn't lost by that.
-  const hanging = t.mock.method(rpc.Server.prototype, "simulateTransaction", () => new Promise<never>(() => {}));
+  const silence = Promise.withResolvers<never>();
+  const hanging = t.mock.method(rpc.Server.prototype, "simulateTransaction", () => silence.promise);
+  // The session may ask meanwhile too, every five minutes, and its stop waits for that. The library gives such a question up after 30 seconds.
+  t.after(() => silence.reject(new Error("fetch failed")));
   const first = await tip();
   await assert.rejects(ask(first, won4()), /Only 1 of 3 signatures/);
   const second = await tip(), then = performance.now();
