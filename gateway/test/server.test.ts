@@ -793,9 +793,17 @@ test("a session that is full still lets players cash out, and do nothing else", 
   const { params } = JSON.parse(body);
   await fetch("http://127.0.0.1:9625/rpc", { method: "POST", headers, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getChainTip", params: { ...params, as: "sendTransaction" } }) });
   assert.match(await again(), /run out of room/);
-  // Nor does it take one now that never ran, though it was sent before.
+  // Nor does it take one now that never ran, though it was sent before, once the engine has forgotten it. That is after 50 blocks,
+  // which take a second or ten.
   body = refusedOnce;
-  await sleep(3000);
+  const { before: transactionHash } = options.journal.exits(JSON.parse(body).params, waysOut([], listed));
+  assert(transactionHash);
+  let known = "retry";
+  for (const end = Date.now() + 60_000; known === "retry" && Date.now() < end; await sleep(50)) {
+    const asked = await fetch(options.node, { method: "POST", headers, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getTransactionStatus", params: { transactionHash } }) });
+    known = (await asked.json()).result.status;
+  }
+  assert.equal(known, "unknown");
   assert.match(await again(), /run out of room/);
   await left(99n);
 
