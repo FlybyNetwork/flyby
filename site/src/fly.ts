@@ -30,6 +30,8 @@ const WALLET_LOOK = {
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const notice = noticeOn($("notice"));
 let trip: Trip | undefined;
+/** Whether Stellar may have been asked to lock the trip's counter. Before that, another account can still take its place. */
+let isSent = false;
 /** For watching: a page left open must not keep the session at full speed. */
 let quiet: Flyby;
 /** Below nought while it is not known. */
@@ -101,8 +103,8 @@ function show() {
   able($("commit"), !busy && onSessionNow !== onStellar);
   able($("home"), !busy);
   if (quiet) for (const id of ["go", "own"]) able($(id), !busy);
-  // A trip that did not get away is tried again with the account it began with.
-  $("own").hidden = trip !== undefined || !$("practice").hidden;
+  // A trip that did not get away is tried again with the account it began with, or with a wallet, which needs nothing of Stellar's faucet.
+  $("own").hidden = trip ? busy || isSent : !$("practice").hidden;
   showLast();
 }
 
@@ -299,7 +301,7 @@ async function goOn(flying: Trip, contracts: Contracts) {
 
 /** After a reload. */
 function pickUp(flying: Trip, contracts: Contracts) {
-  [trip, onStellar] = [flying, -1n];
+  [trip, onStellar, isSent] = [flying, -1n, true];
   return step(
     LOOKING,
     async () => {
@@ -321,6 +323,7 @@ function sendUp(flyby: Flyby, contracts: Contracts, wallet?: StellarSigner) {
   return step(
     wallet ? "Preparing your counter" : again || (trip && keptOf(contracts, trip)) ? LOOKING : "Making you a test account on Stellar",
     async () => {
+      if (wallet && !isSent) trip = undefined;
       if (!trip) {
         $("log").replaceChildren();
         // What Stellar still tells of the last flight is not about this one.
@@ -329,6 +332,7 @@ function sendUp(flyby: Flyby, contracts: Contracts, wallet?: StellarSigner) {
         notice.forget();
         trip = again ?? ((!wallet && spare) || new Trip(flyby, contracts, wallet));
         spare = undefined;
+        isSent = again !== undefined;
         show();
       }
       if (!keptOf(contracts, trip)?.wasUp) void practise(trip);
@@ -345,6 +349,7 @@ function sendUp(flyby: Flyby, contracts: Contracts, wallet?: StellarSigner) {
         throw new Told("Another tab has just started a counter. Reload this page to see it.");
       }
       beganAt = Date.now();
+      isSent = true;
       hero.leave(String(onStellar));
       await trip.handOver();
       keep(contracts, trip, true);

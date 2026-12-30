@@ -72,6 +72,8 @@ class Part {
   contains(part: unknown): boolean { return this === part || this.children.some((child) => child.contains(part)); }
 }
 
+const WALLET = { publicKey: () => "WALLET" };
+
 /** What the practice counter has on the session, for each key. */
 const practised = new Map<string, bigint>();
 
@@ -96,6 +98,7 @@ async function open(t: Parameters<typeof mocked>[0], store: Map<string, string> 
     async add() { practised.set(this.name, (practised.get(this.name) ?? 0n) + 1n); }
     async read() { this.count = practised.get(this.name) ?? 0n; }
   }
+  const trips: Trip[] = [];
   class Trip {
     flyby = flyby;
     fund = async () => {};
@@ -105,6 +108,7 @@ async function open(t: Parameters<typeof mocked>[0], store: Map<string, string> 
     key: Uint8Array;
     constructor(_: unknown, __: unknown, owner = Keypair.random(), key = new Uint8Array(32)) {
       [this.owner, this.key] = [owner, key];
+      trips.push(this);
     }
     prepare = async () => prepares;
     async there() { return this.delegation === undefined ? 0n : 5n; }
@@ -122,6 +126,7 @@ async function open(t: Parameters<typeof mocked>[0], store: Map<string, string> 
     [beside("./shell.ts"), {}],
     [beside("./hero.ts"), { hero: new Proxy({}, { get: () => () => {} }) }],
     [beside("../../apps/moved.ts"), { whenMoved() {} }],
+    [beside("../../apps/wallet.ts"), { WalletError, connect: async () => WALLET }],
     [beside("./practice.ts"), { Practice }],
     [beside("../../apps/starter/src/trip.ts"), { TIMER: {}, Trip }],
     [beside("./ledger.ts"), { BACK: 720, readHub: (_: unknown, on: typeof take) => (take = on)([], ledger) }],
@@ -133,7 +138,7 @@ async function open(t: Parameters<typeof mocked>[0], store: Map<string, string> 
   await sleep(20);
   const at = (id: string) => page.get(id)!;
   const press = async (id: string) => { at(id).onclick(); await sleep(20); };
-  return { at, press, take, hold: (until: Promise<void>) => (prepares = until), holdLock: (until: Promise<void>) => (handOver = until), last: () => (at("last").hidden ? undefined : at("steps").children.map((line) => [line.textContent, line.children[1]!.children[0]?.href])) };
+  return { at, press, take, trips, hold: (until: Promise<void>) => (prepares = until), holdLock: (until: Promise<void>) => (handOver = until), last: () => (at("last").hidden ? undefined : at("steps").children.map((line) => [line.textContent, line.children[1]!.children[0]?.href])) };
 }
 
 const tx = (letter: string) => letter.repeat(64);
@@ -243,6 +248,31 @@ test("a wallet that says no doesn't bring its button to the place of the practic
   assert.deepEqual([controls(page), page.at("own").hidden], [["practice", "use"], true]);
   await page.press("use");
   assert.equal(page.at("own").hidden, false);
+});
+
+test("a counter whose account the faucet refused can be started with a wallet, and one that may be locked cannot", async (t) => {
+  const store = new Map<string, string>();
+  const page = await open(t, store);
+  const { promise, reject } = Promise.withResolvers<void>();
+  page.hold(promise);
+  await page.press("go");
+  assert.equal(page.at("own").hidden, true, "it's still being tried");
+  reject(new Error("Friendbot refused: 429"));
+  await sleep(20);
+  assert.deepEqual([controls(page), page.at("own").hidden, page.at("own").disabled, store.size], [["practice", "use"], false, false, 0]);
+  // It's below the practice, so that this doesn't move.
+  const html = readFileSync(new URL("../fly/index.html", import.meta.url), "utf8");
+  assert(html.indexOf('id="own"') > html.indexOf('id="try"'));
+
+  const lock = Promise.withResolvers<void>();
+  page.holdLock(lock.promise);
+  page.hold(Promise.resolve());
+  await page.press("own");
+  assert.deepEqual([page.trips.length, page.trips.at(-1)!.owner], [2, WALLET]);
+  assert.equal(page.at("own").hidden, true);
+  lock.reject(new Error("no answer"));
+  await sleep(20);
+  assert.equal(page.at("own").hidden, true, "it may be locked");
 });
 
 test("a reload while the counter is being locked goes on with the practice, and one after it does not", async (t) => {
