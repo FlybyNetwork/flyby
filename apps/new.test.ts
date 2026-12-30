@@ -130,7 +130,8 @@ test("an app that couldn't be copied whole is taken away again", () => {
 
 test("an app whose install somebody stops is taken away again", async () => {
   const copy = join(at, "copy"), app = join(copy, "apps/trial"), began = join(at, "began");
-  writeFileSync(join(at, "bin/npm"), `#!/bin/sh\ntouch "${began}"\nexec sleep 20\n`, { mode: 0o755 });
+  // The shell makes the file itself, as it goes on after a Ctrl-C that comes just when a program such as touch ends.
+  writeFileSync(join(at, "bin/npm"), `#!/bin/sh\n: > "${began}"\nexec sleep 20\n`, { mode: 0o755 });
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
     rmSync(app, { recursive: true, force: true });
     rmSync(began, { force: true });
