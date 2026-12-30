@@ -822,8 +822,8 @@ test("a member killed before it compared its blocks does so when it is back", as
 test("a member goes on after a power cut that left some of its files older than others", async () => {
   const dir = join(root, "cut"), files = (name: string) => readdirSync(name).filter((file) => /^(seen|results)\.db|^engine$/.test(file));
   /** Runs it until it is some blocks further, and says from where it went on. */
-  const runs = async (height = existsSync(join(dir, "seen.db")) ? read().height : 1) => {
-    const from = log.length;
+  const runs = async () => {
+    const from = log.length, { height } = existsSync(join(dir, "seen.db")) ? read() : { height: 1 };
     const member = await watch("cut", 9668);
     try {
       await until("more blocks", () => member.state === "stopped" || (member.state === "watching" && member.report().block > height + 40));
@@ -865,16 +865,31 @@ test("a member goes on after a power cut that left some of its files older than 
     else assert.ok(from >= newer - 1, `${which}: from ${from}, with ${older} and ${newer}`);
   }
 
-  // One that lost something of its state has the same blocks. The next one that it makes gives that away, and it begins again.
-  const wrong = randomBytes(32);
-  tamper = (blocks) => blocks.map((b) => (b.height > newer + 60 ? { ...b, storageHash: toBase58(wrong as Uint8Array as Parameters<typeof toBase58>[0]) } : b));
-  try {
-    const lost = await watch("cut", 9668, { session: `${shown}lies/` });
-    await until("the other state", () => /The state after block \d+ came out differently/.test(lost.why ?? "")).finally(() => lost.stop());
-  } finally {
-    tamper = (blocks) => blocks;
+  // A folder that lost something can come out differently in the first blocks that it makes, or only in its state. Nobody is blamed before a new one does too.
+  const other = randomBytes(32), otherHash = toBase58(other as Uint8Array as Parameters<typeof toBase58>[0]);
+  const ends = async () => {
+    const from = log.length, lost = await watch("cut", 9668, { session: `${shown}lies/` });
+    await until("the difference", () => lost.why).finally(() => lost.stop());
+    return { why: lost.why!, isBlamed: log.slice(from).some((e: any) => e.name === "cut" && e.kind === "disagrees") };
+  };
+  for (const [what, says] of [["eventsHash", /its calls make something else/], ["storageHash", /another state/]] as const) {
+    const { height } = read();
+    tamper = (blocks) => blocks.map((b) => (b.height > height ? { ...b, [what]: otherHash } : b));
+    try {
+      const old = await ends();
+      assert.match(old.why, says);
+      assert.match(old.why, /may have lost something/);
+      assert(!old.isBlamed && !existsSync(join(dir, "differs.json")));
+      const fresh = await ends();
+      assert.match(fresh.why, says);
+      assert.doesNotMatch(fresh.why, /may have lost something/);
+      assert(fresh.isBlamed && existsSync(join(dir, "differs.json")));
+    } finally {
+      tamper = (blocks) => blocks;
+    }
+    assert.equal(await runs(), 1);
+    rmSync(join(dir, "differs.json"));
   }
-  assert.equal(await runs(1), 1);
 });
 
 test("a member stops for good when a block is not what its calls make", async () => {

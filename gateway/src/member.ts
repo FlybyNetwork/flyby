@@ -750,7 +750,7 @@ export async function startMember(options: MemberOptions) {
     const port = engineAddress(session.port);
     const stellar = new Arrivals(seen, hub, session.operator, openRpc(options.stellar), options.report, options.isWitness ? WITNESS_REST_MS : undefined, options.isWitness);
     isStarting = true;
-    const { client, tip } = await startEngine(session).finally(() => (isStarting = false));
+    let { client, tip, isOld } = await startEngine(session).finally(() => (isStarting = false));
     following = { client, hub, stellar, session, books: openBooks(node!.url, resultsFile, tokens) };
     // Only the whole session again gives it that count.
     if (seen.from === 1) await following.books.count(1n).catch((e) => {
@@ -910,16 +910,24 @@ export async function startMember(options: MemberOptions) {
         // In small steps, so that what they hold is signed soon.
         for (let i = 0; i < blocks.length; i += STEP) {
           const some = blocks.slice(i, i + STEP);
-          await runAgain(client, node!.url, some, tip, options.isWitness ? async (height) => {
-            doubted = `Block ${height} came out differently, and the session has not given it again since`;
-            const [again] = await after(height - 1);
-            doubted = undefined;
-            return again;
-          } : undefined);
           const last = some.at(-1)!;
-          // A folder that lost something in a power cut can have the right blocks and another state, and may touch that only much later.
-          if (tip > 1 && last.height > tip && seen.isAlike && !options.isWitness && hex(await stateAfter(client, BigInt(last.height))) !== hex(fromBase58(last.storageHash, 32))) {
-            throw new Unfit(`The state after block ${last.height} came out differently than in the session, though its calls and events are the same`);
+          try {
+            await runAgain(client, node!.url, some, tip, options.isWitness ? async (height) => {
+              doubted = `Block ${height} came out differently, and the session has not given it again since`;
+              const [again] = await after(height - 1);
+              doubted = undefined;
+              return again;
+            } : undefined);
+            if (!options.isWitness && last.height > tip) {
+              if (seen.isAlike && hex(await stateAfter(client, BigInt(last.height))) !== hex(fromBase58(last.storageHash, 32))) {
+                throw new Disagreement(`Block ${last.height} comes out with another state than it says`, "engine", last);
+              }
+              isOld = false;
+            }
+          } catch (e) {
+            // A folder from before this start may have lost something in a power cut. What is really wrong shows again in a new one.
+            if (isOld && !options.isWitness && e instanceof Disagreement) throw new Unfit(`${e.message}. Our engine's folder may have lost something, so it begins again`);
+            throw e;
           }
           height = last.height;
           await take();
@@ -1075,7 +1083,7 @@ export async function startMember(options: MemberOptions) {
 
   /** Our engine holds nothing that cannot be made again, so when it will not start, or
    * went wrong before, it begins from the first block. What we signed is not forgotten. */
-  async function startEngine(of: Session): Promise<{ client: Client; tip: number }> {
+  async function startEngine(of: Session): Promise<{ client: Client; tip: number; isOld: boolean }> {
     const [own, given] = [join(dir, "engine"), join(dir, "state")];
     if (options.recent && !existsSync(given)) {
       if (existsSync(own) || seen.height > 1) throw new Error(`${dir} began with the session's first block, and goes on from there. Leave out --recent, or name an empty folder`);
@@ -1088,6 +1096,7 @@ export async function startMember(options: MemberOptions) {
       seen.forget();
       seen.failed = undefined;
     }
+    let isOld = existsSync(join(own, "chain"));
     const start = async () => {
       mkdirSync(own, { recursive: true });
       const how: NodeOptions = {
@@ -1123,6 +1132,7 @@ export async function startMember(options: MemberOptions) {
       options.report({ kind: "retrying", why: `Starting from ${state ? "the state it began with" : "the first block"}: ${e}` });
       rmSync(own, { recursive: true, force: true });
       seen.failed = undefined;
+      isOld = false;
       node = await start();
     }
     if (options.keepHours && !node.forgets) throw new Error(KEEPS_ALL);
@@ -1141,7 +1151,7 @@ export async function startMember(options: MemberOptions) {
     began = tip;
     // Of a folder from an older version it isn't known, and its first block may be gone.
     if (tip === 1) seen.isAlike = hex(await stateAfter(client, 1n)) === hex(fromBase58((await blockOf(1)).state, 32));
-    return { client, tip };
+    return { client, tip, isOld };
   }
 
   const done = follow().catch((e) => {
@@ -1674,8 +1684,6 @@ function olderAsked(db: DatabaseSync) {
 export class Seen {
   readonly #db: DatabaseSync;
   height: number;
-  /** The disk may still have to get what an earlier run wrote. */
-  #isBehind = true;
 
   constructor(file: string) {
     this.#db = new DatabaseSync(file);
@@ -1723,7 +1731,6 @@ export class Seen {
 
   /** Doesn't wait for the disk, which can be slow. After a power cut the last of these are gone, all from some block on, and it runs those again. */
   #lightly(step: () => void) {
-    this.#isBehind = true;
     this.#db.exec("PRAGMA synchronous = NORMAL");
     try {
       step();
@@ -1734,9 +1741,8 @@ export class Seen {
 
   /** The disk has all that it knows before the signature exists, or it could sign something else after a power cut. */
   sign(signer: Keypair, message: Uint8Array) {
-    // A write that waits takes all earlier ones with it, as they are in one log.
-    if (this.#isBehind) this.#write("signing", String(this.height));
-    this.#isBehind = false;
+    // A write that waits takes all earlier ones with it, as they are in one log. One that changes nothing wouldn't wait.
+    this.#write("signatures", String(Number(this.#note("signatures") ?? 0) + 1));
     return signer.sign(message as Buffer);
   }
 
@@ -1848,7 +1854,6 @@ export class Seen {
         .run(hashOf(body), Date.now(), this.height, Number.isSafeInteger(block) ? block! : null, header, body);
       this.#makeRoom("others");
     });
-    this.#isBehind = false;
   }
 
   #makeRoom(of: keyof typeof MOST_KEPT) {
