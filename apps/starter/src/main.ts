@@ -8,7 +8,8 @@ import { Trip } from "./trip.ts";
 const $ = (id: string) => document.getElementById(id)!;
 const say = (text: string) => { $("notice").textContent = text; };
 
-const contracts = await (await fetch("/app.json")).json();
+// Not one that the browser has kept, or the page would start over until that runs out.
+const contracts = await (await fetch("/app.json", { cache: "no-store" })).json();
 whenMoved("/app.json", () => location.reload(), contracts.app);
 // Only the session that `deploy.ts` made this page for, whatever answers at the gateway's address.
 const flyby = await openFlyby(GATEWAY, { expect: contracts }).catch((e) => void console.warn(e));

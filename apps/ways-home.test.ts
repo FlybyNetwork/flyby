@@ -300,11 +300,14 @@ test("an open page of the counter starts over once there are new contracts", asy
   let reloads = 0;
   Object.assign(globalThis, { location: { reload: () => { reloads++; } } });
   [answers, record, held] = [true, undefined, undefined];
+  let now = contracts;
+  // A browser may keep the file for a while, and would start over again and again if the page took it from there.
+  t.mock.method(globalThis, "fetch", async (_: string, how?: RequestInit) => Response.json(how?.cache === "no-store" ? now : { ...contracts, app: "11111111111111111111111111111113" }));
   await open("starter");
   await has("over");
   await new Promise((done) => wait(done, 400));
   assert.equal(reloads, 0);
-  t.mock.method(globalThis, "fetch", async () => Response.json({ ...contracts, app: "11111111111111111111111111111112" }));
+  now = { ...contracts, app: "11111111111111111111111111111112" };
   for (let i = 0; i < 300 && !reloads; i++) await new Promise((done) => wait(done, 5));
   assert.notEqual(reloads, 0);
 });
