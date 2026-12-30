@@ -805,6 +805,21 @@ test("a member and a witness start with the requests that an older version kept"
   }
 });
 
+test("a note that is older than the request it's about doesn't change when that was refused, and a long reason is cut", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-note-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const file = join(root, "seen.db"), long = "R".repeat(1500);
+  new Seen(file).close();
+  const db = new DatabaseSync(file);
+  db.exec(`DROP TABLE asked; CREATE TABLE asked (hash TEXT PRIMARY KEY, time INTEGER NOT NULL, height INTEGER NOT NULL, block INTEGER, state TEXT NOT NULL, why TEXT, header TEXT NOT NULL, body TEXT NOT NULL);
+    INSERT INTO asked VALUES ('1', 5000, 5, NULL, 'refused', 'Other', 'h', 'other'), ('2', 9000, 5, NULL, 'refused', '${long}', 'h', 'r');
+    INSERT INTO note VALUES ('refused', '{"why":"${long.slice(0, 1000)}","time":1000}')`);
+  db.close();
+  const seen = new Seen(file);
+  t.after(() => seen.close());
+  assert.deepEqual(seen.unsigned.refused, { why: long.slice(0, 1000), time: 9000 });
+});
+
 test("what a member found wrong is said after a new start too, also on a full disk, and without the key of its Stellar server", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "flyby-differs-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));

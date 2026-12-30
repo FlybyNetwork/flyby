@@ -1622,8 +1622,8 @@ function olderAsked(db: DatabaseSync) {
   if (!has.length || has.includes("ended")) return;
   const [isRefused, isOpen] = has.includes("state") ? ["state = 'refused'", "state = 'open'"] : ["why > ''", "why IS NULL"];
   const last = `(SELECT MAX(rowid) FROM asked, note WHERE name = 'refused' AND ${isRefused} AND substr(why, 1, 1000) = value ->> 'why')`;
-  return `SELECT hash, time, height, block, IIF(${isRefused}, 'refused', 'unknown') AS state, IIF(${isOpen}, 'This member was updated before it could tell', why) AS why,
-    IIF(rowid = ${last}, (SELECT value ->> 'time' FROM note WHERE name = 'refused'), time) AS ended, header, body FROM asked ORDER BY rowid`;
+  return `SELECT hash, time, height, block, IIF(${isRefused}, 'refused', 'unknown') AS state, IIF(${isOpen}, 'This member was updated before it could tell', substr(why, 1, 1000)) AS why,
+    IIF(rowid = ${last}, MAX(time, (SELECT value ->> 'time' FROM note WHERE name = 'refused')), time) AS ended, header, body FROM asked ORDER BY rowid`;
 }
 
 /** Everything that may be signed, and what it rests on. */
