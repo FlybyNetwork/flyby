@@ -1,0 +1,62 @@
+A session whose council of four came ten minutes late, on one server, 30 December 2026, 12:59 to 13:20 UTC.
+Ubuntu 26.04, 8 cores of an AMD EPYC (Genoa), 16 GB of memory, our engine, Stellar testnet. Our public session ran on the same server meanwhile.
+The session ran commit 46f1841b with the programs of all eleven apps, the members commit 83286e64. Two of them were started with live/member.sh,
+two with docker run. All four were ours, on that one server, and their keys were in the session's council from its start.
+
+Hub CBG6VMADLSYS57XEOCMXY2OREU7HAJXY5LTTRJM2JY4G3QFI752EGMTF
+It wants 4 signatures from the operator: its own, and those of any 3 of the 4 members. In a transaction 0 is the operator, 1 to 4 are the members.
+Times with a transaction are those of its ledger, which closes every 5 s. The others are by the clocks of the server and of the Mac that asked.
+
+No member is there
+13:02:12  A player deposits 50 XLM
+  https://testnet.stellarindex.io/transactions/d38e616c02d06f4c14f16f03059ab959d555e785276af5aeffd8c69a717c56a0
+13:02:28  They have lost 3 XLM to another player. The two ask for 20 and 2 XLM, to be paid to a friend
+13:07:17  The session is at block 12,695. It has put its oldest 1,772 away in files, and still gives them out from block 1
+13:10:54  Nothing has been committed or paid, and no result is on Stellar. The players' payouts have waited for 8 minutes
+
+The members start, each from block 1
+13:10:54  Member 1. At 13:12:16 it is at block 14,574, 4 behind the session
+13:11:15  Member 2
+13:11:37  Member 3. At 13:13:11 all three are at block 14,854, 3 behind
+13:12:22  The first commit, signed by 0, 1, 2 and 3
+  https://testnet.stellarindex.io/transactions/60fc235b934633ea06b9f4ae4e0d5991d8f085b8822816dbc6b72c7059a58e8d
+13:12:42  The 20 XLM are paid, signed by 0, 1, 2 and 3
+  https://testnet.stellarindex.io/transactions/d1c1ce30b585c1aa5f96d3475a398a3aab27849a5829f47e57414b6d5b55880d
+13:13:07  The first results are on Stellar, with -3 and +3 XLM for the two players, signed by 0, 1, 2 and 3
+  https://testnet.stellarindex.io/transactions/ef058b03f12a0d1091d08f9c025170f55ae8850e4440ac145b57d04ebffbeb15
+13:13:12  The 2 XLM are paid, signed by 0, 1, 2 and 3
+  https://testnet.stellarindex.io/transactions/8e01612b233ee8be3391f9fbf1413b8b680d2a2ad22c0ca2ae6cc7370a30028b
+
+One is off
+13:13:28  Member 2 has been stopped. Member 4 starts, from block 1
+13:14:52  Member 4 signs too: a commit, by 0, 1, 3 and 4. At 13:15:21 it is at block 17,346, 6 behind
+  https://testnet.stellarindex.io/transactions/7f311cab9e7f7c48b77d45ac487eb624d62a36643a9f1b057981e8e1dce03480
+13:15:53  Two new players ask for 20 and 2 XLM
+13:15:57  The 20 XLM are paid, signed by 0, 1, 3 and 4
+  https://testnet.stellarindex.io/transactions/e0f26a300bad63096e1158c94384270cb47e89184f37075a87600601a43a3e58
+13:16:07  The 2 XLM are paid, signed by 0, 1, 3 and 4
+  https://testnet.stellarindex.io/transactions/e054ca8e36ed472049f54f8bb902c0517b1a659aae086d91d8c7f0bb9ecc81b1
+13:16:20  Member 2 is started again. At 13:16:52 it signs a commit with 0, 1 and 3
+  https://testnet.stellarindex.io/transactions/c5a0fad93e1efdbfe57bb1d2a9083540ce6283caed9253b1f8bd8427b2eb7a1c
+
+Two are off
+13:17:27  The last commit before members 1 and 4 are stopped, signed by 0, 1, 2 and 3
+  https://testnet.stellarindex.io/transactions/dc3c359a6038e168508f22977156af6c8d129004f3ace0ea92cf690c97f0eb25
+13:18:03  Two new players ask for 20 and 2 XLM
+13:19:04  Nothing has been paid or committed since. Three payouts wait
+13:19:04  Member 4 is started again
+13:19:27  The first commit after that, signed by 0, 2, 3 and 4
+  https://testnet.stellarindex.io/transactions/89e844a5f67d3d676142d49e4857132ee48240f974ab84de6cfc2520ff8b7c96
+13:19:37  The 20 XLM are paid, signed by 0, 2, 3 and 4
+  https://testnet.stellarindex.io/transactions/db0ea9c236c39ac339039affb6deb805e29f918b55c6451a2f021478c6d10867
+13:19:42  The 2 XLM are paid, signed by 0, 2, 3 and 4
+  https://testnet.stellarindex.io/transactions/58d94caa47a244e51fbbc939296a4bfdb0b2021e2afe13032aa596a95fe3fd23
+
+In all the hub took 31 commits, 13 payouts and 9 lists of results. Each has the operator's signature and those of three members.
+A member took 1.2 to 1.4 GB of memory. With all four beside two sessions, the server had 2 GB left.
+
+What this doesn't show
+- That anybody independent checks. All four members were ours.
+- A member far from the session. All were on its own server.
+- A new member in a session that runs already. That takes a day until its key counts, and these keys counted from the start.
+- A long session. A member that started late had 17,000 blocks to run at most.
