@@ -8,7 +8,7 @@ import { basename, dirname, join, relative } from "node:path";
 import { WITHOUT_WALLET } from "./apps/renamed.ts";
 
 const root = import.meta.dirname;
-const { version, engines, overrides, devDependencies } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+const { version, engines, overrides, devDependencies, scripts } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 /** All of these belong to it. From apps/ comes only what they import, and apps/starter, the counter's page. */
 const CORE = /^(gateway|sdk\/src|examples|apps\/starter|(engine|stellar)\/.+)\/|^(engine|stellar)\/[^/]+\.toml$|^(engine|stellar)\/Cargo\.lock$|^contracts\/(build\.sh|(engine|stellar)\/)|^(LICENSE|\.gitignore|old-node\.cjs|tsconfig\.json|sdk\/package\.json)$/;
 /** Tests that go through an app, or look at what all apps have. */
@@ -105,6 +105,18 @@ It is a testnet prototype that nobody has audited: <https://flyby.network/securi
 under the repository's [Security](https://github.com/FlybyNetwork/flyby/security) tab.
 `;
 
+export const SCRIPTS = {
+  setup: `node -e "import('./gateway/src/install.ts').then((it) => it.getEngine(console.log))"`,
+  stellar: "docker start flyby-stellar || docker run -d --name flyby-stellar -p 127.0.0.1:8400:8000 stellar/quickstart:latest --local --enable rpc",
+  prestart: "node old-node.cjs",
+  start: "node gateway/src/main.ts",
+  example: "node examples/counter.ts",
+  dev: "npm run dev -w @flyby/starter",
+  contracts: scripts.contracts as string,
+  check: "tsc",
+  test: `node --test --experimental-test-module-mocks "apps/*.test.ts" && npm test -w @flyby/gateway`,
+};
+
 /** Returns the file it made. */
 export function makeCore() {
   const at = mkdtempSync(join(tmpdir(), "flyby-core-"));
@@ -116,17 +128,7 @@ export function makeCore() {
     writeFileSync(join(out, "README.md"), README);
     writeFileSync(join(out, "package.json"), `${JSON.stringify({
       name: "flyby-core", version, private: true, type: "module", license: "Apache-2.0", engines, workspaces: ["sdk", "gateway", "apps/*"],
-      scripts: {
-        setup: `node -e "import('./gateway/src/install.ts').then((it) => it.installEngine(console.log))"`,
-        stellar: "docker start flyby-stellar || docker run -d --name flyby-stellar -p 127.0.0.1:8400:8000 stellar/quickstart:latest --local --enable rpc",
-        prestart: "node old-node.cjs",
-        start: "node gateway/src/main.ts",
-        example: "node examples/counter.ts",
-        dev: "npm run dev -w @flyby/starter",
-        contracts: "contracts/build.sh",
-        check: "tsc",
-        test: `node --test --experimental-test-module-mocks "apps/*.test.ts" && npm test -w @flyby/gateway`,
-      },
+      scripts: SCRIPTS,
       overrides: { axios: overrides.axios }, devDependencies,
     }, null, 2)}\n`);
     change("gateway/package.json", ...LEFT_OUT.filter((file) => file.startsWith("gateway/test/")).map((file): [string, string] => [` ${relative("gateway", file)}`, ""]));

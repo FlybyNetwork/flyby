@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
-import { coreFiles, kept } from "../core.ts";
+import { coreFiles, kept, SCRIPTS } from "../core.ts";
+import * as install from "../gateway/src/install.ts";
 import { notesOf } from "../release.ts";
 
 const text = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
@@ -15,6 +16,14 @@ test("the core's archive has all that its files import, and nothing of another a
     assert(files.includes(file), file);
   }
   assert.deepEqual(files.filter((file) => /^(site|live|apps\/(?!starter)[^/]+)\//.test(file)), []);
+});
+
+test("the archive's commands call what is there, and build contracts with the engine that its setup installs", () => {
+  const [, called] = /\bit\.(\w+)\(/.exec(SCRIPTS.setup)!;
+  assert.equal(typeof install[called as keyof typeof install], "function", called);
+  assert.equal(SCRIPTS.contracts, JSON.parse(text("package.json")).scripts.contracts);
+  const files = coreFiles(all);
+  for (const [file] of Object.values(SCRIPTS).join(" ").matchAll(/(?<=[\s"']|\.\/)\w[\w/-]*\.(?:c?js|ts|sh)\b/g)) assert(files.includes(file), file);
 });
 
 test("a file of the core that comes to need an app, the site or the wallets is named", () => {
