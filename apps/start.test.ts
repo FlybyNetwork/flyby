@@ -118,6 +118,20 @@ function runAny(dir: string, ...args: string[]) {
 }
 const pidIn = (dir: string, name: string) => Number(readFileSync(join(dir, "gateway", name), "utf8"));
 
+test("packages that can't be fetched are tried twice, and then it says what to do", async () => {
+  const lacks = { "package-lock.json": "{}", "bin/npm": '#!/bin/sh\necho "$@" >> npm-runs\necho "npm error network"\nexit 1\n' };
+  const dir = await folder(lacks), runs = () => readFileSync(join(dir, "npm-runs"), "utf8");
+  chmodSync(join(dir, "bin/npm"), 0o755);
+  const start = () => spawnSync(process.execPath, ["start.ts"], { cwd: dir, encoding: "utf8", env: { ...process.env, FLYBY_ENGINE: "", PATH: `${join(dir, "bin")}:${process.env.PATH}` } });
+  const { status, stderr } = start();
+  assert.equal(status, 1);
+  assert.equal(stderr, "The packages that Flyby needs couldn't be fetched. What npm says above tells why. Check that this computer is online and reaches registry.npmjs.org, then start again.\n");
+  assert.equal(runs(), "ci\nci\n");
+  writeFileSync(join(dir, "bin/npm"), "#!/bin/sh\necho again >> npm-runs\nkill -INT $$\n");
+  assert.equal(start().status, 130);
+  assert.equal(runs(), "ci\nci\nagain\n");
+});
+
 test("an oracle and an app that cannot be set up are left out in one line each, and the rest starts and stops", { timeout: 60_000 }, async () => {
   const dir = await folder({ "apps/oracle/deploy.ts": FAILS, "apps/dice/deploy.ts": FAILS, "apps/auction/house/main.ts": FAILS });
   const { child, over, until, said } = run(dir, "--apps", "site,dice,auction,budget");

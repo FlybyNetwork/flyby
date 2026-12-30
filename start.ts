@@ -8,7 +8,7 @@
 // --keep-hours lets a session's blocks go once it has run for that long after them. Without it all are kept, and the disk fills.
 // --live builds the pages for the names in VITE_* into dist/, for a web server to serve.
 
-import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import { type ChildProcess, execFileSync, spawn, spawnSync } from "node:child_process";
 import { cpSync, existsSync, readdirSync, readFileSync, renameSync, rmSync, statfsSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { basename, delimiter, join, resolve } from "node:path";
@@ -267,7 +267,21 @@ if (!(takesOurs && hasBuild(tools)) && !(await isThere())) needs(BUILDING, freeI
 needs(2, existsSync(join(root, "node_modules")) ? freeGb : Math.min(freeGb, freeIn(root)));
 if (freeGb < 10) say(`Only ${freeGb} GB of disk are free. Below 10 GB the session runs slowly, and below 2 GB it takes only withdrawals.`);
 const changed = (file: string) => statSync(join(root, file), { throwIfNoEntry: false })?.mtimeMs ?? 0;
-if (changed("node_modules/.package-lock.json") < changed("package-lock.json")) show("npm", "ci");
+if (changed("node_modules/.package-lock.json") < changed("package-lock.json")) {
+  const fetched = () => {
+    const { status, signal } = spawnSync("npm", ["ci"], { stdio: "inherit", cwd: root });
+    // Whoever ends npm with Ctrl-C wants no second try.
+    if (signal || status === 130) process.exit(130);
+    return status === 0;
+  };
+  if (!fetched()) {
+    say("The packages couldn't be fetched. Trying once more");
+    if (!fetched()) {
+      console.error("The packages that Flyby needs couldn't be fetched. What npm says above tells why. Check that this computer is online and reaches registry.npmjs.org, then start again.");
+      process.exit(1);
+    }
+  }
+}
 if (takesOurs) await ourBuild(tools, say);
 if (!(await isThere())) needs(BUILDING, freeIn(root));
 try {
