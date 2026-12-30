@@ -20,6 +20,22 @@ cp data/online/app.json dist/</code></pre>
 <li>Each visitor has the same <a href="/docs/reference/limits/">limits</a> as on our own apps.</li>
 </ul>
 </section>
+<section id="programs">
+<h2>Templates with a program</h2>
+<p>An app made from four of our templates has a program that has to run as long as the app is online. For <code>predict</code>, with your app's name for <code>garden</code>:</p>
+<pre data-name="In the repository"><code>npm run house -w @flyby/garden -- --gateway https://session.flyby.network --dir data/online</code></pre>
+<p>Without the two options it looks for the app on a session on your own computer. For the others, put their word in place of <code>house</code>:</p>
+<div class="wide" tabindex="0" role="region" aria-label="Programs of the templates"><table class="plain"><thead><tr><th>Template</th><th>Program</th><th>If it doesn't run</th></tr></thead><tbody><tr><td><a href="/docs/templates/predict/"><code>predict</code></a></td><td><code>house</code></td><td>A new bank is empty, so every bet is turned down</td></tr>
+<tr><td><a href="/docs/templates/budget/"><code>budget</code></a></td><td><code>shop</code></td><td>The page says that the shop is closed, and nothing can be bought</td></tr>
+<tr><td><a href="/docs/templates/dice/"><code>dice</code></a></td><td><code>table</code></td><td>A best round gets into the table only from its player's open page</td></tr>
+<tr><td><a href="/docs/templates/auction/"><code>auction</code></a></td><td><code>house</code></td><td>Bidders have to stay until their page has opened their bid, and only visitors put up lots</td></tr>
+</tbody></table></div>
+<ul>
+<li>The budget's shop writes its answers as files beside the page. So run it on the server that has the page, and add the page's folder: <code>--page /srv/garden</code>.</li>
+<li>The auction's program puts up lots and has two bots bid. The page can say which are ours once you copy <code>public/house.json</code> into <code>dist</code> too, after the program's first start.</li>
+<li>Start the program again after each deploy that makes new contracts, as it looks for them only when it starts.</li>
+</ul>
+</section>
 <section id="yours">
 <h2>Your own server</h2>
 <p>This makes you the operator, whom <a href="/security/">your users trust</a>.</p>
