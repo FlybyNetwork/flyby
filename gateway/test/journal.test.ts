@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { cpSync, mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { DatabaseSync } from "node:sqlite";
@@ -17,6 +17,7 @@ import { connect, gas, NETWORKS, openHub, openWallet } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { askAll, type Block, Journal } from "../src/journal.ts";
 import { runAgain, startMember, whole } from "../src/member.ts";
+import { KEEP_FROM } from "../src/newest.ts";
 import { startNode } from "../src/node.ts";
 import { type Compared, ENDS, verdict } from "../src/verdict.ts";
 import { OnStellar, witness } from "../src/witness.ts";
@@ -369,6 +370,17 @@ test("an engine that was ended keeps its blocks for one more start, and for no o
     db.close();
     return JSON.parse(note ?? "null");
   };
+  /** Called in the middle of a member's next blocks, by how long the last ones took. */
+  let inBlocks: (() => void) | undefined, tookMs = 0;
+  const { fetch } = globalThis;
+  t.mock.method(globalThis, "fetch", (...asked: Parameters<typeof fetch>) => {
+    const answer = fetch(...asked), since = performance.now();
+    if (String(asked[1]?.body).includes("dev_produceBlock")) {
+      setTimeout(() => inBlocks?.(), tookMs / 2);
+      answer.then(() => (tookMs = performance.now() - since), () => {});
+    }
+    return answer;
+  });
   /** Runs a member until it is as far as `until` says. Gives the block that it went on from, and why it ended if its engine got a signal. */
   const run = async (until: () => boolean, end?: NodeJS.Signals, isHung = false) => {
     [is.asked, is.from] = [0, 0];
@@ -394,6 +406,7 @@ test("an engine that was ended keeps its blocks for one more start, and for no o
         await wait(() => is.asked > 1);
         await sleep(500);
       }
+      if (end === "SIGINT") await new Promise<void>((done) => (inBlocks = done));
       tell(end);
       await wait(() => why);
       assert(noted, `it wasn't noted that it ended: ${why}`);
@@ -468,6 +481,53 @@ test("blocks that an engine made again after a power cut are compared, also if t
   const next = await run(() => is.from > 500 && is.asked > 7);
   assert.equal(next.from, from);
   assert.match(next.why, /has block \d+ with another time than we gave it/);
+});
+
+test("a member goes on past the blocks that its engine let go, though an older version did that before they were known to be compared", { timeout: 280_000 }, async (t) => {
+  const { chains: [first], is, options } = await address(t);
+  if (!first!.engine.forgets) return t.skip("This engine keeps all its blocks");
+  // It keeps the newest 2048 in any case.
+  const [tip, oldest] = [2500, 400];
+  const began = Date.now() - 3_600_000;
+  for (let i = 0; i < tip; i += 500) await first!.make(began + i * 1000, 500, 1000);
+  const [seen, engine] = [join(options.dir, "seen.db"), new HttpTransport(`http://127.0.0.1:${options.port + 1}`)];
+  const hasBlock = async (height: number) => (await engine.request("getBlockByHeight", { blockHeight: String(height) })) !== null;
+  const note = (name: string, to?: number) => {
+    const db = new DatabaseSync(seen);
+    if (to) db.prepare("UPDATE note SET value = ? WHERE name = ?").run(String(to), name);
+    const value = Number(db.prepare("SELECT value FROM note WHERE name = ?").get(name)!.value);
+    db.close();
+    return value;
+  };
+  /** Runs a member until it has compared all, or ends by itself. Gives the block that it went on from, and why it ended. */
+  const run = async (more = async () => {}) => {
+    [is.asked, is.from] = [0, 0];
+    let why = "";
+    const member = await startMember({ ...options, host: "127.0.0.1", isWitness: true, tip: () => tip, report: () => {}, onExit: (is) => (why ||= is) });
+    for (let i = 0; !why && !(is.from > tip && note("compared") === tip); i++) {
+      assert(i < 6000, `it asked from ${is.from}`);
+      await sleep(10);
+    }
+    if (!why) await more();
+    await member.stop();
+    return { from: is.first, why };
+  };
+  assert.deepEqual(await run(async () => {
+    writeFileSync(join(options.dir, "engine", KEEP_FROM), String(oldest));
+    for (let i = 0; await hasBlock(oldest - 1); i++) {
+      assert(i < 1000, "it lets nothing go");
+      await sleep(10);
+    }
+    assert(await hasBlock(oldest));
+  }), { from: 1, why: "" });
+  note("compared", 200);
+  assert.deepEqual(await run(), { from: tip + 1, why: "" });
+  // Neither is there any more, so its engine begins again, once.
+  note("compared", 200);
+  note("height", 300);
+  assert.match((await run()).why, /has no block 301 any more/);
+  assert.deepEqual(await run(), { from: 1, why: "" });
+  assert.deepEqual(await run(), { from: tip + 1, why: "" });
 });
 
 test("a block that our engine left out is found by the times of those after it", async (t) => {

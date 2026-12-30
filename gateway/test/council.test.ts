@@ -896,17 +896,19 @@ test("whatever a member finds wrong is held against the session only if its own 
     state: { says: /another state than it says/, set: lies({ storageHash: other }) },
     "no hash at all": { says: /another state than it says/, set: lies({ storageHash: "0OIl" }) },
     "signed on Stellar": { says: /than the one that was signed on Stellar/, set: (from: number, db: DatabaseSync) => void db.prepare("INSERT OR REPLACE INTO note VALUES ('states', ?)").run(JSON.stringify([[from, "00".repeat(32)]])) },
-    "a request": { says: /another state/, set: () => {} },
-  };
-  for (const [path, { says, set }] of Object.entries(paths)) for (const folder of ["old", "new", "proven", "unlike"]) {
-    const name = `${path}, ${folder} folder`, isAsked = path === "a request", isOld = folder === "old" || folder === "unlike";
+    "a wrong state": { says: /another state/, set: () => {}, asked: { tokens: [], state: zeros } },
+    "a wrong count": { says: /says something else of what .* won/, set: () => {}, asked: { tokens: [{ token: xlm().stellar, players: [{ player: randomBytes(32), result: TOKEN }] }] } },
+  } as Record<string, { says: RegExp; set: (from: number, db: DatabaseSync) => void; asked?: object }>;
+  for (const [path, { says, set, asked }] of Object.entries(paths)) for (const folder of ["old", "new", "proven", "unlike"]) {
+    const name = `${path}, ${folder} folder`, isAsked = !!asked, isOld = folder === "old" || folder === "unlike";
     // With another first block than the session's no state can be compared, so its folder is never proven.
-    const isSeen = !isAsked && (folder !== "unlike" || path === "events");
+    const isSeen = !isAsked && (folder !== "unlike" || path === "events"), isUnknown = folder === "unlike" && path === "a wrong state";
+    const isTold = () => log.slice(before).some((e: any) => e.name === "judge" && (e.kind === "disagrees" || e.kind === "refused"));
     back("judge-good");
     rmSync(join(dir, "differs.json"), { force: true });
     const db = new DatabaseSync(join(dir, "seen.db"));
     // The memory is a step behind the engine, so nothing new is made before these are looked at.
-    const isBehind = folder === "old" && (isAsked || path === "signed on Stellar");
+    const isBehind = isOld && isAsked || folder === "old" && path === "signed on Stellar";
     if (isBehind) db.exec(`UPDATE note SET value = '${top - 20}' WHERE name = 'height'; DELETE FROM past WHERE height > ${top - 20}`);
     if (isBehind) db.exec(`INSERT OR REPLACE INTO note VALUES ('compared', '${top - 20}')`);
     if (folder === "new") db.exec("INSERT OR REPLACE INTO note VALUES ('spoiled', 'yes'), ('height', '1'); DELETE FROM past");
@@ -921,16 +923,23 @@ test("whatever a member finds wrong is held against the session only if its own 
     try {
       if (isAsked) {
         await until("its last block", () => member.report().block === last);
-        await assert.rejects(askCouncil({ threshold: 2, members: [member] }, operator(), { results: { number: number + 1n, tokens: [], block: BigInt(last), state: zeros } }, Buffer.alloc(1)), folder === "unlike" ? /another first block/ : says, name);
+        await assert.rejects(askCouncil({ threshold: 2, members: [member] }, operator(), { results: { number: number + 1n, block: BigInt(last), ...asked } } as Claim, Buffer.alloc(1)), isUnknown ? /another first block/ : says, name);
+        if (folder === "old") {
+          assert.deepEqual([isTold(), unsignedIn(dir).map(({ is }) => is)], [false, ["open"]], name);
+          shownTo = Infinity;
+          await until(`${name}, once its folder is good`, isTold);
+        }
       } else await until(name, () => member.why || (!isSeen && member.report().block > top + 45));
     } finally {
       await member.stop();
       [tamper, shownTo] = [(blocks) => blocks, Infinity];
     }
-    const isBlamed = log.slice(before).some((e: any) => e.name === "judge" && (e.kind === "disagrees" || e.kind === "refused"));
-    assert.equal(isBlamed, !isOld, name);
-    assert.equal(existsSync(join(dir, "differs.json")), !isOld && !isAsked, name);
-    assert.deepEqual(unsignedIn(dir).map(({ is }) => is), isAsked ? [isOld ? "unknown" : "refused"] : [], name);
+    assert.equal(isTold(), isAsked ? !isUnknown : !isOld, name);
+    // It keeps what it was given in any case, and signs nothing until it's past that only if the folder can't be what is wrong.
+    const differs = join(dir, "differs.json");
+    assert.equal(existsSync(differs) && JSON.parse(readFileSync(differs, "utf8")).isPast, isSeen && isOld, name);
+    assert.equal(existsSync(differs), isSeen, name);
+    assert.deepEqual(unsignedIn(dir).map(({ is }) => is), isAsked ? [isUnknown ? "unknown" : "refused"] : [], name);
     assert.equal(!!member.why, isSeen, name);
     if (isSeen) assert.match(member.why!, says, name);
     assert.equal(LOST.test(member.why ?? ""), isSeen && isOld, name);
@@ -1017,11 +1026,23 @@ test("a member that missed a deposit signs what came before it, whatever else it
     await assert.rejects(ask(asked(Buffer.alloc(32))), /another state after block/);
     await assert.rejects(ask({ ...right, state: right.state.toString("base64") }), /text where bytes belong/);
     assert.equal((await ask(right, resultsMessage(session.hub, session.operator, right))).length, 1);
-    assert.deepEqual(unsignedIn(dir).map(({ is }) => is), ["unknown", "refused"]);
+    assert.deepEqual(unsignedIn(dir).map(({ is }) => is), ["refused", "refused"]);
     assert.equal(member.state, "stuck");
   } finally {
     await member.stop();
   }
+  // It was asked before it was stuck, and its engine went down once.
+  const db = new DatabaseSync(join(dir, "seen.db"));
+  db.exec("UPDATE asked SET state = 'open' WHERE block IS NOT NULL");
+  db.close();
+  const seen = new Seen(join(dir, "seen.db"));
+  seen.failed = { times: 1, height: Number.MAX_SAFE_INTEGER };
+  seen.close();
+  const again = await start();
+  await until("its answer", () => unsignedIn(dir).every(({ is }) => is === "refused")).finally(() => again.stop());
+  const after = new Seen(join(dir, "seen.db"));
+  assert.equal(after.failed, undefined);
+  after.close();
 });
 
 test("a member stops for good when a block is not what its calls make", async () => {

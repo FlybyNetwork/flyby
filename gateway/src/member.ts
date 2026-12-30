@@ -153,8 +153,6 @@ class OtherRun extends Disagreement {}
 class Missed extends Error {}
 /** What is asked for is not what our own engine said. */
 export class Contradiction extends Error {}
-/** What is asked for is not the state of our engine, or not what it counted. */
-class OtherState extends Contradiction {}
 /** Nobody here can tell whether it's right, now or later. */
 class Unsure extends Error {}
 /** What is asked for may be right, and our own engine isn't that far. */
@@ -418,11 +416,11 @@ export async function startMember(options: MemberOptions) {
   let counting: string | undefined;
   /** Its engine's folder is from before this start, so it may have lost something in a power cut. No state that came of it since was the session's yet. */
   let isOld = false;
-  /** Such a folder may be what is wrong. So a run that comes out differently begins again, and shows again what is really wrong. A question never
-   * costs the folder. One that our state speaks against isn't signed, and isn't called false either: that can only be told once the folder is good. */
-  const judged = (e: unknown) => (!isOld ? e
-    : e instanceof OtherRun ? new Unfit(`${e.message}. Our engine's folder may have lost something, so it begins again`)
-    : e instanceof OtherState ? new Unsure(`${e.message}. This member was started again, and has yet to see that its engine's folder lost nothing`) : e);
+  /** Such a folder may be what is wrong. So a run that comes out differently begins again, and shows again what is really wrong. */
+  const judged = (e: unknown) => (isOld && e instanceof OtherRun ? new Unfit(`${e.message}. Our engine's folder may have lost something, so it begins again`) : e);
+  /** Our engine says something else than what is asked for. That stays open while the next block can still show whether the folder is good. */
+  const against = (what: string) => (isOld && seen.isAlike && state !== "stuck"
+    ? new Error(`${what}. This member was started again, and decides once its engine has run a new block`) : new Contradiction(what));
   /** Why it signs nothing now, though its engine may run. */
   const heldBy = () => elsewhere ?? missing ?? (differs && `It found something wrong at ${new Date(differs.at).toISOString().slice(0, 16).replace("T", " ")} UTC: ${differs.why}. It signs again once it has come past block ${differs.block.toLocaleString("en")}`);
   let signed: CouncilReport["signed"];
@@ -527,8 +525,7 @@ export async function startMember(options: MemberOptions) {
       try {
         await answered(work(), Math.max(1, end - performance.now()));
         return true;
-      } catch (error) {
-        const e = judged(error);
+      } catch (e) {
         if (e instanceof Contradiction) refuse(question, e.message);
         else if (e instanceof Unsure || e instanceof Disagreement) seen.end(question, "unknown", e.message);
         else {
@@ -601,8 +598,7 @@ export async function startMember(options: MemberOptions) {
       isDropped = false;
       signed = { what: "results" in claim ? "results" : "out" in claim ? "cash-out" : "commit", time: Date.now() };
       return signature;
-    } catch (error) {
-      const e = judged(error);
+    } catch (e) {
       if (e instanceof Contradiction) refuse(question, e.message);
       // Whatever else kept it from signing, such as Stellar's server, says nothing of the question, so `settle` decides. Also after the next start.
       else if (!signal.aborted) seen.end(question, e instanceof Unsure || e instanceof Disagreement ? "unknown" : "open", e instanceof Error ? e.message : String(e));
@@ -679,12 +675,12 @@ export async function startMember(options: MemberOptions) {
       const found = await following!.books.check(block, said);
       at = found.at;
       if (at > block) throw new Unsure(`Results are counted up to block ${at} already`);
-      if (found.wrong) throw new OtherState(`Our engine says something else of what ${found.wrong.player} won`);
+      if (found.wrong) throw against(`Our engine says something else of what ${found.wrong.player} won`);
     }
     if (state) {
       const ours = await stateOf(Number(block));
       if (!ours) throw new Unsure(seen.isAlike ? `The state of block ${block} is gone here` : `The session's engine ${UNLIKE}`);
-      if (ours !== hex(state)) throw new OtherState(`Our engine ${OTHER_STATE} ${block}`);
+      if (ours !== hex(state)) throw against(`Our engine ${OTHER_STATE} ${block}`);
     }
     if (equal.add(key).size > 1000) equal.delete(equal.values().next().value!);
   }
@@ -775,6 +771,10 @@ export async function startMember(options: MemberOptions) {
     options.report({ kind: "watching", hub: session.hub, operator: session.operator, block: tip });
     // However it ended, our engine can have blocks that nobody compared yet.
     let height = Math.min(tip, seen.compared);
+    const canGoOn = async () => height === tip || !!(await client.getBlockByHeight({ blockHeight: BigInt(height + 1) }));
+    // An older version doesn't write down what it compared, and lets those blocks go.
+    if (!(await canGoOn())) height = Math.min(tip, seen.height);
+    if (!(await canGoOn())) throw new Unfit(`Our engine has no block ${height + 1} any more`);
     seen.goFrom(height);
     let past = seen.past(height);
     // A feed can be from a newer version than the rest, as an operator can add one after an update.
@@ -1173,20 +1173,22 @@ export async function startMember(options: MemberOptions) {
     if (e instanceof Missed) {
       // It still signs what came before.
       state = "stuck";
+      // No new block comes that would do it.
+      void Promise.resolve(settling).then(settle);
       return options.report({ kind: "stuck", why });
     }
     state = "stopped";
     // An engine that ends breaks off a call at times before its end is known here.
     if (e instanceof Broken || (node && (e instanceof TypeError || isThruputError(e, "httpRequestFailed")))) failed();
     else if (e instanceof Unfit) seen.spoiled = true;
-    if (!(e instanceof Disagreement)) return options.onExit(why);
-    if (!options.isWitness) try {
-      // Before its engine is thrown away, and with it what this could be seen by.
-      const its: Differs = { at: Date.now(), block: given, why, doubt: e.doubt, given: e.block };
-      save(differsFile, { first: kept?.first ?? its, last: its });
+    if (error instanceof Disagreement && !options.isWitness) try {
+      // Before its engine is thrown away, and with it what this could be seen by. Where the folder may be what is wrong, it holds up nothing.
+      const its: Differs = { at: Date.now(), block: given, why, doubt: error.doubt, given: error.block };
+      save(differsFile, { first: kept?.first ?? its, last: its, isPast: !differs && e instanceof Unfit });
     } catch (e) {
       options.report({ kind: "retrying", why: `What was wrong could not be written down: ${e}` });
     }
+    if (!(e instanceof Disagreement)) return options.onExit(why);
     // Started again, it begins from the first block: what is really wrong shows again. Another build of a contract says nothing against
     // our own blocks, and shows again too, also in a folder that had let its feeds pass.
     if (e.doubt !== "code") seen.spoiled = true;
@@ -1232,7 +1234,7 @@ export async function startMember(options: MemberOptions) {
       }
       stop.abort();
       await done;
-      if (state === "watching" && !hasFailed) seen.failed = undefined;
+      if ((state === "watching" || state === "stuck") && !hasFailed) seen.failed = undefined;
       server.close();
       server.closeAllConnections();
       await newest?.stop();
