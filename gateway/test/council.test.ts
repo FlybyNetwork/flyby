@@ -3,10 +3,10 @@
 
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { ChildProcess } from "node:child_process";
+import { ChildProcess, execFileSync } from "node:child_process";
 import { once } from "node:events";
 import { connect as connectSocket } from "node:net";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -817,6 +817,64 @@ test("a member killed before it compared its blocks does so when it is back", as
     tamper = (blocks) => blocks;
     await again.stop();
   }
+});
+
+test("a member goes on after a power cut that left some of its files older than others", async () => {
+  const dir = join(root, "cut"), files = (name: string) => readdirSync(name).filter((file) => /^(seen|results)\.db|^engine$/.test(file));
+  /** Runs it until it is some blocks further, and says from where it went on. */
+  const runs = async (height = existsSync(join(dir, "seen.db")) ? read().height : 1) => {
+    const from = log.length;
+    const member = await watch("cut", 9668);
+    try {
+      await until("more blocks", () => member.state === "stopped" || (member.state === "watching" && member.report().block > height + 40));
+      assert.equal(member.why, undefined);
+      return (log.slice(from).find((e: any) => e.name === "cut" && e.kind === "watching") as unknown as { block: number }).block;
+    } finally {
+      await member.stop();
+    }
+  };
+  const read = () => {
+    const seen = new Seen(join(dir, "seen.db"));
+    const { height } = seen;
+    seen.close();
+    return { height };
+  };
+  // The engine wants its folders' modes as they were.
+  const put = (from: string, to: string, all: string[]) => {
+    mkdirSync(to, { recursive: true });
+    execFileSync("cp", ["-Rp", ...all.map((file) => join(from, file)), to]);
+  };
+  const copy = (to: string) => put(dir, join(root, to), files(dir));
+  const back = (from: string, which: RegExp) => {
+    for (const file of files(dir)) if (which.test(file)) rmSync(join(dir, file), { recursive: true });
+    put(join(root, from), dir, files(join(root, from)).filter((file) => which.test(file)));
+  };
+  await runs();
+  copy("cut-older");
+  const { height: older } = read();
+  await runs();
+  copy("cut-newer");
+  const { height: newer } = read();
+  assert.ok(newer > older);
+  for (const which of [/^seen/, /^engine/, /^results/, /^(seen|results)/, /^(engine|results)/]) {
+    back("cut-newer", /./);
+    back("cut-older", which);
+    const from = await runs();
+    // It goes on from what it has, and not from the first block.
+    if (which.test("engine")) assert.ok(from >= older - 1 && from < newer, `${which}: from ${from}, with ${older} and ${newer}`);
+    else assert.ok(from >= newer - 1, `${which}: from ${from}, with ${older} and ${newer}`);
+  }
+
+  // One that lost something of its state has the same blocks. The next one that it makes gives that away, and it begins again.
+  const wrong = randomBytes(32);
+  tamper = (blocks) => blocks.map((b) => (b.height > newer + 60 ? { ...b, storageHash: toBase58(wrong as Uint8Array as Parameters<typeof toBase58>[0]) } : b));
+  try {
+    const lost = await watch("cut", 9668, { session: `${shown}lies/` });
+    await until("the other state", () => /The state after block \d+ came out differently/.test(lost.why ?? "")).finally(() => lost.stop());
+  } finally {
+    tamper = (blocks) => blocks;
+  }
+  assert.equal(await runs(1), 1);
 });
 
 test("a member stops for good when a block is not what its calls make", async () => {

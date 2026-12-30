@@ -639,7 +639,7 @@ export async function startMember(options: MemberOptions) {
       if (block < seen.resultsAt) throw signedNewer();
       seen.resultsAt = block;
     }
-    return signer.sign(messageOf({ results }));
+    return seen.sign(signer, messageOf({ results }));
   }
 
   const signedNewer = () => new Unsure(`It signed results of block ${seen.resultsAt} already`);
@@ -692,7 +692,7 @@ export async function startMember(options: MemberOptions) {
     const { hub, session: { operator } } = following;
     if (seen.signer !== signer.publicKey()) await checkKey(hub, operator);
     await checkSent(claim);
-    return signer.sign(messageOf(claim));
+    return seen.sign(signer, messageOf(claim));
   }
 
   /** What our own engine's word isn't enough for. */
@@ -915,7 +915,12 @@ export async function startMember(options: MemberOptions) {
             doubted = undefined;
             return again;
           } : undefined);
-          height = some.at(-1)!.height;
+          const last = some.at(-1)!;
+          // A folder that lost something in a power cut can have the right blocks and another state, and may touch that only much later.
+          if (tip > 1 && last.height > tip && seen.isAlike && !options.isWitness && hex(await stateAfter(client, BigInt(last.height))) !== hex(fromBase58(last.storageHash, 32))) {
+            throw new Unfit(`The state after block ${last.height} came out differently than in the session, though its calls and events are the same`);
+          }
+          height = last.height;
           await take();
           // A witness compares that itself, and all of it.
           if (!options.isWitness && await stellar.isSigned(seen.from, height, stateOf) && !isSigned) {
@@ -1664,6 +1669,8 @@ function olderAsked(db: DatabaseSync) {
 export class Seen {
   readonly #db: DatabaseSync;
   height: number;
+  /** The disk may still have to get what an earlier run wrote. */
+  #isBehind = true;
 
   constructor(file: string) {
     this.#db = new DatabaseSync(file);
@@ -1707,6 +1714,25 @@ export class Seen {
       if (this.#db.isTransaction) this.#db.exec("ROLLBACK");
       throw e;
     }
+  }
+
+  /** Doesn't wait for the disk, which can be slow. After a power cut the last of these are gone, all from some block on, and it runs those again. */
+  #lightly(step: () => void) {
+    this.#isBehind = true;
+    this.#db.exec("PRAGMA synchronous = NORMAL");
+    try {
+      step();
+    } finally {
+      this.#db.exec("PRAGMA synchronous = FULL");
+    }
+  }
+
+  /** The disk has all that it knows before the signature exists, or it could sign something else after a power cut. */
+  sign(signer: Keypair, message: Uint8Array) {
+    // A write that waits takes all earlier ones with it, as they are in one log.
+    if (this.#isBehind) this.#write("signing", String(this.height));
+    this.#isBehind = false;
+    return signer.sign(message as Buffer);
   }
 
   get spoiled() {
@@ -1755,7 +1781,7 @@ export class Seen {
   }
 
   set resultsAt(block: number) {
-    this.#write("resultsAt", String(block));
+    this.#lightly(() => this.#write("resultsAt", String(block)));
   }
 
   /** Those signed on Stellar that our engine has still to come to, by block. */
@@ -1817,6 +1843,7 @@ export class Seen {
         .run(hashOf(body), Date.now(), this.height, Number.isSafeInteger(block) ? block! : null, header, body);
       this.#makeRoom("others");
     });
+    this.#isBehind = false;
   }
 
   #makeRoom(of: keyof typeof MOST_KEPT) {
@@ -1844,8 +1871,11 @@ export class Seen {
 
   /** It was right after all, too. */
   signed(body: string) {
-    this.#db.prepare("DELETE FROM asked WHERE hash = ? AND state <> 'refused'").run(hashOf(body));
-    this.#db.prepare("UPDATE asked SET ended = time WHERE hash = ?").run(hashOf(body));
+    // If a power cut undoes that, it only looks into the question again.
+    this.#lightly(() => {
+      this.#db.prepare("DELETE FROM asked WHERE hash = ? AND state <> 'refused'").run(hashOf(body));
+      this.#db.prepare("UPDATE asked SET ended = time WHERE hash = ?").run(hashOf(body));
+    });
   }
 
   /** Those that can be decided: about results of blocks up to `upTo`, and all that are `due`. */
@@ -1885,7 +1915,7 @@ export class Seen {
   /** Blocks can be run again, but never become other ones: each digest covers all before
    * it, so the last few thousand are enough. Takes and returns the digest of the past. */
   keep(blocks: Block[], past: string) {
-    this.#together(() => {
+    this.#lightly(() => this.#together(() => {
       const known = this.#db.prepare("SELECT digest FROM past WHERE height = ?");
       const put = this.#db.prepare("INSERT INTO past VALUES (?, ?)");
       for (const { height, time, txsHash, eventsHash } of blocks) {
@@ -1900,7 +1930,7 @@ export class Seen {
       // Our engine can be far behind what we have seen, and has to know its own place too.
       const last = Math.min(this.height, blocks.at(-1)!.height);
       this.#db.prepare("DELETE FROM past WHERE height <= ?").run(last - KEPT);
-    });
+    }));
     return past;
   }
 
@@ -1952,10 +1982,12 @@ export class Seen {
   /** Which contract on the session each record went to. */
   held(events: EngineEvent[]) {
     const put = this.#db.prepare("INSERT OR REPLACE INTO held VALUES (?, ?)");
-    for (const { event } of events) {
-      const received = ReceiveEvent.decode(event);
-      if (received) put.run(String(received.topics.arrival), toBase58(received.fields.engine_app));
-    }
+    this.#lightly(() => {
+      for (const { event } of events) {
+        const received = ReceiveEvent.decode(event);
+        if (received) put.run(String(received.topics.arrival), toBase58(received.fields.engine_app));
+      }
+    });
   }
 
   /** From now on this contract gets no more signatures. */
@@ -1993,7 +2025,7 @@ export class Seen {
   }
 
   add(height: number, { bundles, exits }: ReturnType<typeof sentIn>) {
-    this.#together(() => {
+    this.#lightly(() => this.#together(() => {
       const put = this.#db.prepare("INSERT OR REPLACE INTO said VALUES (?, ?)");
       for (const [what, value] of bundles.flatMap(claims)) put.run(what, value);
       for (const { app, commits, actions } of bundles) {
@@ -2014,7 +2046,7 @@ export class Seen {
       for (const [what] of bundles.flatMap(claims)) make.run(what, height, "");
       for (const out of exits) make.run(exitId(out), height, String(out.total));
       this.#write("height", String(height));
-    });
+    }));
     this.height = height;
   }
 

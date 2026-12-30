@@ -1196,3 +1196,97 @@ test("a member signs results only for the hub's next number", async () => {
   await check(6n, 60_000);
   assert.equal(asked, 2);
 });
+
+test("what it knows is on the disk before it signs, and running blocks doesn't wait for that", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-member-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const seen = new Seen(join(root, "seen.db")), signer = Keypair.random();
+  // With FULL a write waits for the disk, which then has all that came before it. With NORMAL it doesn't wait.
+  let isFull = true, onDisk = 0, written = 0;
+  const wrote = () => { written++; if (isFull) onDisk = written; };
+  const { exec, prepare } = DatabaseSync.prototype;
+  t.mock.method(DatabaseSync.prototype, "exec", function (this: DatabaseSync, sql: string) {
+    exec.call(this, sql);
+    if (/synchronous = /.test(sql)) isFull = /FULL/.test(sql);
+    if (sql === "COMMIT") wrote();
+  });
+  t.mock.method(DatabaseSync.prototype, "prepare", function (this: DatabaseSync, sql: string) {
+    const statement = prepare.call(this, sql), run = statement.run.bind(statement);
+    statement.run = ((...values: []) => {
+      const done = run(...values);
+      if (!this.isTransaction) wrote();
+      return done;
+    }) as typeof statement.run;
+    return statement;
+  });
+  const message = randomBytes(32), sign = signer.sign.bind(signer), left: number[] = [];
+  signer.sign = (data) => {
+    left.push(written - onDisk);
+    return sign(data);
+  };
+  const block = (height: number) => ({ height, time: height, txsHash: "a", eventsHash: "b", transactions: [] }) as never;
+  const run = (height: number, past: string) => {
+    past = seen.keep([block(height)], past);
+    seen.held([]);
+    seen.add(height, { bundles: [], exits: [] });
+    return past;
+  };
+  const past = run(2, "");
+  assert.ok(written > 0 && onDisk === 0, "running a block waits for no disk");
+  assert.ok(signer.verify(message, seen.sign(signer, message)));
+  run(3, past);
+  assert.ok(written > onDisk);
+  seen.sign(signer, message);
+  assert.deepEqual(left, [0, 0], "all of it is on the disk when it signs");
+  const before = written;
+  seen.sign(signer, message);
+  assert.equal(written, before, "and it waits only if there is something new");
+  assert.ok(isFull, "all else waits as before");
+});
+
+test("whatever a power cut takes of its memory, it knows what it signed and signs nothing else", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-member-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const [file, signer] = [join(root, "seen.db"), Keypair.random()];
+  const seen = new Seen(file);
+  const block = (height: number, txsHash = "a") => ({ height, time: height, txsHash, eventsHash: "b", transactions: [] }) as never;
+  const bundle = (number: number, fill: number) => ({ app: "app", actions: [], commits: [{ delegation: 7n, number: BigInt(number), state: Buffer.alloc(8, fill) }] }) as never;
+  const run = (height: number) => {
+    past = seen.keep([block(height)], past);
+    seen.add(height, { bundles: [bundle(height, 1)], exits: [] });
+  };
+  let past = "", signedAt = 0;
+  for (let height = 2; height <= 40; height++) run(height);
+  // What the disk has for sure is what the log held at this moment.
+  const { sign } = signer;
+  signer.sign = function (data) {
+    signedAt = readFileSync(`${file}-wal`).length;
+    return sign.call(this, data);
+  };
+  seen.sign(signer, randomBytes(32));
+  assert.ok(signedAt > 0);
+  for (let height = 41; height <= 60; height++) run(height);
+  const [db, log] = [readFileSync(file), readFileSync(`${file}-wal`)];
+  assert.ok(log.length > signedAt);
+  seen.close();
+
+  const heights = new Set<number>();
+  // Also in the middle of a page, and with what a disk may leave behind it.
+  for (let end = signedAt; end <= log.length; end += 1709) for (const rest of [Buffer.alloc(0), Buffer.alloc(5000, 7)]) {
+    const copy = join(root, `${end}-${rest.length}.db`);
+    writeFileSync(copy, db);
+    writeFileSync(`${copy}-wal`, Buffer.concat([log.subarray(0, end), rest]));
+    const back = new Seen(copy);
+    const { height } = back;
+    heights.add(height);
+    assert.ok(height >= 40, `it knows block ${height}, and signed at 40`);
+    // All that it knows belongs to one block, so it can go on from there.
+    assert.ok(back.past(height));
+    assert.equal(back.supports({ bundle: bundle(height, 1) }), true);
+    assert.equal(back.supports({ bundle: bundle(height + 1, 1) }), false);
+    assert.throws(() => back.supports({ bundle: bundle(40, 2) }), Contradiction);
+    assert.throws(() => back.keep([block(40, "other")], back.past(39)), /was another one before/);
+    back.close();
+  }
+  assert.ok(heights.size > 10, "cuts at many blocks were tried");
+});
