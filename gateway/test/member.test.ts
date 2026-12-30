@@ -193,7 +193,7 @@ test("a call our own engine had no room for is not held against the operator", a
   // Nor is a block that it failed to make, whose calls are then in the next one.
   [kind, isStuck, busy] = ["backendTimeout", true, 0];
   for (const calls of [["0x01"], []]) {
-    await assert.rejects(runAgain(client as never, url(), [block, { ...block, height: 3, calls }], 1), (e: Error) => /did not make a block/.test(e.message) && e.constructor.name === "Unfit");
+    await assert.rejects(runAgain(client as never, url(), [block, { ...block, height: 3, calls }], 1), (e: Error) => /did not make a block/.test(e.message) && e.constructor.name === "Broken");
   }
   [isStuck, busy] = [false, Infinity];
   busy = Infinity;

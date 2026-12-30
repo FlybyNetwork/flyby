@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
@@ -355,6 +355,41 @@ test("Ctrl-C before a new block came keeps what the engine has, on a slow line t
   assert(had > 300, `it goes on from ${had}. It said:\n${said}`);
   [is.lagMs, is.statusLagMs] = [0, 0];
   assert.equal(await run(2), had);
+});
+
+test("an engine that was ended keeps its blocks for one more start, and for no other if no block came of that", { timeout: 120_000 }, async (t) => {
+  const { chains: [first], is, options } = await address(t);
+  await first!.make(Date.now() - 3_600_000, 500, 1000);
+  /** Runs a member until it is as far as `until` says. Gives the block that it went on from, and why it ended if its engine got a signal. */
+  const run = async (until: () => boolean, end?: NodeJS.Signals) => {
+    [is.asked, is.from] = [0, 0];
+    let why = "";
+    const member = await startMember({ ...options, host: "127.0.0.1", isWitness: true, tip: () => 500, report: () => {}, onExit: (is) => (why ||= is) });
+    const wait = async (isSo: () => unknown) => {
+      for (let i = 0; !isSo(); i++) {
+        assert(i < 3000, `it asked from ${is.from}`);
+        await sleep(10);
+      }
+    };
+    await wait(until);
+    if (end) {
+      const pids = execFileSync("pgrep", ["-f", "--", `--data-dir ${options.dir}/engine/chain( |$)`], { encoding: "utf8" });
+      for (const pid of pids.trim().split("\n")) process.kill(Number(pid), end);
+      await wait(() => why);
+    }
+    await member.stop();
+    return { from: is.first, why };
+  };
+  // Ctrl-C can reach the engine first, in the middle of a block.
+  const { why } = await run(() => is.from > 200, "SIGINT");
+  const { from } = await run(() => is.from > 400);
+  assert(from > 100, `it goes on from ${from}, as ${why}`);
+  // It ends before its first block, twice in a row.
+  is.lagMs = 2000;
+  const { from: had } = await run(() => is.asked, "SIGKILL");
+  assert(had > 300, `it goes on from ${had}`);
+  assert.equal((await run(() => is.asked, "SIGKILL")).from, had);
+  assert.equal((await run(() => is.asked)).from, 1);
 });
 
 /** Two chains without a hub, the first a day old, at one address. It shows the one that `shown` names. */

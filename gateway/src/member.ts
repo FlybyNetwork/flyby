@@ -156,6 +156,8 @@ class Unsure extends Error {}
 class Unseen extends Error {}
 /** Our own engine did not do its part, so it has to begin again. */
 class Unfit extends Error {}
+/** It did not make a block, which says nothing about those that it made. */
+class Broken extends Error {}
 
 const digest = (value: unknown) => createHash("sha256").update(toText(value)).digest("hex");
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
@@ -367,6 +369,13 @@ export async function startMember(options: MemberOptions) {
   let why: string | undefined;
   /** Our engine has made a block since it started. */
   let ran = false;
+  /** It ended without one, or in the middle of one. What ended it may have nothing to do with its folder: a Ctrl-C reaches the engine
+   * first at times. So the folder gets one more start, and goes if no block comes of that either. */
+  let hadFailed = false;
+  const failed = () => {
+    if (hadFailed) seen.spoiled = true;
+    else seen.failed = true;
+  };
   /** The last block it ran and compared, and when the session says it was made. */
   let at: { block: number; time: number } | undefined;
   /** When a block was made, by the block itself, if our engine has run it. */
@@ -903,6 +912,7 @@ export async function startMember(options: MemberOptions) {
             return again;
           } : undefined);
           ran = true;
+          if (seen.failed) seen.failed = hadFailed = false;
           height = some.at(-1)!.height;
           await take();
           // A witness compares that itself, and all of it.
@@ -1067,7 +1077,9 @@ export async function startMember(options: MemberOptions) {
       rmSync(own, { recursive: true, force: true });
       for (const end of ["", "-wal", "-shm"]) rmSync(resultsFile + end, { force: true });
       seen.forget();
+      seen.failed = false;
     }
+    hadFailed = seen.failed;
     const start = async () => {
       mkdirSync(own, { recursive: true });
       const how: NodeOptions = {
@@ -1081,7 +1093,7 @@ export async function startMember(options: MemberOptions) {
           // Ctrl-C reaches the engine too.
           if (signal.aborted) return;
           // A crash can leave events of a block that never was, on which it stops each time.
-          if (!ran) seen.spoiled = true;
+          if (!ran) failed();
           options.onExit(`The engine stopped: ${log}`);
         },
       };
@@ -1123,7 +1135,8 @@ export async function startMember(options: MemberOptions) {
       return options.report({ kind: "stuck", why });
     }
     state = "stopped";
-    if (e instanceof Unfit) seen.spoiled = true;
+    if (e instanceof Broken) failed();
+    else if (e instanceof Unfit) seen.spoiled = true;
     if (!(e instanceof Disagreement)) return options.onExit(why);
     if (!options.isWitness) try {
       // Before its engine is thrown away, and with it what this could be seen by.
@@ -1212,7 +1225,7 @@ export async function runAgain(client: Client, url: string, blocks: Block[], tip
       const answers = (await askAll(url, [...before, ...calls])).map(({ error }) => error);
       const failed = answers.slice(0, before.length).find((e) => e);
       // Its next one has these calls in it too, which is not the operator's doing.
-      if (failed) throw new Unfit(`Our engine did not make a block: ${failed.message}`);
+      if (failed) throw new Broken(`Our engine did not make a block: ${failed.message}`);
       const errors = answers.slice(before.length);
       before = [];
       const lasting = errors.find((e) => LASTING.has(e?.data?.kind ?? ""));
@@ -1690,6 +1703,15 @@ export class Seen {
 
   set spoiled(value: boolean) {
     this.#write("spoiled", value ? "yes" : "no");
+  }
+
+  /** No block has come of our engine since it failed. */
+  get failed() {
+    return this.#note("failed") === "yes";
+  }
+
+  set failed(value: boolean) {
+    this.#write("failed", value ? "yes" : "no");
   }
 
   /** The block that our engine began after, and when that was made. */
