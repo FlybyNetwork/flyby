@@ -31,9 +31,11 @@ export function perSecond(readings: Reading[]) {
 /** With less than this the session takes only withdrawals. */
 const FULL_GB = 2;
 
-/** What to say beside the room on a disk that lasts for so many hours. Nothing of months, which one hour doesn't tell. */
-export function lasts(freeGb: number, hours?: number) {
+/** What to say beside the room on a disk that lasts for so many hours, or of a session that keeps its blocks for `keepHours`. Nothing of
+ * months, which one hour doesn't tell. */
+export function lasts(freeGb: number, hours?: number, keepHours?: number) {
   if (freeGb < FULL_GB) return ", so the session takes only withdrawals";
+  if (keepHours) return `. The last ${keepHours === 1 ? "hour is" : `${keepHours} hours are`} kept`;
   if (hours === undefined || hours > 24 * 60) return "";
   const [n, unit] = hours < 48 ? [hours, "hour"] : [Math.floor(hours / 24), "day"];
   return `, ${n ? `enough for about ${n} ${unit}${n > 1 ? "s" : ""}` : "enough for less than an hour"} if it goes on as in the last hour`;

@@ -253,8 +253,9 @@ test("old blocks that went can still be checked, from the first one or from a st
     await until("a state", hasState, 1200).finally(() => (playing = false));
     await Promise.all(players);
   }
-  const { block: tip, oldestBlock } = await (await fetch(`${URL}/status`)).json();
+  const { block: tip, oldestBlock, keepHours, hoursLeft } = await (await fetch(`${URL}/status`)).json();
   assert(oldestBlock > 1);
+  assert.deepEqual([keepHours, hoursLeft], [0.01, undefined]);
   for (let next = 1; next < tip; ) {
     const answer = await fetch(`${URL}/blocks?from=${next}`);
     assert.equal(answer.status, 200, `block ${next}`);

@@ -1308,6 +1308,10 @@
             "type": "integer",
             "description": "The events and receipts of older blocks are gone. Left out while the session has them all"
           },
+          "keepHours": {
+            "type": "number",
+            "description": "For how many hours of running the session keeps the events and receipts of a block. Left out if it keeps them all"
+          },
           "block": {
             "type": "integer",
             "description": "The last block"
@@ -1318,7 +1322,7 @@
           },
           "hoursLeft": {
             "type": "integer",
-            "description": "For how long that lasts, until the session takes only cash-outs, if the disk goes on filling as in the last hour. Left out while that can't be told"
+            "description": "For how long that lasts, until the session takes only cash-outs, if the disk goes on filling as in the last hour. Left out while that can't be told, and with keepHours"
           },
           "memory": {
             "type": "number",

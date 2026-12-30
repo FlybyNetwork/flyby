@@ -95,9 +95,11 @@ export interface Status {
   block: number;
   /** The first block whose calls and events it still has. Left out while it has all of them. */
   oldestBlock?: number;
+  /** For how many hours of running it keeps them. Left out if it keeps them all. */
+  keepHours?: number;
   /** Room left on the disk of the session, in GB. */
   freeGb: number;
-  /** For how many hours that lasts, until it takes only cash-outs, if the disk goes on filling as in the last hour. Left out while that can't be told. */
+  /** For how many hours that lasts, until it takes only cash-outs, if the disk goes on filling as in the last hour. Left out while that can't be told, and with `keepHours`. */
   hoursLeft?: number;
   /** The share of the engine's memory in use, if it runs on Linux: above 0.55 it takes only cash-outs. */
   memory?: number;

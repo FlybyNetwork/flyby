@@ -126,7 +126,7 @@ const dir = values.dir ?? join("data", network);
 let short: ReturnType<typeof shortOf> = { low: undefined, full: false };
 let listed: Record<string, string[]> = {};
 let room: Room;
-const lastsFor = lasting();
+const lastsFor = lasting(keepHours);
 const isRoomNews = changes(), isEarlyNews = changes();
 const checkRoom = async () => {
   const was = short;
@@ -456,6 +456,7 @@ const stopServer = await startServer({
     keys: toBase58(session.keys),
     blockMs: session.onDemand ? GAP_MS : blockMs,
     ...(session.onDemand && { onDemand: true }),
+    keepHours,
     closing: session.closing,
   },
   here: 10,
