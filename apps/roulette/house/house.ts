@@ -7,6 +7,7 @@ import { engineAddress, type Flyby, gas, lasting, NoAnswer, refusal, run } from 
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { whole } from "../../../gateway/src/whole.ts";
 import { type Signs, silent } from "../../alive.ts";
+import { sessionClock } from "../../clock.ts";
 import { faucetOf, load, save } from "../../saved.ts";
 import { fund as supply, isEnding, STORAGE } from "../../storage.ts";
 import { beganAt, past } from "../../past.ts";
@@ -91,13 +92,22 @@ export function choose() {
 /** While `isAlone` its computers place no new bets, but every round with a bet is still looked after. */
 export async function startHouse(flyby: Flyby, app: string, file: string, report: (event: object) => void, isAlone = () => false, signs: Signs = silent) {
   const seed = () => randomBytes(32).toString("hex");
+  let failures = 0;
   const saved = load<Saved>(file, () => ({ bank: seed(), players: [seed(), seed(), seed()], bets: [] }));
   const store = () => save(file, saved);
   // An older version noted only the rounds, and they were those of its own table.
   const its = saved.app ?? app;
   saved.old = saved.old?.map((one) => (Array.isArray(one) ? { app: its, from: one[0], to: one[1] } : one));
   saved.aside = saved.aside?.map((one) => (typeof one === "number" ? { app: its, round: one } : one));
-  const since = roundAt(Date.now()).round - LOOK_BACK;
+  const { client } = flyby;
+  // Rounds go by the session's time, which this computer's clock can be far from.
+  const clock = sessionClock();
+  const hear = async () => clock.heard(BigInt(await beganAt(client, (await client.getChainTip()).blockHeight)) * 1_000_000n);
+  await hear().catch((e) => failed("time", e));
+  const current = () => roundAt(clock.now()).round;
+  /** Of a round in the file, as a wrong clock can have noted one that is yet to come: then nobody knows how far it got, and it looks back. */
+  const known = (round: number) => (round > current() + 1 ? current() - LOOK_BACK : round);
+  const since = current() - LOOK_BACK;
   const was = saved.at ?? saved.app;
   if (was && was !== app) {
     // What is left at a table that this one replaced is seen to as well.
@@ -113,12 +123,10 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
   // Before the first bet, as rounds from before that are never looked at.
   saved.clear ??= since;
   store();
-  const { client } = flyby;
   const [owner, ...players] = [saved.bank, ...saved.players].map((key) => flyby.wallet(Buffer.from(key, "hex"))) as [Wallet, ...Wallet[]];
   const at = { client, address: engineAddress(app) };
   const coin = engineAddress(dollarOf(flyby).engine);
   const faucet = faucetOf(flyby);
-  let failures = 0;
   function failed(job: string, e: unknown) {
     failures++;
     report({ kind: "retrying", job, why: e instanceof Error ? e.message : String(e) });
@@ -169,13 +177,13 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     }
   }
 
-  let stocked = 0;
+  let stocked = -Infinity;
   let isStocking = false;
   /** Beside the game, which goes on with what there is. */
   async function stock() {
-    if (isStocking || Date.now() - stocked < STOCK_MS) return;
+    if (isStocking || performance.now() - stocked < STOCK_MS) return;
     isStocking = true;
-    stocked = Date.now();
+    stocked = performance.now();
     try {
       for (const { account } of [owner, ...players]) await supply(flyby, account.address);
       for (const { account } of players) await draw(account.address, PURSE);
@@ -197,22 +205,22 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     const args = { round: BigInt(round) };
     const stage = await ballOf(address, round);
     if (stage === undefined || stage === LANDED || stage === VOID) return true;
-    const late = Date.now() - closes(round);
-    const help = late > LOST_MS && Date.now() > await endsAt(flyby, address, round) ? giveBack : late > LATE_MS && stage === WAITING ? spin : undefined;
+    const late = clock.now() - closes(round);
+    const help = late > LOST_MS && clock.now() > await endsAt(flyby, address, round) ? giveBack : late > LATE_MS && stage === WAITING ? spin : undefined;
     if (help) await run(owner, help.invocation(address, gas(), args), help);
     return false;
   }
 
   /** Looks after every round at this table, whoever bet on it. Like the next two it tells whether all went well. */
   async function watch() {
-    const last = Math.floor((Date.now() - BETS_MS - LATE_MS) / ROUND_MS);
+    const last = Math.floor((clock.now() - BETS_MS - LATE_MS) / ROUND_MS);
     let stuck: number | undefined, isWell = true;
-    for (let round = Math.max(saved.next ?? 0, last - LOOK_BACK); round <= last; round++) {
+    for (let round = Math.max(known(saved.next ?? 0), last - LOOK_BACK); round <= last; round++) {
       const over = await isOver(app, round).catch((e) => (failed(`end ${round}`, e), isWell = false));
       if (!over) stuck ??= round;
     }
     saved.next = stuck ?? last + 1;
-    const { round, isOpen } = roundAt(Date.now());
+    const { round, isOpen } = roundAt(clock.now());
     isQuiet = stuck === undefined && round === last && !isOpen;
     return isWell;
   }
@@ -229,10 +237,11 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
   const jobOf = (one: Left) => `clear ${one.round}${one.app === app ? "" : ` of ${one.app}`}`;
   /** Pays and deletes what players left on rounds that are over, as the table pays for its storage until then. */
   async function tidy() {
-    const newest = Math.floor((Date.now() - BETS_MS - CLEAR_MS - LATE_MS) / ROUND_MS), recent = newest - LOOK_BACK;
-    const from = saved.clear!;
+    const newest = Math.floor((clock.now() - BETS_MS - CLEAR_MS - LATE_MS) / ROUND_MS), recent = newest - LOOK_BACK;
     const before = JSON.stringify([saved.clear, saved.old, saved.aside]);
+    const from = known(saved.clear!);
     const old = (saved.old ??= []), aside = () => saved.aside ?? [];
+    for (const range of old) [range.from, range.to] = [known(range.from), Math.min(range.to, current() + 1)];
     if (from < recent) old.push({ app, from, to: recent });
     saved.clear = Math.max(from, recent);
     /** Others write the file at any time, so what it is past and what it sets aside change together. */
@@ -251,7 +260,7 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
       pass();
       // At the end, for those behind it to have their turn first.
       saved.aside = [...aside().filter((other) => nameOf(other) !== nameOf(one)), ...(left ? [left] : [])];
-      if (left) tried.set(nameOf(one), Date.now());
+      if (left) tried.set(nameOf(one), performance.now());
       else [tried, refusals, unheard].forEach((map) => map.delete(nameOf(one)));
     }
     let isWell = true;
@@ -262,12 +271,12 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
       range.to = newest + 1;
       if (isHere) continue;
       // Somebody may have bet up to now.
-      range.to = roundAt(Date.now()).round + 1;
+      range.to = current() + 1;
       delete range.isOpen;
     }
     const again = () => aside().filter((one) => !one.isUnseen && (refusals.get(nameOf(one)) ?? 0) < MOST_TRIES);
     for (let i = 0; i < A_TURN && saved.clear <= newest && !stopped; i++) await attempt({ app, round: saved.clear }, () => saved.clear!++);
-    const due = again().filter((one) => Date.now() - (tried.get(nameOf(one)) ?? 0) >= AGAIN_MS * 2 ** (refusals.get(nameOf(one)) ?? 0));
+    const due = again().filter((one) => performance.now() - (tried.get(nameOf(one)) ?? -Infinity) >= AGAIN_MS * 2 ** (refusals.get(nameOf(one)) ?? 0));
     for (const one of due.slice(0, A_TURN)) if (!stopped) await attempt(one);
     for (let i = 0; i < A_TURN && again().length < MOST_ASIDE && !stopped; i++) {
       const range = old.find(({ from, to }) => from < to);
@@ -356,7 +365,7 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     let isWell = true;
     for (const one of [...saved.bets]) {
       // The page tells the computers' chips from other people's by their bets, for as long as it shows the round.
-      if (Date.now() < (one.round + 1) * ROUND_MS + LATE_MS) continue;
+      if (clock.now() < (one.round + 1) * ROUND_MS + LATE_MS) continue;
       try {
         if (!(await isOver(one.app, one.round))) continue;
         const address = engineAddress(one.app);
@@ -381,7 +390,7 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
   }
 
   async function sit(player: number, round: number) {
-    const isOpen = () => !stopped && Date.now() >= round * ROUND_MS && Date.now() < closes(round) - SPARE_MS;
+    const isOpen = () => !stopped && clock.now() >= round * ROUND_MS && clock.now() < closes(round) - SPARE_MS;
     if (!isOpen()) return;
     // Kept before they are sent, as bets that nobody remembers are never collected.
     saved.bets.push({ app, round, player });
@@ -413,6 +422,7 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     if (busy) return;
     busy = true;
     const before = failures;
+    await hear().catch((e) => failed("time", e));
     for (const [job, work] of Object.entries({ watch, gather, tidy })) signs.went(job, await work());
     if (isQuiet) void stock();
     signs.alive();
@@ -429,7 +439,7 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     // Not until the bank is full: the first part of it is enough. One that fails is tried again after 5 s.
     for (let i = 0; !stopped && !(await hasBank()); i++) {
       if (i % 25 === 0 || i > SOON) {
-        stocked = 0;
+        stocked = -Infinity;
         void stock();
       }
       // A table can stay closed for days.
@@ -442,7 +452,7 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     // Also before this table has a bank, as there can be bets from before at another one.
     void act();
     if (!isOpen) return;
-    const { round, into } = roundAt(Date.now());
+    const { round, into } = roundAt(clock.now());
     // Of a round that is half over, it leaves the rest to others.
     if (round === played || into > BETS_MS / 2 || isAlone()) return;
     played = round;
