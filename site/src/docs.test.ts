@@ -153,3 +153,12 @@ test("the search finds a page by its words, best first", () => {
   assert.match(first("AlreadyDelegated")!.around.join(""), /AlreadyDelegated/);
   assert.deepEqual(search(all, "zebra crossing"), []);
 });
+
+test("the diff of Stellar's example contract is what the pages count, and what the contract has", () => {
+  const lines = readFileSync(join(root, "evidence/single-offer.diff"), "utf8").split("\n").filter((line) => /^[-+](?![-+]{2})/.test(line));
+  const added = lines.filter((line) => line.startsWith("+")).map((line) => line.slice(1));
+  assert.deepEqual([added.length, lines.length - added.length], [137, 1]);
+  const now = readFileSync(join(root, "apps/offer/stellar/src/lib.rs"), "utf8").split("\n");
+  assert.deepEqual(added.filter((line) => !now.includes(line)), []);
+  assert(readFileSync(join(site, "use/index.html"), "utf8").includes("137 lines added, 1 removed"));
+});
