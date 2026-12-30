@@ -49,3 +49,21 @@ test("npm run new makes an app from the starter and from every template", () => 
     rmSync(join(copy, "apps/trial"), { recursive: true });
   }
 });
+
+test("an app whose install failed is taken away again, and one that was there before never is", () => {
+  const copy = join(at, "copy"), app = join(copy, "apps/trial");
+  const run = () => spawnSync(process.execPath, ["new.ts", "trial"], { cwd: copy, encoding: "utf8", env: { ...process.env, PATH: `${join(at, "bin")}${delimiter}${process.env.PATH}` } });
+  writeFileSync(join(at, "bin/npm"), "#!/bin/sh\ntest -e apps/trial/package.json && echo no network >&2\nexit 1\n", { mode: 0o755 });
+  for (let i = 0; i < 2; i++) {
+    const { status, stderr } = run();
+    assert.equal(status, 1);
+    assert.equal(stderr, "no network\nnpm install failed, so apps/trial was taken away again. Run the same command once more when that's solved\n");
+    assert(!existsSync(app));
+  }
+  assert(existsSync(join(copy, "apps/starter/package.json")));
+  mkdirSync(app);
+  writeFileSync(join(app, "mine"), "");
+  const { status, stderr } = run();
+  assert.deepEqual([status, stderr], [1, "apps/trial is there already\n"]);
+  assert(existsSync(join(app, "mine")));
+});

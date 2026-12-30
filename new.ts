@@ -47,7 +47,13 @@ if (out) {
   own(out);
   process.exit();
 }
-execFileSync("npm", ["install", "--prefer-offline", "--no-audit", "--no-fund", "--loglevel", "error"], { cwd: root, stdio: "inherit" });
+try {
+  execFileSync("npm", ["install", "--prefer-offline", "--no-audit", "--no-fund", "--loglevel", "error"], { cwd: root, stdio: "inherit" });
+} catch {
+  // It wasn't there when this began, and would be in the way of the next try.
+  rmSync(app, { recursive: true });
+  fail(`npm install failed, so apps/${name} was taken away again. Run the same command once more when that's solved`);
+}
 
 const stellar = `curl -fsSL https://github.com/stellar/stellar-cli/raw/main/install.sh | sh -s -- --dir="${join(root, ".tools/bin")}"`;
 console.log(`
