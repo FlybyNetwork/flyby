@@ -204,7 +204,7 @@ export interface ServerOptions {
   xlmLeft: () => Promise<number>;
   /** Take the caller's address from the proxy in front of this server. */
   behindProxy: boolean;
-  /** `faucet` is how often one address may ask it for 20 tokens at once, and again over each day. */
+  /** `faucet` is how many times 20 tokens one address may get at once, and again over each day. At most half of that goes to requests for more than 6. */
   limits?: { callsPerSecond: number; faucet: number; streams?: number };
   /** Without a proxy, all on this machine share one address: its apps, and whoever tries them. How many times as much they may do. */
   here?: number;
@@ -241,6 +241,9 @@ export async function startServer(options: ServerOptions) {
   const calls = allowance(limits.callsPerSecond, limits.callsPerSecond * 2, here);
   // One that saves them up must not fill the engine's memory within hours.
   const gifts = allowance(limits.faucet / 86_400, limits.faucet, here);
+  /** Of those, the ones for more than a player needs. Programs leave the other half to the players behind the same address. */
+  const mostLarge = Math.max(1, limits.faucet / 2);
+  const largeGifts = allowance(limits.faucet / 2 / 86_400, mostLarge, here);
   const coins = allowance(XLM_EACH / 3600, XLM_EACH, here);
   const bytes = allowance(KEPT_BYTES, KEPT_BYTES_BURST, here, Infinity, CROWDED_FOR * KEPT_BYTES * PLACES);
   const bytesOfAll = allowance(KEPT_BYTES * KEPT_FROM_ALL, KEPT_BYTES_BURST * KEPT_FROM_ALL, 1, CROWDED_FOR * KEPT_BYTES * KEPT_FROM_ALL);
@@ -560,11 +563,19 @@ export async function startServer(options: ServerOptions) {
         const range = rangeOf(who);
         const size = Math.max(tokens ?? GIFT, COUNTED) / GIFT;
         // A third of what can still be stored, so that one address alone cannot fill the session. The first request is always served.
-        const part = isOurs(who) ? 1 : Math.min(1, Math.max(size, storable(options.room()) / 3 / GIFT) / limits.faucet);
-        const settleGift = gifts.hold(range, size, false, part);
+        const third = storable(options.room()) / 3 / GIFT;
+        const partFor = (size: number) => (isOurs(who) ? 1 : Math.min(1, Math.max(size, third) / limits.faucet));
+        const part = partFor(size);
+        const large = isOurs(who) || size * GIFT <= COUNTED ? 0 : size;
+        const largePart = Math.min(1, Math.max(size, third / 2) / mostLarge);
+        const settleLarge = large ? largeGifts.hold(range, large, false, largePart) : () => {};
+        const settleGift = settleLarge && gifts.hold(range, size, false, part);
         if (!settleGift) {
-          const minutes = Math.ceil(gifts.secondsTo(range, size, part) / 60);
-          throw new Refusal(429, `Too many faucet requests from your network, which has had its share for now. Try again in ${minutes > 1 ? `${minutes} minutes` : "a minute"}`);
+          settleLarge?.(0);
+          const minutes = Math.ceil(Math.max(gifts.secondsTo(range, size, part), large && largeGifts.secondsTo(range, large, largePart)) / 60);
+          const least = COUNTED / GIFT;
+          const small = large && gifts.secondsTo(range, least, partFor(least)) <= 0 ? `A request for ${COUNTED} tokens, enough for a player, can still go through. ` : "";
+          throw new Refusal(429, `Too many faucet requests from your network, which has had its share for now. ${small}Try again in ${minutes > 1 ? `${minutes} minutes` : "a minute"}`);
         }
         // Whoever is past it still gets the rest, and can bring XLM from Stellar.
         const settleXlm = xlm === undefined ? undefined : coins.hold(range, xlm, false, share);
@@ -579,6 +590,7 @@ export async function startServer(options: ServerOptions) {
           giveBack();
           if (e instanceof NothingGiven) {
             settleGift(Math.min(size, GAVE_NOTHING));
+            settleLarge(Math.min(large, GAVE_NOTHING));
             throw unsent(e.message === NO_ACCOUNT ? e : e.cause);
           }
           // The tokens may have come, so whoever asked has to look.

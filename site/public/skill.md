@@ -100,8 +100,8 @@ It worked if `setup` ends with `Done`, `contracts` with `Built`, and `dev` print
 - A build is killed, or ends without an error of its own: too little memory. Put `CARGO_BUILD_JOBS=1` before it.
 - `cargo test` stops at `valid_indices_.size()`: your container may only use processor cores with high numbers. Give it those from 0, as in `--cpuset-cpus 0-1`.
 - `This folder is part of another npm project`: a folder above is an npm workspace. Go to one outside it.
-- `Too many faucet requests`: everybody behind your internet connection shares one allowance of test tokens. It holds up to 39 gifts, and one comes back every 24 minutes. Each start of `dev` takes up to three, and each new player on a page a third of one.
-  Wait as many minutes as it says. If the contracts are deployed and unchanged, you don't need `dev`: `(cd apps/garden && npx vite --host 127.0.0.1 --port 5180)` serves the page alone.
+- `Too many faucet requests`: everybody behind your internet connection shares one allowance of test tokens. On our public session it gives up to 19 times 20 tokens at once, fewer the fuller the session is, and then 20 about every 48 minutes.
+  The first `dev` takes 20, and later ones 20 for about every second time that they deploy changed contracts, or once your app has stored a megabyte or so. Have your page ask for 6 for each player, as `fund` in `apps/storage.ts` does: there's enough for up to 130 at once, or half of that if 20 at a time took all they can, and then for one about every 7 minutes, or fewer while 20 at a time go on being taken. Past it, wait as many minutes as it says: `npm run dev` always asks for 20. If the message says that a request for 6 can still go through, that's for your page's own `flyby.faucet` call.
 - The session doesn't answer: look at https://session.flyby.network/status, and try again later.
 
 ### 4. Build what the user wants
@@ -256,7 +256,7 @@ import { clientOptions, engineAddress, gas, openFlyby, run } from "@flyby/sdk";
 
 const flyby = await openFlyby("https://session.flyby.network");
 const player = flyby.wallet(crypto.getRandomValues(new Uint8Array(32)));
-await flyby.faucet(player.account.address); // test networks only
+await flyby.faucet(player.account.address, undefined, 6); // tokens for storage, on test networks only
 // `Counter` comes from src/garden.ts, which the build writes; `app` and `home` are in public/app.json, which `dev` writes.
 const call = Counter.v0_1.increment.invocation(engineAddress(app), gas(), { delegation });
 await run(player, call);                    // signs, sends, waits

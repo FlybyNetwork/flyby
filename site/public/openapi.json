@@ -649,7 +649,7 @@
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 20,
-                    "description": "How many tokens for storage, 20 if left out. Fewer count for less of the limit: 6 or fewer as six twentieths of a request"
+                    "description": "How many tokens for storage, 20 if left out. Fewer count for less of the limit: 6 or fewer as six twentieths of a request. All requests for more than 6, so also those without `tokens`, get at most half of what an address may have at once, and half as much over each day. Ask for 6 for a player"
                   },
                   "xlm": {
                     "type": "integer",
