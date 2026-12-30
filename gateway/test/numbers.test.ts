@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -333,6 +334,89 @@ test("of two copies that take the same number, the one that lost sends nothing f
   // Nor is anybody paid, while the other one goes on.
   await assert.rejects(two.sending(tx("G2", 6, "a payout")), /go on with that copy/);
   await one.sending(tx("G4", at, "one again"));
+});
+
+for (const [most, seeds] of [[14_000, 4], [40_000, 4]] as const) test(`what a session sent is never taken for another copy's, with servers up to ${most / 1000} s behind and a clock that keeps jumping back`, async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_000_000_000 });
+  // The mocked wait reaches a named import only so.
+  syncBuiltinESMExports();
+  t.after(() => (t.mock.timers.reset(), syncBuiltinESMExports()));
+  const set = bothClocks(t);
+  let stops = 0;
+  for (let seed = 1; seed <= seeds; seed++) {
+    let state = seed;
+    const random = () => (state = (state * 48_271) % 2_147_483_647) / 2_147_483_647;
+    const { dir, tx } = world(t);
+    const start = performance.now();
+    const names = ["G1", "G2", "G3", "G4"];
+    const actual = new Map(names.map((name) => [name, 0n]));
+    const landed: { source: string; number: bigint; hash: string; at: number }[] = [];
+    let coming: typeof landed = [];
+    /** The two questions go to two servers, each behind by as much as it likes for half a minute. */
+    let behind = [0, 0];
+    const seen = (server: 0 | 1) => {
+      const upTo = performance.now() - behind[server]!;
+      return { ledger: 70 + Math.floor((upTo - start) / 5000), all: landed.filter(({ at }) => at <= upTo) };
+    };
+    const used = () => {
+      const { ledger, all } = seen(0);
+      return { ledger, numbers: new Map(names.map((name) => [name, all.findLast(({ source }) => source === name)?.number ?? 0n])) };
+    };
+    const server = {
+      used: async () => used(),
+      getTransaction: async (hash: string) => ({ status: seen(1).all.some((one) => one.hash === hash) ? SUCCESS : NOT_FOUND, oldestLedger: 1 }),
+    } as unknown as Parameters<typeof Numbers.open>[3];
+    const pass = (ms: number) => {
+      for (let left = ms; left > 0; left -= 1000) {
+        t.mock.timers.tick(1000);
+        // Fast in between, and set right every 32 seconds.
+        const isNew = !(Math.floor((performance.now() - start) / 1000) % 32);
+        set(isNew ? -527 : 17);
+        if (isNew) behind = [random() < 0.7 ? 0 : random() * most, random() * most];
+        const now = performance.now();
+        for (const one of coming.filter(({ at }) => at <= now).sort((a, b) => a.at - b.at)) {
+          if (one.number !== actual.get(one.source)! + 1n) continue;
+          actual.set(one.source, one.number);
+          landed.push({ ...one, at: now });
+        }
+        coming = coming.filter(({ at }) => at > now);
+      }
+    };
+    const open = () => {
+      const { numbers } = used();
+      const of = (...some: string[]) => new Map(some.map((name) => [name, numbers.get(name)!]));
+      return Numbers.open(dir, of("G1", "G2"), of("G3", "G4"), server, { account: "G1" }, realClock);
+    };
+    let numbers = open();
+    const send = async (source: string, name: string) => {
+      const one = tx(source, Number(used().numbers.get(source)! + 1n), name);
+      let isOver = false;
+      const sent = numbers.sending(one).finally(() => (isOver = true));
+      sent.catch(() => {});
+      while (!isOver) {
+        for (let i = 0; i < 20 && !isOver; i++) await new Promise((done) => setImmediate(done));
+        if (!isOver) pass(1000);
+      }
+      await sent;
+      // Some never land, and some long after nobody waits for an answer any more.
+      if (random() < 0.8) coming.push({ source, number: BigInt(one.sequence), hash: Buffer.from(name).toString("hex"), at: performance.now() + (random() < 0.8 ? 5000 : 30_000) * random() });
+    };
+    for (let i = 0; i < 40; i++) {
+      await send(names[Math.floor(random() * 4)]!, `${seed}/${i}`).catch((e) => {
+        if (most < 15_000) throw e;
+        stops++;
+      });
+      pass(random() * 8000);
+      if (random() < 0.05) numbers = open();
+    }
+    // Once the servers have caught up it goes on by itself, whatever it took for another copy's meanwhile.
+    for (const name of names) {
+      pass(80_000);
+      await send(name, `${seed}/last ${name}`);
+    }
+    assert(landed.length > 15, `${landed.length} landed`);
+  }
+  assert.equal(stops > 0, most > 15_000, `${stops} sends waited for a server`);
 });
 
 test("before each send Stellar is asked about one transaction at most, however many go at once", async (t) => {
