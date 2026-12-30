@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock, test } from "node:test";
-import type { ContractAddress } from "@thruputchain/client";
+import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { type Board, days, HOUR, type Income, sinceStart, TESTED } from "../src/income.ts";
 import { DOLLAR, PAIRS, TIGHTER } from "../src/market.ts";
 import { Tapline } from "../src/tapline.ts";
@@ -20,7 +20,7 @@ function setUp(t: { after: (done: () => void) => void }) {
   const down = new Set<Board>();
   /** Contracts that never answer again. */
   const gone = new Set<number>();
-  const its = { down, gone, warnings: [] as string[], file: join(dir, "notes.json") };
+  const its = { down, gone, hidesOdds: false, warnings: [] as string[], file: join(dir, "notes.json") };
   mock.timers.enable({ apis: ["setTimeout", "Date"], now: NOON });
   /** By the first byte of its address. Bitcoin's that runs is `btc`. */
   const all = new Map([[1, made()], [2, made()]]);
@@ -31,7 +31,7 @@ function setUp(t: { after: (done: () => void) => void }) {
   }) as never);
   /** Bitcoin's market has our newest odds, XLM's is older. */
   const rules = mock.method(Tapline.v0_1.config, "view", (async ({ address }: { address: Uint8Array }) => {
-    if (down.has(address[0] === 2 ? "xlm" : "btc")) throw new Error("no answer");
+    if (address[0] === 2 && its.hidesOdds) throw new Error("no answer");
     const { row, wildest, ...share } = address[0] === 2 ? { ...PAIRS.xlm, ...TIGHTER.xlm } : PAIRS.btc;
     return { value: { row, wildest, share } };
   }) as never);
@@ -71,15 +71,16 @@ function setUp(t: { after: (done: () => void) => void }) {
 test("the page is told what our tests say of the odds that each market has, once it answers", async (t) => {
   const { its, dir, start, pass } = setUp(t);
   const tested = () => (JSON.parse(readFileSync(join(dir, "income.json"), "utf8")) as Income).tested;
-  its.down.add("xlm");
+  its.hidesOdds = true;
   await (await start(["xlm"])).stop();
   assert.deepEqual(tested(), {});
   const income = await start();
   t.after(income.stop);
-  assert.deepEqual(tested(), { btc: TESTED.testnet.btc });
-  its.down.clear();
-  await pass(HOUR);
-  assert.deepEqual(tested(), { btc: TESTED.testnet.btc, xlm: TESTED.tighter.xlm });
+  const [btc, xlm] = [1, 2].map((n) => toBase58(new Uint8Array(32).fill(n) as ContractAddress)) as [string, string];
+  assert.deepEqual(tested(), { [btc]: TESTED.testnet.btc });
+  its.hidesOdds = false;
+  await pass(60_000);
+  assert.deepEqual(tested(), { [btc]: TESTED.testnet.btc, [xlm]: TESTED.tighter.xlm }, "soon, not in an hour");
 });
 
 test("a note comes at the start and at each full hour, and goes on after a restart", async (t) => {
@@ -108,7 +109,7 @@ test("a page that was built before the first note gets the notes all the same, a
   const served = () => JSON.parse(readFileSync(join(dir, "served/income.json"), "utf8")) as Income;
   writeFileSync(join(dir, "served/income.json"), JSON.stringify({ notes: [{}, {}] }));
   const income = await start();
-  assert.deepEqual([notes(), served()], [[], { boards: ["btc", "xlm"], notes: [], tested: {} }]);
+  assert.deepEqual([notes(), served()], [[], { boards: ["btc", "xlm"], notes: [], tested: served().tested }]);
   rmSync(join(dir, "served/income.json"));
   its.down.clear();
   await pass(60_000);

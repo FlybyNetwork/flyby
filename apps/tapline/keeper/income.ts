@@ -72,7 +72,7 @@ export async function startIncome({ client }: Pick<Flyby, "client">, { file, mar
     const { value } = await Tapline.v0_1.config.view({ client, address: engineAddress(app), args: undefined });
     known.add(name);
     const odds = oddsOf(name, playedOn(PAIRS[name], value));
-    if (odds) tested[name] = TESTED[odds][name];
+    if (odds) tested[app] = TESTED[odds][name];
   })).catch((e) => report({ kind: "retrying", job: "read the odds", why: String(e) }));
 
   /** Each market in the notes, as it was last noted. */
@@ -114,15 +114,16 @@ export async function startIncome({ client }: Pick<Flyby, "client">, { file, mar
 
   let isClosed = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const pause = () => (isNoted() && known.size === running.length ? HOUR - (clock() % HOUR) : AGAIN_MS);
   async function next() {
-    await askOdds();
+    if (known.size < running.length) await askOdds();
     await note().catch((e) => report({ kind: "retrying", job: "note the totals", why: String(e) }));
-    if (!isClosed) timer = setTimeout(next, isNoted() ? HOUR - (clock() % HOUR) : AGAIN_MS);
+    if (!isClosed) timer = setTimeout(next, pause());
   }
   await askOdds();
   publish();
   if (!isNoted()) await next();
-  else timer = setTimeout(next, HOUR - (clock() % HOUR));
+  else timer = setTimeout(next, pause());
 
   return {
     stop: async () => {

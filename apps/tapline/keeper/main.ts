@@ -1,6 +1,6 @@
 // Usage: npm run keeper -- [--gateway http://127.0.0.1:8787] [--dir data/local] [--pool 40000] [--served ../../dist/tapline]
 
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -38,7 +38,9 @@ if (why) {
 /** Of Bitcoin's market the files are older than there were others. */
 const fileOf = (name: string) => join(values.dir, `market-${name === "btc" ? "" : `${name}-`}${flyby.status.port}.json`);
 /** A file is there from before its contract is. */
-const isMade = (file: string) => existsSync(file) && !!JSON.parse(readFileSync(file, "utf8")).app;
+const savedIn = (name: string): { app?: string; funded?: boolean } => (existsSync(fileOf(name)) ? JSON.parse(readFileSync(fileOf(name), "utf8")) : {});
+/** How long the page waits for the others once one board is open. */
+const OTHERS_MS = 300_000;
 
 const page = new URL("../public/", import.meta.url);
 const sign = signs(log);
@@ -46,6 +48,8 @@ setInterval(sign.alive, 10_000);
 mkdirSync(page, { recursive: true });
 const keepers: Awaited<ReturnType<typeof startKeeper>>[] = [];
 const markets: { name: Board; app: (typeof keepers)[number]["app"] }[] = [];
+let isOneOpen = () => {};
+const oneOpen = new Promise<void>((done) => { isOneOpen = done; });
 const rest = watchRest(values.gateway, () => keepers.some((keeper) => keeper.openTaps() > 0));
 /** Whether the page that is up stays, as Bitcoin's market is older than this code. */
 let isOld = false;
@@ -71,41 +75,54 @@ async function open(name: string, pair: Pair) {
   keepers.push(keeper);
   markets.push({ name: name as Board, app: keeper.app });
   tell();
+  isOneOpen();
 }
 const { btc, ...others } = PAIRS;
-await open("btc", btc);
-// One after the other, as all pools come from the same faucet. Bitcoin's bets are settled meanwhile.
-for (const [name, pair] of Object.entries(others)) {
+const first = open("btc", btc);
+const all = Promise.all([first, ...Object.entries(others).map(async ([name, pair]) => {
+  // All pools are filled from one faucet, Bitcoin's first. A board whose pool is full waits for nobody.
+  if (!savedIn(name).funded) await first;
   // Nobody could reach one that the page does not know, and it would take a pool all the same.
-  if (isOld && !isMade(fileOf(name))) {
-    rmSync(new URL(pair.file, page), { force: true });
-    continue;
-  }
+  if (isOld && !savedIn(name).app) return;
   // Each try goes on where the last one stopped. One call that fails must not cost the market.
   for (let tries = 1; ; tries++) {
     try {
-      await open(name, pair);
-      break;
+      return await open(name, pair);
     } catch (e) {
       log({ kind: "warning", why: `No market for ${pair.name} yet: ${e}` });
-      if (tries === 2) {
-        // One of an earlier session would send players nowhere.
-        rmSync(new URL(pair.file, page), { force: true });
-        break;
-      }
+      if (tries === 2) return;
       await new Promise((done) => setTimeout(done, 5000));
     }
   }
-}
-const income = await startIncome(flyby, {
+})]);
+await Promise.race([all, oneOpen.then(() => new Promise((done) => setTimeout(done, OTHERS_MS)))]);
+const noteAll = () => startIncome(flyby, {
   file: fileFor(values.dir, flyby.status.port),
-  markets,
+  markets: [...markets],
   pages: [fileURLToPath(page), ...(values.served ? [values.served] : [])],
   report: log,
 });
+// A file of an earlier session would send players nowhere.
+for (const [name, pair] of Object.entries(PAIRS)) if (!markets.some((market) => market.name === name)) rmSync(new URL(pair.file, page), { force: true });
+let known = markets.length;
+let income = await noteAll();
 log({ kind: "ready", apps: keepers.map(({ app }) => toBase58(app)) });
 const fill = () => keepers.forEach(({ app }) => void topUp(flyby, app).catch((e) => log({ kind: "retrying", job: "top up", why: String(e) })));
 fill();
 setInterval(fill, 600_000);
+// The page was built without a board that opened later.
+if (values.served) setInterval(() => {
+  for (const { name } of isOld ? [] : markets) {
+    const [file, to] = [new URL(PAIRS[name].file, page), join(values.served!, PAIRS[name].file)];
+    if (existsSync(values.served!) && !existsSync(to)) copyFileSync(file, to);
+  }
+}, 10_000);
+void all.then(async () => {
+  if (markets.length === known) return;
+  known = markets.length;
+  await income.stop();
+  income = await noteAll();
+  fill();
+});
 
 endAfter(() => [income, ...keepers].map(async (one) => one.stop()), "what it was settling or saving is taken up at the next start, but a contract it was just making may be made again");

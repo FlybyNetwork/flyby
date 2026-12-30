@@ -40,8 +40,8 @@ export interface Income {
   /** Those with a market that runs, or with notes. */
   boards: Board[];
   notes: Note[];
-  /** What `TESTED` has for the odds of the markets that run. */
-  tested?: Partial<Record<Board, number>>;
+  /** What `TESTED` has for the odds of each market that runs, by its address. */
+  tested?: Record<string, number>;
 }
 
 export interface Flow {
@@ -54,6 +54,8 @@ export interface Flow {
   kept: number;
   /** What was staked on each of the boards. */
   stakes: number[];
+  /** The market of each board that it was staked in, unless there were several. */
+  apps: (string | undefined)[];
 }
 
 /** The notes in a file, without what can't be counted: such a board is missing there, and the others stay. */
@@ -88,15 +90,19 @@ export function flow(notes: Note[], from: Note | undefined, until: Note, names: 
   const all = names.map((name) => {
     const sum = { taps: 0n, staked: 0n, paid: 0n };
     /** The last of each market. One that took the place of another began at nothing, and the other may come back. */
-    const last = new Map<string, Count>();
+    const last = new Map<string, Count>(), played = new Set<string>();
     for (const note of notes) for (const one of note.at > until.at ? [] : countsOf(note, name)) {
-      if (note.at > (from?.at ?? 0)) for (const part of ["taps", "staked", "paid"] as const) sum[part] += BigInt(one[part]) - BigInt(last.get(one.app)?.[part] ?? 0);
+      if (note.at > (from?.at ?? 0)) for (const part of ["taps", "staked", "paid"] as const) {
+        const more = BigInt(one[part]) - BigInt(last.get(one.app)?.[part] ?? 0);
+        sum[part] += more;
+        if (more) played.add(one.app);
+      }
       last.set(one.app, one);
     }
-    return sum;
+    return { ...sum, app: played.size > 1 ? undefined : [...played][0] ?? until.boards[name]?.app };
   });
   const [taps, staked, paid] = (["taps", "staked", "paid"] as const).map((part) => all.reduce((sum, one) => sum + one[part], 0n)) as [bigint, bigint, bigint];
-  return { from: from?.at ?? startOf(notes, names), until: until.at, taps: Number(taps), staked: inDollars(staked), paid: inDollars(paid), kept: inDollars(staked - paid), stakes: all.map((one) => inDollars(one.staked)) };
+  return { from: from?.at ?? startOf(notes, names), until: until.at, taps: Number(taps), staked: inDollars(staked), paid: inDollars(paid), kept: inDollars(staked - paid), stakes: all.map((one) => inDollars(one.staked)), apps: all.map(({ app }) => app) };
 }
 
 const dayOf = (at: number) => Math.floor(at / DAY);

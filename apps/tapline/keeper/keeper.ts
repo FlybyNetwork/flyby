@@ -8,7 +8,7 @@
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
-import { deploy, engineAddress, type Flyby, gas, lasting, NotTaken, oldestKept, run, toEngine, TOKEN } from "@flyby/sdk";
+import { deploy, engineAddress, type Flyby, gas, lasting, oldestKept, run, toEngine, TOKEN } from "@flyby/sdk";
 import { flyby_engine, FlybyFeed, FlybyMoments } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { Keypair } from "@stellar/stellar-sdk";
 import { type ContractAddress, type Invocation, toBase58 } from "@thruputchain/client";
@@ -49,15 +49,10 @@ const MOST_LANDINGS = 8;
 const LANDED_MS = 200;
 /** Wait this long to open a column after the contract said that the pool loses too fast. */
 const REST_MS = 10_000;
-/** How often to look whether the pool lost so much that it needs more test dollars. */
-const REFILL_MS = 600_000;
-/** One part in so many of the full pool is the most that it gets back in a day, so that nobody who beats the odds empties the faucet. */
-const MOST_REFILLED = 4n;
-/** A market opens with this much in its pool if the faucet doesn't give all of it yet. */
-const ENOUGH_TO_START = 400_000n * DOLLAR;
-/** How often the faucet is asked at once. */
+/** How many times at once the faucet is asked. */
 const MOST_ASKS = 8;
-const DAY_MS = 86_400_000;
+/** The faucet may wait a minute or more for Stellar before it has dollars again. `start.ts` gives an app on a server an hour. */
+const FILL_MS = 3_300_000;
 
 interface Saved {
   engine: string;
@@ -66,8 +61,6 @@ interface Saved {
   hash?: string;
   /** See `older.ts`. */
   layout?: number;
-  /** What the pool was given again on one day, counted from 1970, in the token's smallest unit. */
-  refilled?: { day: number; sum: string };
   funded?: boolean;
   /** The limit in dollars that it was given last, see `Pair`. */
   mostLost?: number;
@@ -397,53 +390,6 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
     }
   }, ROUND_MS);
   const saver = setInterval(store, 5000);
-  /** At odds like these players may win on average, so what the pool lost is put back once that is a twentieth, up to `MOST_REFILLED`
-   * a day. A market that was made with a smaller pool gets up to this one so. How much is missing the contract says each time, so a call whose
-   * answer was lost is not made up for twice. */
-  const today = () => {
-    const day = Math.floor(Date.now() / DAY_MS);
-    const given = saved.refilled?.day === day ? BigInt(saved.refilled.sum) : 0n;
-    return { day, given, left: options.pool / MOST_REFILLED - given };
-  };
-  let isFilling = false;
-  let toldFull: number | undefined;
-  async function refill() {
-    if (ending || isFilling) return;
-    // A stop doesn't wait for it: the next start uses what came until then.
-    isFilling = true;
-    try {
-      const { value: { held } } = await Tapline.v0_1.totals.view({ ...view, args: undefined });
-      const lost = options.pool - held;
-      if (lost < options.pool / 20n) return;
-      const { day, given, left } = today();
-      if (left <= 0n) {
-        if (toldFull !== day) report({ kind: "warning", why: `The pool is ${lost / DOLLAR} test dollars short and had its ${given / DOLLAR} for today. It gets more after midnight, UTC` });
-        toldFull = day;
-        return;
-      }
-      const wanted = lost < left ? lost : left;
-      const amount = await collect(flyby, wallet.account.address, wanted, wanted / 2n, report);
-      if (isClosed) return;
-      await allow(flyby, wallet, app, amount);
-      // It may be another day by now. Counted before it is sent, as nobody may hear whether it came.
-      const now = today();
-      const count = (sum: bigint) => {
-        saved.refilled = { day: now.day, sum: String(sum) };
-        store();
-      };
-      count(now.given + amount);
-      await fund(wallet, app, amount).catch((e) => {
-        if (e instanceof NotTaken) count(now.given);
-        throw e;
-      });
-      report({ kind: "refilled", by: Number(amount / DOLLAR) });
-    } catch (e) {
-      report({ kind: "retrying", job: "fill the pool", why: e instanceof Error ? e.message : String(e) });
-    } finally {
-      isFilling = false;
-    }
-  }
-  const filler = setInterval(() => void refill(), REFILL_MS);
   /** The number that its record goes by on the session, once that has it. */
   let kept: bigint | undefined;
   let telling = false;
@@ -558,7 +504,6 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
       clearInterval(timer);
       clearTimeout(landing);
       clearInterval(saver);
-      clearInterval(filler);
       while (busy.size) await sleep(20);
       const end = performance.now() + STOP_MS;
       const told = async () => {
@@ -590,33 +535,41 @@ async function knowsMoments({ client }: Flyby, feed: ContractAddress) {
   }
 }
 
-/** Has the faucet give the pool's owner so many test dollars, and says how many of them are there. What an earlier try was given still is, so
- * it asks only for the rest. If the faucet stops on the way, `least` of them are enough. */
-async function collect(flyby: Flyby, me: ContractAddress, amount: bigint, least: bigint, report: KeeperOptions["report"]) {
+/** Has the faucet give the pool's owner so many test dollars, however long it takes up to `FILL_MS`. What an earlier try was given is still
+ * there, so it asks only for the rest. */
+async function collect(flyby: Flyby, me: ContractAddress, amount: bigint, report: KeeperOptions["report"]) {
   const coin = engineAddress(dollarOf(flyby).engine);
-  let held = await flyby.balance(coin, me);
-  for (let empty = 0; held < amount; ) {
-    // One takes a second, and gives this much.
-    const asks = Math.min(MOST_ASKS, Math.ceil(Number(amount - held) / Number(1000n * DOLLAR)));
-    const answers = await Promise.allSettled(Array.from({ length: asks }, () => flyby.faucet(me, undefined, STORAGE)));
-    const now = await flyby.balance(coin, me);
-    const refused = answers.find((answer) => answer.status === "rejected")?.reason;
-    const why = refused ?? new Error("The faucet gives no TESTUSD");
-    // It may answer without dollars while it waits for more itself.
-    if (now > held) empty = 0;
-    else if (++empty < (refused ? 10 : 30)) await sleep(1000);
-    else if (now < least) throw why;
-    else {
-      report({ kind: "warning", why: `The pool gets ${now / DOLLAR} of ${amount / DOLLAR} test dollars now and the rest later: ${why}` });
-      return now;
+  const began = Date.now();
+  let told = began;
+  let isDry = false;
+  let has = 0n;
+  for (;;) {
+    let why: unknown;
+    const before = has;
+    try {
+      has = await flyby.balance(coin, me);
+      if (has >= amount) return;
+      // One takes a second, and gives this much.
+      const asks = isDry ? 1 : Math.min(MOST_ASKS, Math.ceil(Number(amount - has) / Number(1000n * DOLLAR)));
+      const answers = await Promise.allSettled(Array.from({ length: asks }, () => flyby.faucet(me, undefined, STORAGE)));
+      why = answers.find((answer) => answer.status === "rejected")?.reason;
+      has = await flyby.balance(coin, me);
+      if (has >= amount) return;
+    } catch (e) {
+      why = e;
     }
-    held = now;
+    isDry = has <= before;
+    // It answers without dollars while it waits for more itself.
+    why ??= isDry ? new Error("The faucet gives no TESTUSD") : undefined;
+    const now = Date.now();
+    if (now - began >= FILL_MS) throw why ?? new Error("The faucet is too slow");
+    if (now - told >= 60_000) {
+      told = now;
+      report({ kind: "filling the pool", has: Number(has / DOLLAR), of: Number(amount / DOLLAR), ...(why !== undefined && { why: String(why) }) });
+    }
+    if (isDry) await sleep(2000);
   }
-  return amount;
 }
-
-const allow = (flyby: Flyby, wallet: ReturnType<Flyby["wallet"]>, app: ContractAddress, amount: bigint) => flyby.approve(wallet, engineAddress(dollarOf(flyby).engine), app, amount);
-const fund = (wallet: ReturnType<Flyby["wallet"]>, app: ContractAddress, amount: bigint) => run(wallet, Tapline.v0_1.fund.invocation(app, gas(), { amount }));
 
 async function setUp(
   flyby: Flyby,
@@ -664,10 +617,10 @@ async function setUp(
   }
   // A stop right after funding leaves it done but not written down.
   if (!saved.funded && !(await free())) {
-    const sum = await collect(flyby, me, pool, pool < ENOUGH_TO_START ? pool : ENOUGH_TO_START, report);
-    report({ kind: "stocked", pool: Number(sum / DOLLAR) });
-    await allow(flyby, wallet, app, sum);
-    await fund(wallet, app, sum);
+    await collect(flyby, me, pool, report);
+    report({ kind: "stocked", pool: Number(pool / DOLLAR) });
+    await flyby.approve(wallet, coin, app, pool);
+    await run(wallet, Tapline.v0_1.fund.invocation(app, gas(), { amount: pool }));
     await lasting(flyby);
     saved.funded = true;
     store();
