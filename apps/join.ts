@@ -32,7 +32,8 @@ export async function join(without?: (contracts: Contracts) => string) {
         // It may need the key too, and must not end this.
         console.warn(e);
       }
-      $("notice").textContent = [noKey(e, "start") ?? silent(e, "Can't reach the session"), more].filter(Boolean).join(" ");
+      // Without a key nothing works that the page could name.
+      $("notice").textContent = noKey(e, "start") ?? [silent(e, "Can't reach the session"), more].filter(Boolean).join(" ");
       await new Promise((done) => setTimeout(done, 3000));
     }
   }

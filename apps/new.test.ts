@@ -99,3 +99,44 @@ test("an app whose install somebody stops is taken away again", async () => {
     assert(!existsSync(app));
   }
 });
+
+test("a project, and another app in it, whose making somebody stops are taken away again", async () => {
+  // As where npm puts the SDK, but beside its TypeScript, which Node doesn't run in node_modules.
+  const made = join(at, "made"), sdk = join(made, "a/b/c"), tools = join(at, "tools"), began = join(at, "installs"), garden = join(at, "garden");
+  cpSync(join(root, "sdk/src"), join(sdk, "src"), { recursive: true });
+  assert.equal(spawnSync(process.execPath, ["new.ts", "yourapp", "--out", join(sdk, "template"), "--rev", "0".repeat(40)], { cwd: root }).status, 0);
+  mkdirSync(join(made, "engine"));
+  writeFileSync(join(made, "engine/Cargo.lock"), "");
+  mkdirSync(tools);
+  const create = join(sdk, "src/create.ts");
+  // The first install brings the SDK, which then makes the rest with a second one.
+  writeFileSync(join(tools, "npm"), `#!/bin/sh
+[ "$1" = prefix ] && { pwd; exit; }
+if [ -n "$BRINGS" ] && [ ! -e node_modules ]; then
+  mkdir -p node_modules/@flyby/sdk/dist
+  echo 'await import("${create}");' > node_modules/@flyby/sdk/dist/create.js
+  exit
+fi
+: > "${began}"
+exec sleep 20
+`, { mode: 0o755 });
+  for (const [args, cwd, folder, env] of [
+    [["garden"], at, garden, {}],
+    [["garden"], at, garden, { BRINGS: "yes" }],
+    [["new", "orchard"], at, join(made, "apps/orchard"), {}],
+  ] as const) for (const isForAll of [true, false]) {
+    rmSync(began, { force: true });
+    const child = spawn(process.execPath, [create, ...args], { cwd, detached: true, stdio: "ignore", env: { ...process.env, ...env, PATH: `${tools}${delimiter}${process.env.PATH}` } });
+    const ends = new Promise((done) => child.once("exit", (...how) => done(how)));
+    while (!existsSync(began)) {
+      assert.equal(child.exitCode, null, "it ended by itself");
+      await wait(20);
+    }
+    assert(existsSync(folder));
+    const asked = performance.now();
+    process.kill(isForAll ? -child.pid! : child.pid!, "SIGTERM");
+    assert.deepEqual(await ends, [1, null]);
+    assert(performance.now() - asked < 10_000);
+    assert(!existsSync(folder));
+  }
+});

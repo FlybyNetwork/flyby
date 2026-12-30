@@ -4,6 +4,7 @@ import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import { ERC20, FlybyToken } from "@flyby/sdk/bindings/flyby_token.ts";
 import { blockHeight, type ContractAddress, isThruputError, toBase58 } from "@thruputchain/client";
 import { type Arrival, type Places, SHORT } from "./arrival.ts";
+import { keptAt } from "./kept.ts";
 import { Told, xlm } from "./money.ts";
 import { playAs } from "./names.ts";
 import { onlyTheirs } from "./passkey.ts";
@@ -575,7 +576,7 @@ export function keys(place: string) {
 const FREE = ["-test-keys", "-test-key"];
 const placeOf = (app: string, account: string) => `${app}-keys-${account}`;
 /** Whether this browser has what an account played with. */
-export const hasKeys = (app: string, account: string) => localStorage.getItem(placeOf(app, account)) !== null;
+export const hasKeys = (app: string, account: string) => !!keptAt(placeOf(app, account));
 
 /** The keys that this page plays with, by the place they were asked for. */
 const inUse = new Map<string, string>();
@@ -618,9 +619,13 @@ export function playerKeys(free: string, fresh: () => string) {
   return text;
 }
 
-/** Throws if the player of this page has no keys yet and the browser no room to keep any. An app has a browser's storage to itself. */
+/** Throws if the player of this page has no keys yet and the browser no room to keep any. */
 export function roomForKeys() {
   settleClaim();
+  tryRoom();
+}
+/** The same, with a sign-in that waits for room left alone. An app has a browser's storage to itself. */
+export function tryRoom() {
   const isTheirs = (place: string) => (claimed ? place === placeOf(claimed.app, claimed.account) : FREE.some((end) => place.endsWith(end)));
   if (Object.keys(localStorage).some(isTheirs)) return;
   localStorage.setItem("room", "0".repeat(500));

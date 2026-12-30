@@ -223,10 +223,10 @@ describe("the regions", () => {
     setItem: (k: string, v: string) => void (kept[k] = v),
   });
   /** The door with a list; `tell` is the news of the regions, and `rows` what the list shows. */
-  const listed = async (search = "?door", kept: Record<string, string> = {}) => {
+  const listed = async (search = "?door", kept: Record<string, string> = {}, store?: Pick<Storage, "getItem" | "setItem">) => {
     const local = storage(kept);
-    vi.stubGlobal("localStorage", local);
-    vi.stubGlobal("sessionStorage", storage());
+    vi.stubGlobal("localStorage", store ?? local);
+    vi.stubGlobal("sessionStorage", store ?? storage());
     regions.tell = undefined;
     const d = drawn(search, down, noStore, ARENAS);
     Object.assign(d.at, { href: `https://holdfast.example/${search}` });
@@ -291,6 +291,17 @@ describe("the regions", () => {
       "?region=eu",
       { "holdfast-region": "us" },
     ]);
+  });
+  it("are there where the browser blocks the site's data, and Play goes in, so that the match can say so", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const blocked = () => {
+      throw new DOMException("The operation is insecure.", "SecurityError");
+    };
+    const store = { getItem: blocked, setItem: blocked };
+    const d = await listed("?door", {}, store);
+    d.tell({ eu: look(20), us: look(150) });
+    d.radio(1).onclick();
+    expect([d.rows()[1], d.press(), d.at.search]).toEqual(["* US West 6 bots 150 ms", "in", "?door=&region=us"]);
   });
   it("say which does not answer, which cannot be picked", async () => {
     const d = await listed();

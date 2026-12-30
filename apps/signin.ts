@@ -3,11 +3,12 @@
 
 import { type ContractSigner, needsMemo, NotTaken, type StellarNetwork, type StellarSigner } from "@flyby/sdk";
 import { StrKey } from "@stellar/stellar-sdk";
-import { claim, claimLater, hasKeys, isOutdated, saveKeys } from "./account.ts";
+import { claim, claimLater, hasKeys, isOutdated, saveKeys, tryRoom } from "./account.ts";
 import { type Arrival, type Onlooker, type Places, scene, small } from "./arrival.ts";
 import { pressBeside } from "./beside.ts";
 import { noKey } from "./closing.ts";
 import { pageOf } from "./explorer.ts";
+import { keptAt } from "./kept.ts";
 import { Told } from "./money.ts";
 import { copyButton, isUnnamed, nameField } from "./names.ts";
 import { createPasskey, findPasskey, loadPasskeys, NoAccount, notRefused, ready, readyBehind, seenLately, takesPayment } from "./passkey.ts";
@@ -133,12 +134,23 @@ function whyNoPasskey(net?: StellarNetwork) {
   if (!("PublicKeyCredential" in window)) return "This browser can't use passkeys. Try a newer one";
 }
 
+/** Why the browser keeps no key, if that is so. Then a page waits for room, and may not have asked the session yet. */
+function whyNoRoom() {
+  try {
+    tryRoom();
+  } catch (e) {
+    return noKey(e, "log in");
+  }
+}
+
 function whyNot(e: unknown, way: Way) {
   if (e instanceof NoAccount) return "That passkey has no Stellar account yet. Log in with it once more to make one.";
   if (e instanceof NeedsMemo) return "Payments to that address need a memo, which we can't add. Use an account of your own, not an exchange's.";
   if (e instanceof NoPasskeys) return `${e.message}.`;
   if (e instanceof Told) return e.message;
-  if (e instanceof NoSession) return "The session isn't answering. Try again in a moment.";
+  if (e instanceof NoSession) return whyNoRoom() ?? "The session isn't answering. Try again in a moment.";
+  const why = noKey(e, "log in");
+  if (why) return why;
   if (e instanceof WalletError) {
     if (way === "wallet") return "Your wallet gave no account. Unlock it and try again.";
     return way === "new" ? "Your device didn't confirm it, so nothing was made. Try again." : "No passkey was used. Try again, or create a new one.";
@@ -262,6 +274,8 @@ function ask(options: SignInOptions, done: (who: Who) => string | undefined, clo
     busy(way);
     let why: string | undefined;
     try {
+      // Nobody can log in where the site's data is blocked, so no passkey is made there. This throws what the browser says.
+      if (keptAt("") === undefined) localStorage.getItem("");
       const who = await sign(until);
       if (until.aborted) return;
       why = done(who);
@@ -536,17 +550,20 @@ export function startSignIn(options: SignInOptions): SignIn {
 
   /** Somebody signed in with the dialog. Gives why that does not work here, if so. */
   function here(kept: Who) {
+    const now = asking!, earlier = whoIs();
     isKept = signedIn(kept);
-    know(app, kept.address);
-    const now = asking!;
     let isEntered: boolean;
     try {
       isEntered = enter(kept, answerOf(() => options.goesAlong?.()));
     } catch (e) {
+      // Or a page opened later would wait for that account's keys, and not play with those that it has.
+      signedIn(earlier);
+      isKept = true;
       const why = noKey(e, "log in");
       if (!why) throw e;
       return why;
     }
+    know(app, kept.address);
     if (!isEntered) {
       // Started over, the page would know nothing of this, and ask again.
       if (!isKept) return "This browser doesn't let the page remember you, which this account needs. Allow cookies and site data, then try again.";
@@ -770,6 +787,8 @@ export function startSignIn(options: SignInOptions): SignIn {
   answerOf(() => sessionStorage.removeItem(waiting));
   function goOn(as: Who) {
     if (!enter(as)) throw new Error("startSignIn has to come before the player's keys are read");
+    // It may have waited for room, and been asked for again meanwhile.
+    asking?.dialog?.end();
     // Some browsers forget after a week what a page wrote, so each visit writes it anew.
     signedIn(as);
     if (isArriving()) {

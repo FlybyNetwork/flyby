@@ -138,6 +138,39 @@ test("Outgrow, which waits before it starts over, goes on with the next version 
   assert.equal(part("play").textContent, "Opening the new version");
 });
 
+test("an answer that was on its way while the page opened on the next version has it start over for nothing", async () => {
+  const waiting: ((answer: Response) => void)[] = [];
+  globalThis.fetch = (() => new Promise((done) => waiting.push(done))) as typeof fetch;
+  reloads = 0;
+  const { startOver } = await import(`./moved.ts?own=${++visits}`) as typeof import("./moved.ts");
+  startOver("/game.json", "7");
+  while (!waiting.length) await sleep(5);
+  startOver("/game.json", "8");
+  waiting.shift()!(Response.json({ app: "7" }));
+  while (!waiting.length) await sleep(5);
+  assert.equal(reloads, 0);
+  waiting.shift()!(Response.json({ app: "9" }));
+  await sleep(20);
+  assert.equal(reloads, 1);
+});
+
+test("Tapline's fair page follows a new session also if it couldn't read the first one's file", async () => {
+  let app = "";
+  globalThis.fetch = (async () => {
+    if (!app) throw new TypeError("fetch failed");
+    return Response.json({ app });
+  }) as typeof fetch;
+  [reloads, place.search] = [0, ""];
+  void import(`./tapline/src/fair-page.ts?${++visits}`);
+  await sleep(50);
+  app = named(7);
+  await sleep(200);
+  assert.equal(reloads, 0);
+  app = named(8);
+  await sleep(400);
+  assert.ok(reloads);
+});
+
 test("a file that names nothing at first is compared with what the page loads from it later, not with what is heard first", async () => {
   let app: string | undefined;
   globalThis.fetch = (async () => Response.json({ app })) as typeof fetch;
@@ -180,8 +213,8 @@ for (const [app, does, says] of FULL) test(`${app}: a first visit in a browser w
   draws = app === "outgrow";
   const notice = part(says);
   void import(`./${app}/src/main.ts?${++visits}`);
-  // Outgrow shows an example until then, and the part of Budget for shops on the web needs no key.
-  const beside = (text: string) => `${draws ? "Example. " : ""}${text}${app === "budget" ? " You can still log in, and open and end budgets for shops on the web below." : ""}`;
+  // Outgrow shows an example until then. Budget says nothing of the part that needs no session, as nobody can log in either.
+  const beside = (text: string) => `${draws ? "Example. " : ""}${text}`;
   const until = async (is: () => boolean) => { for (let i = 0; i < 100 && !is(); i++) await sleep(10); };
   const tells = async (text: string) => {
     await until(() => notice.textContent === beside(text));

@@ -52,7 +52,7 @@ export function winnersOf(box: HTMLElement): Winners {
     const see = page ? [el("small", {}, "On Stellar: ", to(page, "the table"), ...(last.tx ? [" and ", to(last.tx, "its newest transaction")] : []))] : [];
     box.replaceChildren(
       el("p", {}, `Rounds won${arena.name && ` in ${titleOf(arena)}`}${day ?? ""}`),
-      rows.length ? el("ol", {}, ...rows) : el("small", {}, "No player has won a round yet."),
+      rows.length ? el("ol", {}, ...rows) : el("small", {}, "Nobody is on the table yet. Be the first."),
       ...see,
       el("small", {}, "A row is a key in a browser, not a Stellar account. Bots are left out. Play for fun, not for stakes."),
     );

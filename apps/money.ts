@@ -2,8 +2,6 @@ import { TOKEN } from "@flyby/sdk";
 
 /** Said by a page itself for whoever reads it, in whole sentences. */
 export class Told extends Error {}
-/** What a press came to, if the page shows another by now than it was for. Empty if it still shows that one. */
-export const ofEarlier = (isShown: boolean, what: string) => (isShown ? "" : `${what} This page now shows one that another tab opened since.`);
 /** What to do about a full storage. Whoever clears this site's data loses the keys to what they have on the session. */
 export const MAKE_ROOM = "Free some space on this device, or delete other sites' data in the browser's settings, but not this site's: the keys to your money here are in it. Then try again.";
 /** An amount of XLM as a person reads it, rounded down: nobody is shown more than they have. */

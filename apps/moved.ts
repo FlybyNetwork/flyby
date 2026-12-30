@@ -7,12 +7,14 @@ export const whenMoved = (file: string, moved: (now: Names) => void, app?: strin
 
 function watch(file: string, moved: (now: Names) => void, own: Names) {
   const check = async () => {
+    const before = own.app;
     const now = await fetch(file, { cache: "no-store" })
       .then((r) => r.json() as Promise<Names>)
       .catch(() => undefined);
     if (now?.app) {
       own.app ??= now.app;
-      if (now.app !== own.app) return moved(now);
+      // An answer that took longer than the page did to load another one is old.
+      if (now.app !== own.app && before === own.app) return moved(now);
     }
     // Until it knows what to compare with, a move would go unseen.
     setTimeout(check, own.app ? 15_000 : 1000);

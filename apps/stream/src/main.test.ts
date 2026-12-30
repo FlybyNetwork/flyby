@@ -524,15 +524,18 @@ test("each press goes to the stream on the page with its own terms, also if anot
   assert.deepEqual(ends, [shown]);
   hasEnded = true;
   await press("end");
-  assert.equal(part("notice").textContent, "The stream that you ended is over. This page now shows one that another tab opened since.");
+  assert.equal(part("notice").textContent, "About your stream of 1 XLM a second, which isn't the one on this page now: It's over.");
   hasEnded = undefined;
+  // It may still run, and End is for the other one by now.
+  await press("end");
+  assert.equal(part("notice").textContent, "About your stream of 1 XLM a second, which isn't the one on this page now: Stellar has your request, but the session hasn't acted on it. Once the one shown now is over, reload this page to see it again.");
   assert.deepEqual(await press("pause"), ["pause 30"]);
   assert.deepEqual(await press("collect", { since: at(-10) }), ["collect 30"]);
   assert.deepEqual(await press("close", { ends: at(-60) }), ["close 30"]);
   // The page can show the other one while their account is asked who else signs for it.
   seenLately = () => look();
   assert.deepEqual(await press("fund", { left: 0n, paid: 0n }), ["fund 30"]);
-  assert.equal(part("notice").textContent, "The money is in the stream that you added it to. This page now shows one that another tab opened since.");
+  assert.equal(part("notice").textContent, "About your stream of 1 XLM a second, which isn't the one on this page now: The money is in.");
   seenLately = undefined;
   [stream, place, there] = before;
   await look();

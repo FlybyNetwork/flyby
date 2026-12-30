@@ -47,17 +47,41 @@ export function choices<T>(group: HTMLElement, all: readonly T[], first: T, name
   return mark;
 }
 
+/** What there is to say about a budget or the like: `here` while the page shows that one, and `there` while it shows another. */
+export interface Said { here: string; there: string }
+type Say = (what: string | Said) => void;
+/** For a page that may show another one by itself, as when another tab opened that. `now` is the one on show, and `back` says how
+ * they get to see the other again, for a press that has to be made there. */
+export interface Shows { now(): { id: bigint; name: string } | undefined; back: string }
+
 /** What a template's page does with its buttons: one at a time, and each only while
  * `works` says it makes sense. `drawn` is called after each change of that, and told whether one is at work. For `refused` see `whyNot`. */
-export function buttons(works: () => string[], drawn: (busy: boolean) => void, refused?: Record<string, string>) {
+export function buttons(works: () => string[], drawn: (busy: boolean) => void, refused?: Record<string, string>, shows?: Shows) {
   /** Those at work. */
   const busy = new Set<string>();
   /** What may be pressed while another one is at work. */
   const beside = new Map<string, string[]>();
   const isFree = (id: string) => !busy.size || (busy.size === 1 && !!beside.get(id)?.some((other) => busy.has(other)));
-  const say = (text: string) => { $("notice").textContent = text; };
+  /** What the notice says, if that is about one of them. */
+  let told: { of: { id: bigint; name: string }; what: Said; text: string } | undefined;
+  const say = (text: string) => {
+    told = undefined;
+    $("notice").textContent = text;
+  };
+  const isTold = () => !!told && $("notice").textContent === told.text;
+  const textOf = (of: { id: bigint; name: string }, { here, there }: Said) =>
+    (shows!.now()?.id === of.id ? here : there && `About ${of.name}, which isn't the one on this page now: ${there}`);
+  const both = (what: string | Said) => (typeof what === "string" ? { here: what, there: what } : what);
+  /** The only way that anything is said about one of them, so that nobody takes it for another. */
+  const sayOf = (of: { id: bigint; name: string }): Say => (what) => {
+    const text = textOf(of, both(what));
+    say(text);
+    told = { of, what: both(what), text };
+  };
 
   function draw() {
+    // The page may show another one since.
+    if (told && isTold() && textOf(told.of, told.what) !== told.text) sayOf(told.of)(told.what);
     const now = works().filter(isFree);
     for (const b of document.querySelectorAll<HTMLButtonElement>("button[id]:not(#mute, #account)")) able(b, now.includes(b.id));
     // A page that fails to draw itself does not take its buttons along.
@@ -69,21 +93,31 @@ export function buttons(works: () => string[], drawn: (busy: boolean) => void, r
   }
 
   /** `work` returns what to say once it is done, or nothing if its events say it. `during` has the other buttons that it need not wait for. */
-  function on(id: string, doing: string, work: () => Promise<string>, during: string[] = []) {
+  const on = (id: string, doing: string, work: () => Promise<string>, during?: string[]) => wire(id, doing, () => ({ say: say as Say, work }), during);
+  /** The same for what is done to the one on show. `work` is given how to say something about that one. */
+  const onShown = (id: string, doing: string, work: (say: Say) => Promise<string | Said>, during?: string[]) => wire(id, doing, () => {
+    const of = shows!.now()!, say = sayOf(of);
+    return { of, say, work: () => work(say) };
+  }, during);
+  function wire(id: string, doing: string, begin: () => { of?: { id: bigint; name: string }; say: Say; work: () => Promise<string | Said> }, during: string[] = []) {
     beside.set(id, during);
     const button = $<HTMLButtonElement>(id);
     button.addEventListener("click", async (event) => {
       event.preventDefault();
       if (!isFree(id) || button.ariaDisabled === "true") return;
       const held = button === document.activeElement;
+      const { of, say, work } = begin();
       if (!busy.size) say(doing);
       busy.add(id);
       draw();
       try {
         const done = await work();
-        if (done || $("notice").textContent === doing) say(done);
+        // Something else may have been said meanwhile, and stays if there is nothing to add.
+        const isFree = ["", doing].includes($("notice").textContent) || (of && told?.of === of && isTold());
+        if (isFree || (of ? textOf(of, both(done)) : done)) say(done);
       } catch (e) {
-        say(whyNot(e, refused));
+        const why = whyNot(e, refused);
+        say(of ? { here: why, there: `${why} ${shows!.back}` } : why);
       } finally {
         busy.delete(id);
         draw();
@@ -94,7 +128,11 @@ export function buttons(works: () => string[], drawn: (busy: boolean) => void, r
       }
     });
   }
-  return { on, say, draw };
+  return {
+    on, onShown, say, draw,
+    /** Which one the notice is about, if it is about one. */
+    about: () => (isTold() ? told!.of.id : undefined),
+  };
 }
 
 /** For what a page shows before the session has answered. A read that began before the answer is older than the guess,

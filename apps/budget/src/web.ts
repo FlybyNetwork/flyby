@@ -1,6 +1,7 @@
 import type { StellarNetwork } from "@flyby/sdk";
 import { StrKey } from "@stellar/stellar-sdk";
 import { able, whyNot } from "../../buttons.ts";
+import { keptAt } from "../../kept.ts";
 import { onlyCloses } from "../../keypad.ts";
 import { exact, Told, typed } from "../../money.ts";
 import { pageOf, type SignedIn, type SignIn } from "../../signin.ts";
@@ -189,19 +190,14 @@ export function startWeb(form: HTMLFormElement, { signIn, net, token, now }: { s
   onlyCloses(...Object.values(fields));
   form.addEventListener("submit", (e) => e.preventDefault());
   // The page starts over for some who sign in.
-  let kept: Record<string, string> = {};
-  try {
-    kept = JSON.parse(sessionStorage.getItem(FIELDS) ?? "{}");
-  } catch (e) {
-    // The rest works in a browser that keeps nothing.
-    console.warn(e);
-  }
+  const kept = JSON.parse(keptAt(FIELDS, "sessionStorage") ?? "{}") as Record<string, string>;
   for (const [name, field] of Object.entries(fields)) {
     if (kept[name]) field.value = kept[name];
     field.addEventListener("change", () => {
       try {
         sessionStorage.setItem(FIELDS, JSON.stringify(Object.fromEntries(Object.entries(fields).map(([name, { value }]) => [name, value]))));
       } catch (e) {
+        // The rest works in a browser that keeps nothing.
         console.warn(e);
       }
     });

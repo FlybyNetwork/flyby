@@ -714,10 +714,10 @@ test("money that is added is said to be in the budget it went to, also if the pa
     await again();
   } });
   await part("add").click();
-  assert.equal(text("notice"), "The money is in the budget that you added it to. This page now shows one that another tab opened since.");
+  assert.equal(text("notice"), "About your budget of 5 XLM, which isn't the one on this page now: The money is in.");
 });
 
-test("what is said after a stop or an end names the budget it was for, if the page shows a later one by then", async () => {
+test("whatever comes of a press names the budget it was for while the page shows another, and says it plainly once that one is back", async () => {
   const both = { ...running(), programs: [one(), one({ agent: address(2) })] };
   /** Another tab opens the next one while Stellar and the session act on this. */
   const opens = (since: Partial<typeof both>) => async () => {
@@ -726,13 +726,46 @@ test("what is said after a stop or an end names the budget it was for, if the pa
   };
   await visit(both, mine, { stop: opens({ programs: [one({ per_minute: 0n }), both.programs[1]!] }) });
   await part("stop1").click();
-  assert.equal(text("notice"), "In the budget that you pressed Stop for, program 1 is stopped for good. This page now shows one that another tab opened since.");
+  const about = "About your budget of 5 XLM, which isn't the one on this page now: ";
+  assert.equal(text("notice"), `${about}Program 1 is stopped for good.`);
   await visit(both, mine, { end: opens({ over: true, left: 0n }) });
   await part("end").click();
-  assert.equal(text("notice"), "The budget that you ended is over. This page now shows one that another tab opened since.");
+  assert.equal(text("notice"), `${about}It's over.`);
+
+  // Sent back, still waited for, or refused by Stellar: Stop is for the other budget by then.
+  const back = "This page shows it again once the one shown now is over.";
+  const still = "Program 1 can go on within its limit. Stop on this page is now for another budget.";
+  for (const [how, there, here] of [
+    ["refused", `Program 1 isn't stopped: the session sent your request back, as it does when it's full. ${still} ${back}`, /it's full\. Press Stop again in a minute\. Until this page shows/],
+    [undefined, `Stellar has your request, but the session hasn't acted on it, and may still send it back. ${still} ${back}`, /^Stellar has your request, .* send it back\. Until this page shows/],
+  ] as const) {
+    await visit(both, mine, { stop: async () => { await opens({})(); return { how }; } });
+    await part("stop1").click();
+    assert.match(text("notice"), here);
+    // The page hears of the other one only now.
+    await again();
+    assert.equal(text("notice"), about + there);
+    // The later one is over, and the page finds this one again.
+    [others, place] = [{ 7: both, 8: { ...both, over: true } }, mine];
+    await again();
+    assert.match(text("notice"), here);
+  }
+  await visit(both, mine, { end: async () => {
+    await opens({})();
+    throw new NotTaken("Nothing was sent: the session did not answer");
+  } });
+  await part("end").click();
+  await again();
+  assert.match(text("notice"), /^About your budget of 5 XLM, .* nothing was sent.* once the one shown now is over\.$/i);
+
+  // Another browser's older one comes on show only after the press is through.
   await visit(both, mine, { end: async () => { now = over(); } });
   await part("end").click();
   assert.equal(text("notice"), "");
+  others = { 8: both };
+  place = { id: 1n, session: 8n };
+  await again();
+  assert.equal(text("notice"), `${about}It's over.`);
 });
 
 test("after a reload the program goes on, also if the clock here is fast", async () => {
