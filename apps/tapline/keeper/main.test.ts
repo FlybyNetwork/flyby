@@ -14,8 +14,8 @@ type Tries = [number, string?][];
 /** Runs the program for so many minutes of its own clock, which jumps to the next timer whenever nothing else is left to do. Gives what it said
  * with the minute, and the files of the page that is up. The page's folder and that of the build are not the project's.
  * The file `blocked` can't be written until a few seconds after the second minute. It's told to end after `stopped` minutes.
- * With `isOld`, Bitcoin's market is from before this code. That one takes `ends` ms to stop. */
-function runOf(t: TestContext, boards: Record<"btc" | "xlm", Tries>, minutes = 30, blocked?: string, stopped = Infinity, isOld = false, ends = 0) {
+ * With `isOld`, Bitcoin's market is from before this code. That one takes `ends` ms to stop, and the notes of both boards take `noting` ms to start. */
+function runOf(t: TestContext, boards: Record<"btc" | "xlm", Tries>, minutes = 30, blocked?: string, stopped = Infinity, isOld = false, ends = 0, noting = 0) {
   const dir = mkdtempSync(join(tmpdir(), "tapline-"));
   t.after(() => rmSync(dir, { recursive: true }));
   for (const name of ["data", "public", "served"]) mkdirSync(join(dir, name));
@@ -46,8 +46,10 @@ function runOf(t: TestContext, boards: Record<"btc" | "xlm", Tries>, minutes = 3
       };`,
     "./income.ts": `export const fileFor = () => "";
       export const startIncome = async (_flyby, { markets }) => {
-        console.log(JSON.stringify({ kind: "notes", of: markets.map(({ name }) => name) }));
-        return { stop: async () => console.log(JSON.stringify({ kind: "noted" })) };
+        const of = markets.map(({ name }) => name);
+        console.log(JSON.stringify({ kind: "notes", of }));
+        if (${noting} && of.length > 1) await new Promise((done) => setTimeout(done, ${noting}));
+        return { stop: async () => console.log(JSON.stringify({ kind: "noted", of })) };
       };`,
     "../../saved.ts": "export const topUp = async () => {};",
   };
@@ -95,7 +97,7 @@ test("Bitcoin's board opens first, and the page comes with both", (t) => {
 
 test("a board whose pool takes longer comes to the page that is up, and to its notes", (t) => {
   const { said, page, served, stderr } = runOf(t, { btc: [[7]], xlm: [[15]] });
-  assert.deepEqual(said, ["0 starts btc", "7 opens btc", "7 starts xlm", "8 notes btc", "8 ready", "22 opens xlm", "22 noted", "22 notes btc,xlm"], stderr);
+  assert.deepEqual(said, ["0 starts btc", "7 opens btc", "7 starts xlm", "8 notes btc", "8 ready", "22 opens xlm", "22 noted btc", "22 notes btc,xlm"], stderr);
   assert.deepEqual([page, served], [["btc", "xlm"], ["btc", "xlm"]]);
   const slow = runOf(t, { btc: [[50]], xlm: [[15]] }, 60);
   assert.deepEqual(slow.said.slice(1), ["50 opens btc", "50 starts xlm", "50 notes btc", "50 ready"], slow.stderr);
@@ -104,7 +106,7 @@ test("a board whose pool takes longer comes to the page that is up, and to its n
 
 test("also beside a market of Bitcoin's that is older than this code", (t) => {
   const { said, served, stderr } = runOf(t, { btc: [[1]], xlm: [[15]] }, 30, undefined, Infinity, true);
-  assert.deepEqual(said.slice(-3), ["16 opens xlm", "16 noted", "16 notes btc,xlm"], stderr);
+  assert.deepEqual(said.slice(-3), ["16 opens xlm", "16 noted btc", "16 notes btc,xlm"], stderr);
   assert.deepEqual(served, ["btc", "xlm"]);
 });
 
@@ -127,7 +129,12 @@ test("a stop while XLM's pool still fills lets Bitcoin's market settle first, an
   const none = runOf(t, { btc: [[45]], xlm: [[1]] }, 30, undefined, 3);
   assert.deepEqual([none.said, none.status], [["0 starts btc"], 0], none.stderr);
   const up = runOf(t, { btc: [[1]], xlm: [[1]] }, 30, undefined, 3);
-  assert.deepEqual(up.said.slice(-5).sort(), ["3 noted", "3 stopped btc", "3 stopped xlm", "3 stops btc", "3 stops xlm"], up.stderr);
+  assert.deepEqual(up.said.slice(-5).sort(), ["3 noted btc,xlm", "3 stopped btc", "3 stopped xlm", "3 stops btc", "3 stops xlm"], up.stderr);
+});
+
+test("a stop while the notes begin anew for a late board is for the new ones, not once more for those without it", (t) => {
+  const { said, status, stderr } = runOf(t, { btc: [[7]], xlm: [[15]] }, 30, undefined, 22.5, false, 0, 40_000);
+  assert.deepEqual([said.filter((line) => / note/.test(line)), status], [["8 notes btc", "22 noted btc", "22 notes btc,xlm", "22 noted btc,xlm"], 0], stderr);
 });
 
 test("a board that opens while the program ends is stopped too, and no other begins", (t) => {

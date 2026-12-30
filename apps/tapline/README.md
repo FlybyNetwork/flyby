@@ -90,7 +90,8 @@ One operator runs the session and posts the prices. Read
 - **A tap can't hold out for its odds.** The contract refuses one that asks for more than 80% of the odds it comes at, so its player's
   limit always holds, except for a tap whose price the feed has forgotten: that one counts at 1x. In our
   test a player who could ask for all of them got back more than they staked, by counting mainly when the odds rose. So the board offers
-  no slippage under 20%, and with 20% any fall on the way is enough: 3 of 10 taps came back [in our test](../../evidence/odds-bitcoin-testnet.txt).
+  no slippage of 20% or less. With 20% any fall on the way was enough, and 3 of 10 taps came back
+  [in our test](../../evidence/odds-bitcoin-testnet.txt).
 - **A column stays open while a tap on it isn't decided,** for up to an hour. Until then the pool can't use what is set aside for it.
 - **The contract needs a price feed that has `seen_since`.** A session opened before that was added needs to be opened anew. If an
   earlier version made the market, only that one can settle its bets, so end the session with it first. Otherwise `npm start` and the keeper
@@ -99,6 +100,7 @@ One operator runs the session and posts the prices. Read
   new market.
 - **If the computer's clock is set back, taps wait.** The time of the blocks stands still until the clock has caught up, and so does a tap
   that waits for its price. After that it counts at a new price, or its stake goes back.
+- **If the computer's clock was wrong,** the income page's days can be wrong. The total since the start stays right.
 - **Both prices** are made from eleven exchanges, five of them with spot and futures, without the two highest and two lowest. Someone who
   pushes many at once can still move them. For XLM that's cheap: in our count it costs about $14 to move it by 0.027% for a moment, three
   of its smallest rows, with about $12,400 at hand ([output](../../evidence/push.txt)). That's enough to touch a square.

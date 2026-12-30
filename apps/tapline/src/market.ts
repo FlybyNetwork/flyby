@@ -9,9 +9,9 @@ export const COLUMNS = 8;
 /** Seconds before a column starts at which its sales end, on every board. More than a price can take from the exchange into
  * the feed's record, or somebody could tap on what is known already. */
 export const LEAD = 1;
-/** What a player can choose instead of the usual: how many hundredths under the odds shown a tap may still count. With less than 20 the
- * contract would refuse every tap whose odds have not risen on its way, see `KEPT`. */
-export const SLIPS = [20, 30, 40, 50];
+/** What a player can choose instead of the usual: how many hundredths under the odds shown a tap may still count. With 20
+ * or less any fall on its way would have the contract refuse it, see `KEPT`. */
+export const SLIPS = [30, 40, 50];
 /** What a choice from an earlier visit is now, and how many hundredths it was if it isn't offered any more. */
 export function chosen(stored: string | null) {
   const slip = SLIPS.find((one) => String(one) === stored);

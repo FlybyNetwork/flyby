@@ -13,17 +13,17 @@ test("sales end at the same time on every board, and before anybody can know a p
 
 test("a tap counts after a drop of 30%, or of half on a long shot, which never counts at less than a likelier square may", () => {
   assert.deepEqual([105, 200, 500, 501, 510, 699, 700, 710, 3000, 10_000].map((pays) => leastFor(pays)), [73, 140, 350, 350, 350, 350, 350, 355, 1500, 5000]);
-  assert.deepEqual(SLIPS.map((slip) => [slip, leastFor(3000, slip)]), [[20, 2400], [30, 2100], [40, 1800], [50, 1500]]);
+  assert.deepEqual(SLIPS.map((slip) => [slip, leastFor(3000, slip)]), [[30, 2100], [40, 1800], [50, 1500]]);
   const kept = /const KEPT_ODDS: u32 = (\d+);/.exec(readFileSync(new URL("../contract/src/lib.rs", import.meta.url), "utf8"))![1];
   assert.equal(Number(kept), KEPT);
-  // The contract takes no tap whose limit is above that at its arrival, so all but the 20% have room for a fall on the way.
+  // The contract takes no tap whose limit is above that at its arrival, so each choice needs room for a fall on the way.
   for (const slip of [undefined, ...SLIPS]) for (let pays = 105; pays <= 10_000; pays++) {
-    assert.ok(leastFor(pays, slip) <= mostAsked(slip === 20 ? pays : Math.floor(pays * 0.9)), `${slip} at ${pays}`);
+    assert.ok(leastFor(pays, slip) <= mostAsked(Math.floor(pays * 0.9)), `${slip} at ${pays}`);
   }
 });
 
 test("a choice of an earlier visit goes on if it is still offered, and is said if not", () => {
-  assert.deepEqual(["100", "20", "10", "", null, "none"].map(chosen), [{ slip: undefined, gone: 100 }, { slip: 20, gone: 0 }, { slip: undefined, gone: 10 }, ...Array(3).fill({ slip: undefined, gone: 0 })]);
+  assert.deepEqual(["100", "30", "20", "10", "", null, "none"].map(chosen), [{ slip: undefined, gone: 100 }, { slip: 30, gone: 0 }, { slip: undefined, gone: 20 }, { slip: undefined, gone: 10 }, ...Array(3).fill({ slip: undefined, gone: 0 })]);
 });
 
 test("every stake is a whole number of units", () => {

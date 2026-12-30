@@ -156,6 +156,8 @@ void all.then(async () => {
   if (markets.length === known) return;
   known = markets.length;
   await income?.stop();
-  income = await noteAll();
+  // A stop from now on is for these: one more note of those before would be saved over theirs, without the new board.
+  const both = noteAll();
+  income = { stop: async () => (await both).stop() };
   fill();
 });

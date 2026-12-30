@@ -97,9 +97,7 @@ const readSlip = () => {
 };
 readSlip();
 const drop = $<HTMLSelectElement>("drop");
-/** With 20% every fall on a tap's way has it refused. So many came back in our replays, evidence/odds-*-testnet.txt. */
-const often = pair === PAIRS.xlm ? "4 in 10" : "3 in 10";
-drop.append(...[undefined, ...SLIPS].map((one) => new Option(one === undefined ? "Auto (30%, 50% above 5x)" : one === 20 ? `20% (${often} come back)` : `${one}%`, String(one ?? ""), !one, one === slip)));
+drop.append(...[undefined, ...SLIPS].map((one) => new Option(one === undefined ? "Auto (30%, 50% above 5x)" : `${one}%`, String(one ?? ""), !one, one === slip)));
 const showFalls = () => {
   const least = leastFor(3000, slip) / 100;
   // As short as the usual one, which a phone has just room for.

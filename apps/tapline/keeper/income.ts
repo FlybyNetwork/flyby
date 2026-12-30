@@ -1,6 +1,6 @@
 // Notes the totals of each market once an hour, for the page.
 
-import { copyFileSync, existsSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, renameSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { engineAddress, type Flyby } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
@@ -76,7 +76,7 @@ export async function startIncome({ client }: Pick<Flyby, "client">, { file, mar
   })).catch((e) => report({ kind: "retrying", job: "read the odds", why: String(e) }));
 
   /** Each market in the notes, as it was last noted. */
-  function noted(notes: Note[]) {
+  function noted() {
     const all = new Map<string, { name: Board; app: string; last: Count }>();
     for (const note of notes) for (const name of BOARDS) for (const last of countsOf(note, name)) all.set(last.app, { name, app: last.app, last });
     return all;
@@ -100,23 +100,13 @@ export async function startIncome({ client }: Pick<Flyby, "client">, { file, mar
 
   /** The last one before a stop is only made if it has something new, and has every market, as the page shows the newest. */
   async function note(isLast = false) {
-    const [counted, old] = await Promise.all([ask(running), ask([...noted(notes).values()].filter((one) => !running.some(({ app }) => app === one.app)))]);
-    const now = clock();
-    // Those from a clock that was ahead make way: this one has their sums, which would count again once their time comes.
-    const right = notes.filter(({ at }) => at <= now), known = noted(right);
-    const answered = new Set([...counted, ...old].map(([, { app }]) => app));
-    // Only one of those may know a market that is gone.
-    for (const { name, app, last } of noted(notes).values()) if (!answered.has(app)) old.push([name, last]);
+    const [counted, old] = await Promise.all([ask(running), ask([...noted().values()].filter((one) => !running.some(({ app }) => app === one.app)))]);
+    const known = noted();
     const isNew = ([, one]: [Board, Count]) => (["taps", "staked", "paid"] as const).some((part) => one[part] !== known.get(one.app)?.last[part]);
     if (isLast ? counted.length < running.length || ![...counted, ...old].some(isNew) : !counted.length) return;
     const before: Note["before"] = {};
     for (const [name, one] of old.filter(isNew)) (before[name] ??= []).push(one);
-    if (canSave && right.length < notes.length) {
-      const aside = `${file}.${now}.ahead`;
-      report({ kind: "warning", why: `The clock was ahead, and ${notes.length - right.length} notes from then make way for a new one. The file as it was is ${aside}` });
-      attempt("keep the notes as they were", () => copyFileSync(file, aside));
-    }
-    notes = trim({ boards, notes: [...right, { at: now, boards: Object.fromEntries(counted), ...(Object.keys(before).length && { before }) }] });
+    notes = trim({ boards, notes: [...notes, { at: clock(), boards: Object.fromEntries(counted), ...(Object.keys(before).length && { before }) }] });
     // If it can't now, the next one saves this one too.
     if (canSave) attempt("save the notes", () => save(file, { boards, notes } satisfies Income));
     publish();

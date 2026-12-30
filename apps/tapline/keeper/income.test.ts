@@ -268,44 +268,35 @@ test("so is one that comes back after a note without it in the same hour, but no
   assert.deepEqual(notes().map(({ boards }) => Object.keys(boards)), [["btc", "xlm"], ["btc"], ["btc", "xlm"]]);
 });
 
-test("a note from when the clock was ahead makes way at the next start", async (t) => {
+test("a note from when the clock was ahead counts for no hour but its own", async (t) => {
   const { its, start, notes } = setUp(t);
   its.ahead = DAY;
   await (await start()).stop();
-  const old = readFileSync(its.file, "utf8");
   its.ahead = 0;
   t.after((await start()).stop);
-  assert.deepEqual(notes().map(({ at }) => at), [Date.now()]);
-  assert.match(its.warnings.join(), /^The clock was ahead, and 1 notes/);
-  assert.equal(readFileSync(/[^ ]+$/.exec(its.warnings[0]!)![0], "utf8"), old);
+  assert.deepEqual(notes().map(({ at }) => at - Date.now()), [DAY, 0], "or this hour would have none");
 });
 
-for (const wrong of [0, 1, 3]) {
-  test(`with ${wrong} notes from a clock a day ahead, each day counts its own money and all of them make the whole`, async (t) => {
-    const { its, start, pass, play, notes } = setUp(t);
-    const income = await start();
-    t.after(income.stop);
-    for (let hour = 1; hour <= 49; hour++) {
-      its.ahead = hour >= 20 && hour < 20 + wrong ? DAY : 0;
-      play(10, 0);
+for (const off of [DAY, -DAY]) {
+  test(`what was staked since the start is right with a clock that is a day ${off > 0 ? "ahead" : "behind"} for three hours, and no note is lost`, async (t) => {
+    const { its, start, pass, play, notes, kept } = setUp(t);
+    let income = await start();
+    t.after(() => income.stop());
+    for (let hour = 1; hour <= 60; hour++) {
+      its.ahead = hour >= 30 && hour < 33 ? off : 0;
+      // The keeper starts anew with the wrong clock, and again once it is right.
+      if (hour === 31 || hour === 33) {
+        await income.stop();
+        income = await start();
+      }
+      const had = notes();
+      play(10, 3);
       await pass(HOUR);
+      assert.deepEqual(notes().slice(0, had.length), had);
+      assert.deepEqual(kept(), [10 * hour, 3 * hour], `after ${hour} hours`);
     }
-    assert.deepEqual(days(notes(), ["btc"]).map(({ staked }) => staked), [120, 240, 130]);
-    assert.deepEqual([lastDay(notes(), ["btc"])!.staked, sinceStart(notes(), ["btc"])!.staked], [240, 490]);
   });
 }
-
-test("what only such a note knows of a market that is gone still counts", async (t) => {
-  const { its, start, play, replace, kept } = setUp(t);
-  const first = await start(["btc"]);
-  its.ahead = DAY;
-  play(10, 3);
-  await first.stop();
-  its.ahead = 0;
-  its.gone.add(replace());
-  t.after((await start(["btc"])).stop);
-  assert.deepEqual(kept(), [10, 3]);
-});
 
 test("the page goes by the markets that run or have notes", async (t) => {
   const { dir, start, pass } = setUp(t);
