@@ -266,8 +266,8 @@ export function unsignedIn(folder: string) {
   const db = new DatabaseSync(join(folder, "seen.db"), { readOnly: true });
   try {
     if (!db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'asked'").get()) return older;
-    return [...older, ...db.prepare("SELECT time, IIF(state = 'refused', ended, NULL) AS refused, state AS \"is\", why, height, header, body FROM asked ORDER BY rowid").all()
-      .map(({ time, refused, ...rest }) => ({ at: new Date(time as number).toISOString(), ...(refused && { refusedAt: new Date(refused as number).toISOString() }), ...rest }) as Unsigned)];
+    return [...older, ...db.prepare(olderAsked(db) ?? "SELECT * FROM asked ORDER BY rowid").all()
+      .map(({ time, ended, state, why, height, header, body }) => ({ at: new Date(time as number).toISOString(), ...(state === "refused" && { refusedAt: new Date(ended as number).toISOString() }), is: state, why, height, header, body }) as Unsigned)];
   } finally {
     db.close();
   }
@@ -1613,6 +1613,17 @@ export class Arrivals {
   }
 }
 
+const ASKED = "CREATE TABLE IF NOT EXISTS asked (hash TEXT PRIMARY KEY, time INTEGER NOT NULL, height INTEGER NOT NULL, block INTEGER, state TEXT NOT NULL, why TEXT, ended INTEGER, header TEXT NOT NULL, body TEXT NOT NULL)";
+
+/** Reads an older version's `asked` as a table of today, or `undefined` if it's one. The first kept no state: a reason meant refused. What was open
+ * then is `unknown`, as nobody waits for it any more. */
+function olderAsked(db: DatabaseSync) {
+  const has = db.prepare("SELECT name FROM pragma_table_info('asked')").all().map(({ name }) => name);
+  if (!has.length || has.includes("ended")) return;
+  const isRefused = has.includes("state") ? "state = 'refused'" : "why > ''";
+  return `SELECT hash, time, height, block, IIF(${isRefused}, 'refused', 'unknown') AS state, why, time AS ended, header, body FROM asked ORDER BY rowid`;
+}
+
 /** Everything that may be signed, and what it rests on. */
 export class Seen {
   readonly #db: DatabaseSync;
@@ -1620,6 +1631,8 @@ export class Seen {
 
   constructor(file: string) {
     this.#db = new DatabaseSync(file);
+    const older = olderAsked(this.#db);
+    if (older) this.#together(() => this.#db.exec(`CREATE TEMP TABLE older AS ${older}; DROP TABLE main.asked; ${ASKED}; INSERT INTO asked SELECT * FROM older ORDER BY rowid; DROP TABLE older`));
     const hasMade = !!this.#db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'made'").get();
     this.#db.exec(`
       PRAGMA journal_mode = WAL;
@@ -1631,7 +1644,7 @@ export class Seen {
       CREATE TABLE IF NOT EXISTS came (delegation TEXT PRIMARY KEY) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS held (delegation TEXT PRIMARY KEY, app TEXT NOT NULL) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS refused (app TEXT PRIMARY KEY, why TEXT NOT NULL) WITHOUT ROWID;
-      CREATE TABLE IF NOT EXISTS asked (hash TEXT PRIMARY KEY, time INTEGER NOT NULL, height INTEGER NOT NULL, block INTEGER, state TEXT NOT NULL, why TEXT, ended INTEGER, header TEXT NOT NULL, body TEXT NOT NULL);
+      ${ASKED};
       UPDATE asked SET why = 'It was stopped before it could tell' WHERE state = 'open' AND why IS NULL;
       CREATE TABLE IF NOT EXISTS past (height INTEGER PRIMARY KEY, digest TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS note (name TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
