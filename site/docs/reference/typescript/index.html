@@ -49,7 +49,7 @@
 <h2>Leave a silent operator</h2>
 <p><a href="/security/#money">How it works</a>. The hub keeps the count, so a user needs only their session key.</p>
 </section>
-<source-entries src="sdk/src/leave.ts" item="*"><p data-for="Due">What the hub counts of one token.</p><p data-for="LeaveOptions">What <code>leave</code> needs.</p><p data-for="Leaving">What <code>leave</code> has done.</p></source-entries>
+<source-entries src="sdk/src/leave.ts" item="*"><p data-for="Due">What the hub counts of one token.</p><p data-for="LeaveOptions">What <code>leave</code> needs.</p><p data-for="Leaving">What <code>leave</code> has done. In <code>failed</code>, <code>kind</code> is there if it's the account that can't take the token: <code>missing</code> without a trustline, <code>frozen</code> by the issuer, <code>full</code>, or <code>reserve</code> for less than 1 XLM to an account that doesn't exist yet.</p></source-entries>
 <section id="passkey-accounts">
 <h2>Passkey accounts</h2>
 <p>For an address that starts with C and that somebody typed: ask <code>passkeyOf</code> before you pay it.</p>

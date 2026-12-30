@@ -192,19 +192,21 @@ test("a missing trustline, or too little to open the account, is told with the f
     return left;
   };
   const none = { token: dollars, kind: "missing", why: "The account has no trustline for it yet, and can't be paid without one" };
-  assert.deepEqual(await go(), { waitFor: { ledger: 20, seconds: 50 }, paid: [], failed: [none] });
+  // The player's own, and then what the hub holds for the account itself.
+  const both = (one: typeof none) => [one, { ...one, why: `${one.why}. What the hub holds for it waits there until then` }];
+  assert.deepEqual(await go(), { waitFor: { ledger: 20, seconds: 50 }, paid: [], failed: both(none) });
   assert.deepEqual(sent, ["request_closing"]);
   isOpen = false;
-  assert.deepEqual((await go()).failed, [none, { token: xlm, kind: "reserve", why: "There is no account yet, and it takes 1 XLM or more to open it" }]);
+  assert.deepEqual((await go()).failed, [none, { token: xlm, kind: "reserve", why: "There is no account yet, and it takes 1 XLM or more to open it" }].flatMap(both));
   due = 10_000_000n;
-  assert.deepEqual((await go()).failed, [none], "that opens it");
+  assert.deepEqual((await go()).failed, both(none), "that opens it");
   isDown = true;
   assert.deepEqual((await go()).failed, [], "Stellar doesn't say");
   [isDown, isOpen, isTrusted, isFrozen] = [false, true, true, true];
-  assert.deepEqual((await go()).failed, [{ token: dollars, kind: "frozen", why: "The issuer has frozen it in that account or hasn't allowed the account yet, and it can't be paid until the issuer changes that" }]);
+  const frozen = both({ token: dollars, kind: "frozen", why: "The issuer has frozen it in that account or hasn't allowed the account yet, and it can't be paid until the issuer changes that" });
+  assert.deepEqual((await go()).failed, frozen);
   // What only this account can have waits for it.
-  const [held] = (await go(null)).failed;
-  assert.match(held!.why, /until the issuer changes that\. What the hub holds for it waits there until then$/);
+  assert.deepEqual((await go(null)).failed, [frozen[1]]);
   isFrozen = false;
   assert.deepEqual((await go()).failed, []);
 

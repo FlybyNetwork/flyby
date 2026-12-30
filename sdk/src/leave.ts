@@ -96,11 +96,11 @@ async function notYet(session: Left, { seed, to }: Pick<LeaveOptions, "seed" | "
   if (!StrKey.isValidEd25519PublicKey(to)) return [];
   const { network, tokens } = session;
   const parts = await Promise.all([...(seed ? [{ seed }] : []), { to }].map((whose) => dueTo(session, whose)));
-  const all = await Promise.all(tokens.map(async (token, i): Promise<Leaving["failed"][number] | undefined> => {
+  const all = await Promise.all(tokens.map(async (token, i): Promise<Leaving["failed"] | undefined> => {
     const most = parts.reduce((most, part) => (part[i]!.amount > most ? part[i]!.amount : most), 0n);
     if (!most) return;
-    const isOwn = !!seed && parts[0]![i]!.amount > 0n;
-    const refused = (kind: Trouble, why: string) => ({ token, kind, why: isOwn ? why : `${why}. ${KEPT}` });
+    // The player's own can go elsewhere, so it is told apart, as after the closing.
+    const refused = (kind: Trouble, why: string) => parts.flatMap((part, n) => (part[i]!.amount ? [{ token, kind, why: seed && !n ? why : `${why}. ${KEPT}` }] : []));
     const kind = await trustlineTrouble(network, token, to);
     if (kind === "missing") return refused(kind, "The account has no trustline for it yet, and can't be paid without one");
     if (kind) return refused(kind, FROZEN);
@@ -108,7 +108,7 @@ async function notYet(session: Left, { seed, to }: Pick<LeaveOptions, "seed" | "
     const account = xdr.LedgerKey.account(new xdr.LedgerKeyAccount({ accountId: Keypair.fromPublicKey(to).xdrAccountId() }));
     if (!(await openRpc(network).getLedgerEntries(account)).entries.length) return refused("reserve", "There is no account yet, and it takes 1 XLM or more to open it");
   }));
-  return all.filter((one) => one !== undefined);
+  return all.flatMap((one) => one ?? []);
 }
 
 /** A ledger closes every five seconds or so. */
