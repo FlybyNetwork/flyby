@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { isBuiltin } from "node:module";
 import type { AddressInfo } from "node:net";
@@ -272,7 +272,11 @@ test("setting up says what comes next, and an old stellar how to get a new one t
     const { stderr } = spawnSync("sh", ["contracts/build.sh"], { cwd: project, env: { ...withTools, PATH: "/usr/bin:/bin", FLYBY_ENGINE }, encoding: "utf8" });
     assert(stderr.startsWith(`${join(realpathSync(own), "thruput")} doesn't start: it isn't allowed to run. chmod +x changes that\n`), stderr);
   }
-  rmSync(join(own, "thruput"));
+  const other = join(at, "other");
+  mkdirSync(other);
+  renameSync(join(own, "thruput"), join(other, "thruput"));
+  const { stderr: elsewhere } = spawnSync("sh", ["contracts/build.sh"], { cwd: project, env: { ...withTools, PATH: `${other}:/usr/bin:/bin` }, encoding: "utf8" });
+  assert(elsewhere.startsWith(`${join(other, "thruput")} doesn't start: it isn't allowed to run. chmod +x changes that\n`), elsewhere);
   writeFileSync(join(own, "thruput"), `#!/bin/sh\necho "thruput ${THRUPUT} (test)"\n`, { mode: 0o755 });
   tool("stellar", "echo stellar 28.1.0");
   // The new one counts also with an engine from the folder of the old one, as cargo puts both into one.

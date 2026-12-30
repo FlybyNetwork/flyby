@@ -3,7 +3,7 @@
 
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { checkFor, makeCore } from "./core.ts";
 import { Stuck, versionOf } from "./gateway/src/build.ts";
@@ -27,12 +27,14 @@ export function notesOf(version: string, changelog = readFileSync(join(root, "si
 export async function whyNot(version: string, rev: string, checkout = root, repository = REPOSITORY, site = SDK) {
   const cargo = await versionOf("cargo").then(() => undefined, (e) => (e instanceof Stuck ? e.message : "Install Rust first (https://rustup.rs), as cargo cuts the lists of the core's packages"));
   if (cargo) return cargo;
+  if (!existsSync(join(checkout, "node_modules/typescript"))) return "This needs the packages first: npm ci";
   const git = (...args: string[]) => execFileSync("git", args, { cwd: checkout, encoding: "utf8" }).trim();
   if (git("rev-parse", "HEAD") !== rev) return `Run this in a clone of ${rev}, the newest public commit`;
   // GitHub would put the release on that tag's commit, whatever --target says.
   if (git("ls-remote", repository, `refs/tags/v${version}`)) return `There is a tag v${version} already`;
-  const url = site.replace(FILE, fileOf(rev)), { ok, status } = await fetch(url, { method: "HEAD", signal: AbortSignal.timeout(20_000) });
-  if (!ok && status !== 404) return `${url} answers ${status}, so nobody knows whether the SDK's file is there. Try again later`;
+  const url = site.replace(FILE, fileOf(rev));
+  const { ok, status } = await fetch(url, { method: "HEAD", signal: AbortSignal.timeout(20_000) }).catch(() => ({ ok: false, status: undefined }));
+  if (!ok && status !== 404) return `${url} ${status ? `answers ${status}` : "can't be reached"}, so nobody knows whether the SDK's file is there. Try again later`;
   if (!ok) return `${url} answers ${status}, and the notes send people there. Put the SDK's file on the site first: node sdk/release.ts makes two files in site/data, and both go from there into site/data on the site's server, and for now into its dist/site`;
 }
 

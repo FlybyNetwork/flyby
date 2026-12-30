@@ -153,6 +153,8 @@ test("a release waits for the public commit, a free tag and the SDK's file on th
   writeFileSync(join(bin, "cargo"), "#!/bin/sh\n[ -e \"$0.on\" ] || { echo no toolchain >&2; exit 1; }\n", { mode: 0o755 });
   assert.equal(await why(), "cargo doesn't start: no toolchain");
   writeFileSync(join(bin, "cargo.on"), "");
+  assert.equal(await why(), "This needs the packages first: npm ci");
+  mkdirSync(join(at, "node_modules/typescript"), { recursive: true });
   assert.match((await why("1.2.3", "0".repeat(40)))!, /^Run this in a clone of 0{40}/);
   assert.match((await why())!, /answers 404.*node sdk\/release\.ts .*site\/data on the site's server/);
   assert.deepEqual(asked, [`/flyby-sdk-${rev.slice(0, 8)}.tgz`]);
@@ -160,6 +162,7 @@ test("a release waits for the public commit, a free tag and the SDK's file on th
   assert.match((await why())!, /answers 503, so nobody knows whether the SDK's file is there\. Try again later$/);
   status = 200;
   assert.equal(await why(), undefined);
+  assert.match((await whyNot("1.2.3", rev, at, at, "http://127.0.0.1:1/flyby-sdk.tgz"))!, /^http:\/\/127\.0\.0\.1:1\/flyby-sdk-\w{8}\.tgz can't be reached, so .*Try again later$/);
   git("tag", "v1.2.3");
   assert.equal(await why(), "There is a tag v1.2.3 already");
   assert.equal(await why("1.2.4"), undefined);

@@ -11,7 +11,7 @@ export PATH="$PWD/.tools/bin:$PATH"
 # Why a tool that is there doesn't start.
 stuck() {
   at=$(command -v "$1") || {
-    case $1 in */*) at=$1 ;; *) at=$PWD/.tools/bin/$1 ;; esac
+    case $1 in */*) at=$1 ;; *) at=$(IFS=:; for dir in $PATH; do [ ! -f "$dir/$1" ] || { echo "$dir/$1"; break; }; done) ;; esac
     [ ! -f "$at" ] || echo "$at doesn't start: it isn't allowed to run. chmod +x changes that"
     return 0
   }
