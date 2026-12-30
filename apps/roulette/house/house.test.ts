@@ -41,6 +41,8 @@ interface World {
   isCleared?: (round: number) => boolean;
   /** Whether the table lets nobody clear a round for others. */
   isOlder?: boolean;
+  /** Whose bets it doesn't clear. */
+  stuck?: number;
 }
 interface Asked {
   filters: [{ addresses: [ContractAddress] }];
@@ -135,7 +137,7 @@ async function house(t: TestContext, at: number, left: object = {}, world: World
     if (world.breaks === "clear") throw new Error("broken");
     calls.push(`clear ${round}${of === 7 ? "" : ` of ${of}`} by ${who}: ${left.map(({ player, spots }) => `${player[0]} on ${spots.length > 5 ? spots.length : spots}`).join(", ")}`);
     if (world.isCleared?.(Number(round))) throw new NotTaken("NothingToCollect");
-    if (world.isOlder) throw Object.assign(new Error("no"), { name: "ThruputError", code: "transactionFailed", transaction: { outcome: "failed" } });
+    if (world.isOlder || left.some(({ player }) => player[0] === world.stuck)) throw Object.assign(new Error("no"), { name: "ThruputError", code: "transactionFailed", transaction: { outcome: "failed" } });
   });
   t.mock.method(roulette.v0_1.BetEvent, "filter", ((about: object) => about) as never);
   t.mock.method(roulette.v0_1.BetEvent, "decode", ((e: { fields?: object }) => (e.fields ? e : undefined)) as never);
@@ -588,9 +590,23 @@ test("a table that clears no round is asked ever less often, and then left until
   await it.house.act();
   await turns(3, 60_000);
   assert.equal(asked(), 2, "again after two minutes");
-  await turns(12, 3_600_000);
+  await turns(24, 3_600_000);
   assert.deepEqual([asked(), it.said.filter(({ kind }) => kind === "left")], [8, [{ kind: "left", job: `clear ${ROUND}` }]]);
   assert.deepEqual(it.saved().aside, [{ app: APP, round: ROUND }]);
+});
+
+test("a call that is refused holds up no other of its round, and all of them count as one try", async (t) => {
+  const start = late + CLEAR_MS;
+  for (const [stuck, tries] of [[30, [2, 2, 4]], [31, [2, 2, 4]]] as const) {
+    const it = await house(t, start, { clear: ROUND }, { balls: { [ROUND]: LANDED }, stuck });
+    // Too many places for one call, and player 31 is in both.
+    it.placed[ROUND] = [30, 31].flatMap((who) => Array.from({ length: 37 }, (_, spot): [number, number] => [who, spot]));
+    for (const [i, calls] of tries.entries()) {
+      it.to(start + i * AGAIN_MS);
+      await it.house.act();
+      assert.equal(clears(it).length, calls);
+    }
+  }
 });
 
 test("a table that is back keeps its rounds if another one takes its place before it has a bank", async (t) => {

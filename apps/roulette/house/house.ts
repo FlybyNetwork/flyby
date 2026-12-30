@@ -42,7 +42,7 @@ const A_TURN = 5;
 export const AGAIN_MS = 60_000;
 /** With so many of them it isn't the rounds, so it goes no further back until some are cleared. */
 const MOST_ASIDE = 100;
-/** A table that refuses to clear a round is asked again after ever longer pauses, for about eight hours in all. */
+/** A table that refuses to clear a round is asked again after ever longer pauses, for about four hours in all. */
 const MOST_TRIES = 8;
 /** Bets that it clears in one call, and pages of a round's bets that it reads. */
 const PER_CALL = 50;
@@ -311,16 +311,19 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     const ours = new Set(players.map(({ account }) => toBase58(account.address)));
     const places = new Map(bets.map(({ player, spot }) => [`${toBase58(player)}/${spot}`, { player, spot }]));
     const all = [...places.values()].filter(({ player }) => !ours.has(toBase58(player)));
+    let failure: unknown, isRefused = false;
     for (let i = 0; i < all.length; i += PER_CALL) {
       const left = [...Map.groupBy(all.slice(i, i + PER_CALL), ({ player }) => toBase58(player)).values()].map((some) => ({ player: some[0]!.player, spots: some.map(({ spot }) => spot) }));
       await run(owner, clear.invocation(address, gas(), { round: BigInt(round), left }), clear).catch((e) => {
         // Their own pages were first.
         if (e instanceof Error && e.message === "NothingToCollect") return;
-        const name = nameOf({ app, round });
-        if (refusal(e)) refusals.set(name, (refusals.get(name) ?? 0) + 1);
-        throw e;
+        failure = e;
+        isRefused ||= refusal(e);
       });
     }
+    const name = nameOf({ app, round });
+    if (isRefused) refusals.set(name, (refusals.get(name) ?? 0) + 1);
+    if (failure) throw failure;
     if (all.length) await lasting(flyby);
     return !isGone && !isCut;
   }

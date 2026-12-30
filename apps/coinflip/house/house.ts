@@ -29,7 +29,7 @@ const TIMER = 0n;
 const DROPPED_MS = 10_000;
 /** The session's clock and ours may differ by this. */
 const SPARE_MS = 2000;
-/** A contract that refuses to give stakes back is asked again after ever longer pauses, for about six hours in all. */
+/** A contract that refuses to give stakes back is asked again after ever longer pauses, for almost three hours in all. */
 const MOST_TRIES = 12;
 
 interface Saved {
@@ -45,7 +45,13 @@ interface Saved {
 }
 /** Every coin that went up at `app` before `at` has come down, in the session's time, but for those in `up`, by player. The session can
  * let go of what it has on those before they land. */
-interface Down { app: string; at: number; up?: string[] }
+interface Down {
+  app: string;
+  at: number;
+  up?: string[];
+  /** The session no longer had all that happened there, so a coin or a stake may be left that the house doesn't know of. */
+  isUnseen?: true;
+}
 
 export async function startHouse(flyby: Flyby, app: string, file: string, report: (event: object) => void, signs: Signs = silent) {
   const seed = () => randomBytes(32).toString("hex");
@@ -55,7 +61,8 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     // What players left at one that this one replaced is seen to as well. This can also be one from before that is back.
     const was = saved.down ?? (saved.app ? { app: saved.app, at: 0 } : undefined);
     const all = [...(saved.old ?? []), ...(was ? [was] : [])];
-    saved.old = all.filter((one) => one.app !== app);
+    // Without a mark all that the session still has counts, as nobody else looks there.
+    saved.old = all.filter((one) => one.app !== app).map((one) => ({ ...one, at: one.at || 1 }));
     saved.down = all.find((one) => one.app === app) ?? { app, at: 0 };
     store();
   }
@@ -129,8 +136,15 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
       if (failed) throw failed;
     }
 
+    /** What was left there then waits until a player comes back or somebody calls. */
+    function unseen(what: object) {
+      report({ kind: "unseen", ...what });
+      one.isUnseen = true;
+      store();
+    }
+
     let isEmptied = false, goneAt = 0, next = 0, refusals = 0;
-    /** Once the coin has gone home, gives those who still wait their stakes back, as nobody can come for them. */
+    /** Once the coin has gone home, gives those who still wait their stakes back, as nobody can come for them. Tells whether the last try went well. */
     async function empty() {
       const view = async (stakes: bigint[]) => (await look.view({ ...at, args: { player: me, stakes } })).value;
       if ((await view([])).is_open) return void (isEmptied = false, goneAt = next = refusals = 0);
@@ -138,11 +152,12 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
       if (isEmptied || refusals === MOST_TRIES) return;
       if (now < next) return !refusals;
       goneAt ||= now;
-      const until = await listed();
+      let failed: unknown, isRefused = false, isGone = false;
+      // The page's own stakes don't wait for a list that doesn't answer.
+      const until = await listed().catch((e) => { failed = e; return 0; });
       // A stake can be any sum, not only those on the page.
-      const sat = await past(client, [SeatEvent.filter({ addresses: [at.address] })], (e) => SeatEvent.decode(e)?.fields.stake, () => false, Infinity);
+      const sat = await past(client, [SeatEvent.filter({ addresses: [at.address] })], (e) => SeatEvent.decode(e)?.fields.stake, () => false, Infinity, undefined, undefined, () => { isGone = true; }).catch((e) => { failed = e; return []; });
       const stakes = [...new Set([...STAKES, ...sat])];
-      let failed: unknown, isRefused = false;
       for (let i = 0; i < stakes.length; i += STAKES_A_LOOK) {
         const seats = await view(stakes.slice(i, i + STAKES_A_LOOK)).then((seen) => seen.seats, (e) => { failed = e; return []; });
         for (const { stake, heads } of seats) {
@@ -162,6 +177,7 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
       // Once more after a minute, until the list has all from before it went home.
       isEmptied = until > goneAt + SPARE_MS;
       next = now + LOST_MS;
+      if (isEmptied && isGone) unseen({ job: `seats of ${one.app}` });
     }
 
     /** Written down once a minute, and when another coin stays up or one of those landed. */
@@ -175,32 +191,35 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
       const began = ({ at }: { at: bigint }) => Number(at / 1_000_000n);
       const late = Date.now() - LOST_MS - SPARE_MS;
       const job = one.app === app ? "lost" : `lost of ${one.app}`;
-      let oldest = undefined as bigint | undefined;
-      const until = await listed();
-      const tossed = await past(client, [TossEvent.filter({ addresses: [at.address] })], (e) => TossEvent.decode(e)?.fields.flip, (seen) => began(seen.at(-1)!) < down,
-        // One that was away looks through all that the session still has since then. A new one leaves the oldest to their players.
-        down ? Infinity : undefined, () => report({ kind: "cut", job }), undefined, (block) => { oldest = block; });
-      if (down && oldest !== undefined) {
-        const until = await beganAt(client, oldest);
+      /** Those that the list tells of, and until when it goes. */
+      async function told() {
+        let oldest = undefined as bigint | undefined;
+        const until = await listed();
+        const tossed = await past(client, [TossEvent.filter({ addresses: [at.address] })], (e) => TossEvent.decode(e)?.fields.flip, (seen) => began(seen.at(-1)!) < down,
+          // One that was away looks through all that the session still has since then. A new one leaves the oldest to their players.
+          down ? Infinity : undefined, () => report({ kind: "cut", job }), undefined, (block) => { oldest = block; });
+        const from = down && oldest !== undefined ? await beganAt(client, oldest) : 0;
         // Both in the session's time, as `down` is. Coins from in between are left to their players.
-        if (until > down) {
-          report({ kind: "unseen", job, from: down, until });
-          down = until;
+        if (from > down) {
+          unseen({ job, from: down, until: from });
+          down = from;
         }
+        return { until, players: tossed.filter((flip) => began(flip) >= down && began(flip) < late).map(({ player: { address } }) => toBase58(address)) };
       }
-      const players = new Set([...waiting, ...tossed.filter((flip) => began(flip) >= down && began(flip) < late).map(({ player: { address } }) => toBase58(address))]);
       let failed: unknown;
-      for (const name of players) {
+      // The coins that it knows of don't wait for a list that doesn't answer.
+      const { until, players } = await told().catch((e) => { failed = e; return { until: 0, players: [] }; });
+      for (const name of new Set([...waiting, ...players])) {
         const player = engineAddress(name);
-        const { flip } = (await look.view({ ...at, args: { player, stakes: [] } })).value;
-        if (!flip || began(flip) >= late) {
-          waiting.delete(name);
-          continue;
-        }
         // Also after the call, as that may only begin the hour in which somebody can open their secret.
         waiting.add(name);
-        if (Date.now() < (await lostAt(flyby, at.address, flip)) + SPARE_MS) continue;
-        await end(flip.player.address).catch((e) => { if (!isLate(e)) failed = e; });
+        try {
+          const { flip } = (await look.view({ ...at, args: { player, stakes: [] } })).value;
+          if (!flip || began(flip) >= late) waiting.delete(name);
+          else if (Date.now() >= (await lostAt(flyby, at.address, flip)) + SPARE_MS) await end(flip.player.address);
+        } catch (e) {
+          if (!isLate(e)) failed = e;
+        }
       }
       [down, up] = [Math.max(down, Math.min(late, until)), [...waiting]];
       if (down - one.at > 60_000 || String(one.up ?? []) !== String(up)) {
@@ -251,7 +270,7 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     }
 
     /** Whether it has gone home, and every coin that went up before that has landed. */
-    const isOver = () => isEmptied && !waiting.size && down > goneAt + SPARE_MS;
+    const isOver = () => isEmptied && !one.isUnseen && !waiting.size && down > goneAt + SPARE_MS;
     return { match, empty, giveUp, show, tell, isOver };
   }
 

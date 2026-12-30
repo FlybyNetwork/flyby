@@ -20,7 +20,9 @@ transaction fail when they lose, and the player would get no proof to check.
   lands after the game went back to Stellar is still paid, but it is in neither the count nor the hash.
   A stake that waits for somebody then goes back to whoever put it there: anyone may ask for that, and the house does. It also
   sees to the coins and stakes at a contract that was replaced, until none is left. An older contract can refuse that. The house then says so
-  after about six hours of trying, and only the players themselves can take their stakes back.
+  after almost three hours of trying, and only the players themselves can take their stakes back. If the house was away for longer than
+  the session keeps its events, or somebody waited that long with a stake of another size than on the page, it can't know of all. It
+  says that too, and what is left waits for the players or for anybody's call.
 
 ## One flip
 
