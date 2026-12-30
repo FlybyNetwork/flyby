@@ -109,11 +109,15 @@ to pass, also the last one. Don't call the hub from it. It checks only the rules
 - If the operator goes quiet, call `request_undelegation`, wait 720 ledgers (about an hour), and `rollback` gives you the
   last committed state. Users take out their tokens by themselves about a day after asking. In your session contract, call the
   token's `hold_for` wherever a user's part of what it holds changes, or that part stays in the hub.
-- Stellar archives a contract nobody renews. Call `env.storage().instance().extend_ttl(…)` in the functions people use, as the counter does,
-  and run `node deploy.ts` again every week, which renews it from outside. Never call it in `flyby_check`, `flyby_action`,
-  `flyby_undelegate` or anything they call: the operator pays 1 XLM for a commit at most, a renewal costs more, and then no commit of your
-  app gets through. The templates auction, budget, predict and stream still have such a line there, which costs nothing
-  while it's renewed from outside. Take it out of your copy.
+- Stellar archives a contract nobody renews. Call `env.storage().instance().extend_ttl(…)` in the functions people use, as the
+  counter does, and run `node deploy.ts` again every week, which renews it from outside. After about 30 days without either it's
+  archived, and commits wait until somebody pays for a call to it. Never call it in `flyby_check`, `flyby_action`,
+  `flyby_undelegate` or anything they call: the operator pays 1 XLM for a commit at most, a renewal costs more, and then no
+  commit of your app gets through. The templates auction, budget, predict and stream still have such a line there, and so do
+  apps started from the counter before it was changed. It costs nothing while it's renewed from outside. In your copy, keep the
+  line for what users call and split the helper as the counter does: its `only_hub` is for what the hub calls. What you store
+  for each user isn't renewed by any of this: if those entries are large, call `extend_ttl` on them too when the user lends the
+  record.
 - In tests, use `flyby_hub::testutils::TestHub`: the real hub, with an operator whose `commit` signs as a session would.
 
 ## On the session
