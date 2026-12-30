@@ -297,6 +297,10 @@ for (const { key } of signers?.members ?? []) {
     return said?.state === "stopped" || said?.state === "stuck" ? `Council member ${name()} signs nothing new: ${said.why}` : undefined;
   }, `Council member ${key.slice(0, 6)}… signs again`);
   going(() => {
+    const except = line.last(key)?.except;
+    return except && `Council member ${name()} goes on with less: ${except}`;
+  }, `Council member ${key.slice(0, 6)}… signs for all contracts again`);
+  going(() => {
     const said = line.last(key);
     return refusedLately(said) ? `Council member ${name()} got something else than it was asked to sign: ${said!.refused!.why}` : undefined;
   }, `Council member ${key.slice(0, 6)}… was asked for nothing else that it didn't get, for five minutes now`);

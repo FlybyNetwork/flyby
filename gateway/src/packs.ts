@@ -46,6 +46,14 @@ export class Packs {
     return [skip ? { ...first, calls: first.calls.slice(skip) } : first, ...rest];
   }
 
+  /** The first block that is here. */
+  async oldest() {
+    const first = async (dir: string) => (await readdir(dir).catch(() => [])).filter((n) => /^\d+(-\d+\.zst)?$/.test(n)).sort()[0];
+    const folder = await first(this.#dir);
+    const name = folder && await first(join(this.#dir, folder));
+    return name ? Number(name.slice(0, 16)) : undefined;
+  }
+
   /** The same as `Journal.blocks`. None if they aren't here. */
   async blocks(from: number, call = 0) {
     return (await this.#find(from, call)).slice(0, MOST_BLOCKS);

@@ -77,7 +77,7 @@ before(async () => {
     node: node.url,
     journal,
     oldest: () => 1,
-    packs: { blocks: async () => [] }, state: async () => undefined,
+    packs: { blocks: async () => [], oldest: async () => undefined }, state: async () => undefined,
     client,
     pace,
     behindProxy: true,
@@ -1132,14 +1132,14 @@ test("a stream tells twice a second that the session goes on, and no more once i
 });
 
 test("blocks that the engine let go come from where they were put, and one that isn't there either is said to be gone", async (t) => {
-  const [journal, packs] = ["engine", "packs"].map((from) => ({ blocks: async (height: number) => (height < 100 ? [] : [{ height, from, calls: [] }]) }));
+  const [journal, packs] = ["engine", "packs"].map((from) => ({ oldest: async () => 100, blocks: async (height: number) => (height < 100 ? [] : [{ height, from, calls: [] }]) }));
   t.after(await startServer({ ...options, journal: journal as unknown as Journal, packs: packs as unknown as ServerOptions["packs"], oldest: () => 500, port: 9634 }));
   const ask = async (path: string) => {
     const answer = await fetch(`http://127.0.0.1:9634/${path}`);
     return [answer.status, await answer.text()] as const;
   };
   for (const [height, from] of [[499, "packs"], [500, "engine"]]) assert.equal(JSON.parse((await ask(`blocks?from=${height}`))[1])[0].from, from);
-  assert.deepEqual(await ask("blocks?from=99"), [410, "Block 99 is older than this session keeps. The oldest that it has is 500"]);
+  assert.deepEqual(await ask("blocks?from=99"), [410, "Block 99 is older than this session keeps. The oldest that it has is 100"]);
   assert.equal(JSON.parse((await ask("status"))[1]).oldestBlock, 500);
 });
 
