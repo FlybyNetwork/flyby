@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
-import { test } from "node:test";
-import { coreFiles, kept, SCRIPTS } from "../core.ts";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test, type TestContext } from "node:test";
+import { coreFiles, kept, SCRIPTS, tracesIn } from "../core.ts";
 import * as install from "../gateway/src/install.ts";
-import { notesOf } from "../release.ts";
+import { command, notesOf, whyNot } from "../release.ts";
 
 const text = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
 // Without what was deleted and not committed yet.
@@ -31,16 +36,66 @@ test("a file of the core that comes to need an app, the site or the wallets is n
     const read = (file: string) => text(file) + (file === "gateway/src/main.ts" ? `import { any } from "${needs}";` : "");
     assert.throws(() => coreFiles(all, read), { message: `gateway/src/main.ts needs ${needs.slice(6)}, which the core's archive doesn't have. See core.ts` });
   }
+  // Also a contract that is read by its name.
+  const reads = (file: string) => text(file) + (file === "gateway/src/main.ts" ? 'engineCode("tapline"); uploadCode(net, key, "tapline");' : "");
+  assert.throws(() => coreFiles(all, reads), /^Error: gateway\/src\/main\.ts needs contracts\/engine\/tapline\.rv32a/);
   // Also through a file that comes along.
   const read = (file: string) => text(file) + (file === "apps/ending.ts" ? 'import "./dice/src/dice.ts";' : "");
   assert.throws(() => coreFiles(all, read), /^Error: apps\/ending\.ts needs apps\/dice\/src\/dice\.ts/);
+});
+
+const folder = (t: TestContext) => {
+  const at = mkdtempSync(join(tmpdir(), "flyby release-"));
+  t.after(() => rmSync(at, { recursive: true, force: true }));
+  return at;
+};
+
+test("an archive that shows who made it or where, or has a link that leads out of it, is refused", (t) => {
+  const at = folder(t), file = join(at, "one.tar.gz"), anybody = ["--owner=0", "--group=0", "--numeric-owner"];
+  mkdirSync(join(at, "one/in"), { recursive: true });
+  const tar = (...how: string[]) => (execFileSync("tar", [...how, "-czf", file, "one"], { cwd: at, env: { ...process.env, COPYFILE_DISABLE: "1" } }), tracesIn(file));
+  const link = (to: string) => (rmSync(join(at, "one/in"), { recursive: true }), mkdirSync(join(at, "one/in")), symlinkSync(to, join(at, "one/in/link")));
+  writeFileSync(join(at, "one/a.txt"), "nothing");
+  link("../a.txt");
+  assert.deepEqual(tar(...anybody), []);
+  if (process.getuid!()) assert.match(tar()[0]!, /^one\/ belongs to /);
+  for (const to of [join(at, "one/a.txt"), "../../a.txt"]) {
+    link(to);
+    assert.deepEqual(tar(...anybody), [`one/in/link leads to ${to}`]);
+  }
+  link("../a.txt");
+  writeFileSync(join(at, "one/a.txt"), `${"x".repeat(2000)} /home/${"somebody"}/code`);
+  assert.deepEqual(tar(...anybody), ["one/a.txt names /home/somebody"]);
+});
+
+test("a release waits for the public commit, a free tag and the SDK's file on the site, and its command takes any folder", async (t) => {
+  const at = folder(t), git = (...args: string[]) => execFileSync("git", ["-c", "user.name=a", "-c", "user.email=a@example.com", ...args], { cwd: at, encoding: "utf8" }).trim();
+  git("init", "-q");
+  git("commit", "-q", "--allow-empty", "-m", "one");
+  const rev = git("rev-parse", "HEAD"), asked: string[] = [];
+  let status = 404;
+  const site = createServer((request, response) => (asked.push(request.url!), response.writeHead(status).end())).listen(0, "127.0.0.1");
+  t.after(() => site.close());
+  await new Promise((done) => site.once("listening", done));
+  const why = (version = "1.2.3", commit = rev) => whyNot(version, commit, at, at, `http://127.0.0.1:${(site.address() as AddressInfo).port}/flyby-sdk.tgz`);
+  assert.match((await why("1.2.3", "0".repeat(40)))!, /^Run this in a clone of 0{40}/);
+  assert.match((await why())!, /answers 404.*node sdk\/release\.ts$/);
+  assert.deepEqual(asked, [`/flyby-sdk-${rev.slice(0, 8)}.tgz`]);
+  status = 200;
+  assert.equal(await why(), undefined);
+  git("tag", "v1.2.3");
+  assert.equal(await why(), "There is a tag v1.2.3 already");
+  assert.equal(await why("1.2.4"), undefined);
+  const paths = ["notes.md", "it's one.tgz"].map((name) => join(at, name));
+  const said = execFileSync("sh", ["-c", `gh() { printf '%s\\n' "$@"; }; ${command("1.2.3", rev, paths[0]!, [paths[1]!])}`], { encoding: "utf8" });
+  assert.deepEqual(said.trim().split("\n"), ["release", "create", "v1.2.3", "--target", rev, "--title", "Flyby 1.2.3", "--latest", "--notes-file", ...paths]);
 });
 
 test("every version is the same, and the changelog has notes on it", () => {
   assert.equal(JSON.parse(text("sdk/package.json")).version, about.version);
   const { version, packages } = JSON.parse(text("package-lock.json"));
   assert.deepEqual([version, packages[""].version, packages.sdk.version], Array(3).fill(about.version), "package-lock.json: run npm install");
-  for (const side of ["engine", "stellar"]) assert.equal(/^version = "(.+)"/m.exec(text(`${side}/Cargo.toml`))![1], about.version, side);
+  // Not the contracts' crates: theirs is in the names of their interfaces, such as Counter.v0_1, and another one would break apps.
   assert.doesNotMatch(notesOf(about.version), /<|&\w+;|\]\(\//);
   assert.equal(notesOf("1.2.3", '<section id="v1-2-3">\n<h2>1.2.3</h2>\n<p>What&nbsp;is &lt;new&gt;.</p>\n<ul>\n<li><a href="/docs/x/#y"><code>open</code></a> is <a href="https://a.b/">there</a>.</li>\n<li>More.</li>\n</ul>\n</section>\n<section id="old">'),
     "What is <new>.\n\n- [`open`](https://flyby.network/docs/x/#y) is [there](https://a.b/).\n- More.");

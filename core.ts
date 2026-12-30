@@ -4,7 +4,8 @@
 import { execFileSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, relative } from "node:path";
+import { basename, dirname, join, normalize, relative } from "node:path";
+import { gunzipSync } from "node:zlib";
 import { WITHOUT_WALLET } from "./apps/renamed.ts";
 
 const root = import.meta.dirname;
@@ -14,12 +15,19 @@ const CORE = /^(gateway|sdk\/src|examples|apps\/starter|(engine|stellar)\/.+)\/|
 /** Tests that go through an app, or look at what all apps have. */
 const LEFT_OUT = [
   ...["auction", "budget", "coinflip", "exchange", "memory", "offer", "predict", "rest", "room", "roulette", "stream", "tapline", "unsettled"].map((name) => `gateway/test/${name}.test.ts`),
-  "gateway/scripts/draws.ts", "apps/launch.test.ts", "apps/owed.test.ts", "apps/preview.test.ts", "apps/stale.test.ts", "apps/why.test.ts",
+  "gateway/scripts/draws.ts", "gateway/scripts/memory.ts", "apps/launch.test.ts", "apps/owed.test.ts", "apps/preview.test.ts", "apps/stale.test.ts", "apps/why.test.ts",
 ];
+const OTHER = "FLYBY_ENGINE names another one.";
 /** What goes out of a file that is needed: the wallets, and single tests that use an app. */
 const CUTS: Record<string, [from: string | RegExp, to: string][]> = {
   "apps/why.ts": WITHOUT_WALLET,
-  "gateway/test/build.test.ts": [[/\ntest\("the page for operators [^]*?\n\}\);\n/, ""]],
+  // start.ts has that option, and it isn't here.
+  "gateway/src/build.ts": [["\\`npm start -- --release\\` takes Thruput's own release.", OTHER]],
+  "gateway/src/install.ts": [["`npm start -- --release` takes Thruput's own release.", OTHER]],
+  "gateway/src/node.ts": [["`npm start` without --release fetches", "`npm start` fetches"]],
+  "gateway/test/engines.test.ts": [["`npm start -- --release` first: it gets", "`npm run setup` first: it gets"]],
+  "gateway/test/install.test.ts": [["`npm start -- --release` takes Thruput's own release.", OTHER]],
+  "gateway/test/build.test.ts": [["`npm start -- --release` takes Thruput's own release\\.", OTHER], [/\ntest\("the page for operators [^]*?\n\}\);\n/, ""]],
   "gateway/test/client.test.ts": [
     [/import .* from "\.\.\/\.\.\/apps\/deposit\.ts";\n/, ""],
     [/\ntest\("a deposit that was approved and ran out is told as that, [^]*?\n\}\);\n/, ""],
@@ -54,8 +62,13 @@ export function coreFiles(all: string[], read = (file: string) => readFileSync(j
   const files = new Set(all.filter((file) => CORE.test(file) && !isAnApps.test(file) && !LEFT_OUT.includes(file)));
   for (const file of files) {
     if (!/\.(ts|js|cjs)$/.test(file)) continue;
-    for (const [, path] of changed(file, read(file)).matchAll(/\b(?:from |import |import\(|URL\()"(\.\.?\/[^"?]+)"/g)) {
-      const needs = join(dirname(file), path!);
+    const text = changed(file, read(file));
+    const named = [
+      ...[...text.matchAll(/\b(?:from |import |import\(|URL\()"(\.\.?\/[^"?]+)"/g)].map(([, path]) => join(dirname(file), path!)),
+      ...[...text.matchAll(/\bengineCode\("(\w+)"\)/g)].map(([, name]) => `contracts/engine/${name}.rv32a`),
+      ...[...text.matchAll(/\b(?:uploadCode|runsOurs)\([^)]*, "(\w+)"\)/g)].map(([, name]) => `contracts/stellar/${name}.wasm`),
+    ];
+    for (const needs of named) {
       if (!there.has(needs)) continue;
       // The files right in apps/ come along, but for the wallets and their hundreds of packages.
       if (!files.has(needs) && !/^apps\/(?!wallet)[^/]+$/.test(needs)) throw new Error(`${file} needs ${needs}, which the core's archive doesn't have. See core.ts`);
@@ -71,7 +84,9 @@ export function coreFiles(all: string[], read = (file: string) => readFileSync(j
 /** What git keeps, without the links to apps/ in engine/ and stellar/. */
 export const kept = () => execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8" }).split("\0").filter((file) => file && !/^(engine|stellar)\/apps$/.test(file));
 
-const README = `# The core of Flyby ${version}
+const readme = (commit: string) => `# The core of Flyby ${version}
+
+Made from commit ${commit}.
 
 This archive is for reading and building on the core without the apps. It has the two contracts that carry records and tokens
 between Stellar and a session (\`stellar/hub\`, \`engine/port\`), the gateway with its council and witness (\`gateway\`), the SDK
@@ -82,7 +97,7 @@ It needs Node 22.18 or newer, Rust, and Docker for a Stellar network of its own.
 
 \`\`\`sh
 npm ci
-npm run setup      # installs the session's engine into .tools, once. Takes some minutes
+npm run setup      # builds the session's engine into .tools, once. Takes some minutes
 npm run stellar    # a private Stellar network, in Docker on port 8400. Give it a minute
 npm start          # a session with its gateway. The rest goes into another terminal
 
@@ -99,7 +114,8 @@ npm test                       # the gateway, its council and witness. Needs the
 (cd engine && cargo test)
 \`\`\`
 
-\`npm run contracts\` builds the contracts again. They come out byte for byte the same on a Mac with an Apple chip, Rust 1.99.1 and \`stellar\` 30.0.1. It also needs \`stellar\`, Stellar's command-line tool, version 30 or newer.
+\`npm run contracts\` builds the contracts again. They come out byte for byte the same on a Mac with an Apple chip, Rust 1.99.1 and \`stellar\` 30.0.1. It also needs \`stellar\`, Stellar's command-line tool, version 30 or newer, and
+\`rustup target add wasm32v1-none\`.
 
 It is a testnet prototype that nobody has audited: <https://flyby.network/security/>. If you find a hole, press **Report a vulnerability**
 under the repository's [Security](https://github.com/FlybyNetwork/flyby/security) tab.
@@ -117,17 +133,39 @@ export const SCRIPTS = {
   test: `node --test --experimental-test-module-mocks "apps/*.test.ts" && npm test -w @flyby/gateway`,
 };
 
+/** What everybody would get to see of this computer in a .tar.gz: who made it, where, and links that lead out of it. */
+export function tracesIn(file: string) {
+  const tar = gunzipSync(readFileSync(file)), found: string[] = [];
+  const field = (at: number, from: number, length: number) => tar.toString("utf8", at + from, at + from + length).split("\0")[0]!.trim();
+  for (let at = 0; at < tar.length && tar[at]; ) {
+    const name = field(at, 0, 100), link = field(at, 157, 100), size = parseInt(field(at, 124, 12) || "0", 8);
+    const owner = [field(at, 265, 32), field(at, 297, 32)].find((who) => who && who !== "root") ?? [field(at, 108, 8), field(at, 116, 8)].find((id) => parseInt(id || "0", 8));
+    if (owner) found.push(`${name} belongs to ${owner}`);
+    if (link && (link.startsWith("/") || normalize(join(dirname(name), link)).split("/")[0] !== name.split("/")[0])) found.push(`${name} leads to ${link}`);
+    const [path] = /\/(?:Users|home)\/\w[\w.-]*/.exec(tar.toString("latin1", at + 512, at + 512 + size)) ?? [];
+    if (path) found.push(`${name} names ${path}`);
+    at += 512 + Math.ceil(size / 512) * 512;
+  }
+  return found;
+}
+
+/** The commit this checkout is at, and whether that is all there is to it. */
+function commitHere() {
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
+  return git("rev-parse", "HEAD") + (git("status", "--porcelain", "--untracked-files=no") && ", with changes that are not in it");
+}
+
 /** Returns the file it made. */
-export function makeCore() {
+export function makeCore(commit = commitHere()) {
   const at = mkdtempSync(join(tmpdir(), "flyby-core-"));
   const name = `flyby-core-${version}`, out = join(at, name);
   const run = (command: string, args: string[], cwd = out) => execFileSync(command, args, { cwd, stdio: ["ignore", "ignore", "inherit"], env: { ...process.env, COPYFILE_DISABLE: "1" } });
   const change = (file: string, ...changes: [from: string | RegExp, to: string][]) => writeFileSync(join(out, file), changed(file, readFileSync(join(out, file), "utf8"), changes));
   try {
-    for (const file of coreFiles(kept())) cpSync(join(root, file), join(out, file));
-    writeFileSync(join(out, "README.md"), README);
+    for (const file of coreFiles(kept())) cpSync(join(root, file), join(out, file), { verbatimSymlinks: true });
+    writeFileSync(join(out, "README.md"), readme(commit));
     writeFileSync(join(out, "package.json"), `${JSON.stringify({
-      name: "flyby-core", version, private: true, type: "module", license: "Apache-2.0", engines, workspaces: ["sdk", "gateway", "apps/*"],
+      name: "flyby-core", version, private: true, type: "module", license: "Apache-2.0", gitHead: commit, engines, workspaces: ["sdk", "gateway", "apps/*"],
       scripts: SCRIPTS,
       overrides: { axios: overrides.axios }, devDependencies,
     }, null, 2)}\n`);
@@ -143,7 +181,9 @@ export function makeCore() {
     for (const side of ["engine", "stellar"]) run("cargo", ["metadata", "--format-version", "1", "--quiet"], join(out, side));
     mkdirSync(join(root, "dist"), { recursive: true });
     const file = join(root, "dist", `${name}.tar.gz`);
-    run("tar", ["-czf", file, name], at);
+    run("tar", ["--owner=0", "--group=0", "--numeric-owner", "-czf", file, name], at);
+    const traces = tracesIn(file);
+    if (traces.length) throw new Error(`Everybody would see this in ${file}:\n${traces.join("\n")}`);
     const count = readdirSync(out, { recursive: true, withFileTypes: true }).filter((one) => one.isFile()).length;
     console.log(`${relative(process.cwd(), file) || basename(file)}: ${count} files, ${(statSync(file).size / 1e6).toFixed(1)} MB`);
     return file;
