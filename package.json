@@ -35,6 +35,7 @@
     "check:soroban": "node site/from-soroban.check.ts",
     "check:templates": "node templates.check.ts",
     "check:create": "node sdk/create.check.ts",
+    "test:quick": "npm run test:alone -w @flyby/gateway",
     "test": "node --test --experimental-test-module-mocks \"apps/*.test.ts\" \"live/*.test.ts\"; first=$?; npm test --workspaces --if-present && exit $first"
   },
   "overrides": {

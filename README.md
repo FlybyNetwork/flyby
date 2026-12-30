@@ -2,32 +2,50 @@
 
 ![Flyby: Build for the real-time economy. A record is locked for a session, committed and released](site/public/og.png)
 
-Flyby lets a Stellar contract change many times a second, for a live market, a program that pays all day, or a game. Changes on
-Stellar take effect with a ledger, about every five seconds. Stellar still holds the money and settles it.
+Flyby is for teams that want an exchange, or payments, with an answer in a fraction of a second and the money held by a contract on Stellar.
+It lets a Stellar contract change many times a second. On Stellar itself a change takes effect with a ledger, about every five seconds.
 
 1. **Lock.** Your contract on Stellar locks one of its records, such as an order book or a budget.
 2. **Change.** A second contract of yours changes it in a *session*, a fast chain beside Stellar.
 3. **Commit.** The session's operator signs the record's new state and saves it on Stellar when you ask, at most once a ledger.
+   Your contract on Stellar [can refuse it](https://flyby.network/docs/stellar/#check), even with the operator's signature.
 4. **Release.** Your contract on Stellar gets the record back, as the session left it.
 
 It's an unaudited prototype on testnet, and [one operator has to be trusted](#trust). To try it, [send a counter](https://flyby.network/fly/) to our public session and back.
+
+## Who it's for
+
+**Exchange**, [our order book for XLM](https://exchange.flyby.network), is the app to look at first. Say you move your offers four times a second.
+On Stellar 1 in 20 of those moves can take effect before the next one, and in a session all of them can. From a home an offer took
+[65 ms](evidence/offers.txt), and 3.2 seconds in Stellar's own order book, at the median.
+
+- **What that's worth** to a market maker depends on how close to the price it quotes. [In our model](https://flyby.network/use/#how-often) of two
+  days of XLM's prices, those moves saved it money at 0.02% from the price and further out. At 0.005% and 0.01% they could cost more or less.
+- **An ordinary exchange** has more traders and coins, and is ready for real money. [What each does better](https://flyby.network/use/#ordinary)
+- **Payments:** in [Budget](https://budget.flyby.network) programs buy data, one payment after another, and a contract refuses each one that goes over
+  the limits that the owner signed.
+
+The rest of our [eleven apps](https://flyby.network/apps/) are examples. Their money is test money, and
+[some of their players are our bots](https://flyby.network/docs/project/#real). [Stellar by itself is better](https://flyby.network/use/#choose)
+for single payments, votes and most trading of real assets.
 
 ## How to run
 
 ```sh
 git clone https://github.com/FlybyNetwork/flyby
 cd flyby
-npm start
+npm start -- --apps site,tapline
 ```
 
 Then open http://localhost:5172/fly/ and send the counter up.
 
-This starts a session on Stellar testnet, the site and eleven apps. The terminal prints the address of every page, and `Ctrl-C` stops them.
+This starts a session on Stellar testnet, the site and Tapline. `npm start` alone starts all eleven apps. The terminal prints the address of
+every page, and `Ctrl-C` stops them.
 
 - You need Node 22.18 or newer. `npm start` fetches the engine for Linux on x86-64 and for Macs with an Apple chip. On an
   [older or other system](https://flyby.network/docs/operator/#our-engine) it needs [Rust](https://rustup.rs). Or use only Docker and `docker compose up`.
   On a Mac with an Intel chip only Docker works.
-- It takes 8 GB of memory, well over 10 GB of free disk, and right after the start about 6 processor threads. `npm start -- --apps site,tapline` starts less.
+- With all apps it takes 8 GB of memory, well over 10 GB of free disk, and right after the start about 6 processor threads.
 - On an ext4 disk, which Docker usually has, the engine stops for good at about 8.4 million blocks, [a day at full speed](https://flyby.network/docs/operator/#disk).
 - It needs no environment variables ([two are optional](https://flyby.network/docs/local/#three-ways)) and no keys. Testnet's faucet pays.
 - Ports 5172, 8787 and 8788 have to be free. The apps are at 5171, 5173, 5175 to 5179 and 5181 to 5184.
@@ -50,14 +68,6 @@ The third, with `npm start` running in another terminal, deploys them and opens 
 
 The [quickstart](https://flyby.network/docs/quickstart/) has the tools you need for that, and how to do it without this repository.
 [Your first app](https://flyby.network/docs/first-app/) goes on from there. If you have a Soroban contract, [lend one of its records](https://flyby.network/docs/from-soroban/).
-
-## Who it's for
-
-Teams whose app changes many times a second, such as [somebody who quotes on an exchange](https://flyby.network/use/#worked).
-[Stellar by itself is better](https://flyby.network/use/#choose) for payments, votes and most trading of real assets.
-
-Our [eleven apps](https://flyby.network/apps/) show what a session adds. Their money is test money, and
-[some of their players are our bots](https://flyby.network/docs/project/#real).
 
 ## On testnet
 
@@ -175,13 +185,23 @@ We found no other project that borrows a record from a contract on Stellar and g
 
 The core is about 5,000 lines in four files: [the hub](stellar/hub/src/lib.rs), [the port](engine/port/src/lib.rs),
 [the bridge](gateway/src/bridge.ts) and [a council member](gateway/src/member.ts).
-[Where the rest is, and how to run the tests](https://flyby.network/docs/project/#source)
+[Where the rest is](https://flyby.network/docs/project/#source)
 
 Each version is a [release](https://github.com/FlybyNetwork/flyby/releases). Its `flyby-core` archive is the code without the apps, and installs,
 builds and tests by itself.
 
 To take part, open an issue or a pull request ([how](https://flyby.network/docs/project/#take-part)). A hole that could cost somebody something
 goes to [SECURITY.md](SECURITY.md). For a coding agent there's [skill.md](https://flyby.network/skill.md).
+
+### Tests
+
+```sh
+npm ci
+npm run test:quick
+```
+
+This runs the gateway's tests that need no engine, no Docker and no keys, in a few minutes. `npm test` runs all of them, and needs
+[a private Stellar network](https://flyby.network/docs/project/#tests) in Docker.
 
 ## Licence
 
