@@ -136,7 +136,7 @@ const until = async (met: () => Promise&lt;boolean>) => {
 // An account on Stellar and a key on the session. The faucet pays for both.
 const user = Keypair.random();
 const player = flyby.wallet(crypto.getRandomValues(new Uint8Array(32)));
-await flyby.faucet(player.account.address, user.publicKey());
+await flyby.faucet(player.account.address, user.publicKey(), 6);
 
 // Lock the counter (`delegate` in code), and wait for it to arrive.
 const counter = new StellarCounter({ ...clientOptions(status.network, user), contractId: home });

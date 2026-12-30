@@ -6,9 +6,9 @@
 <section id="make-one">
 <h2>Create a key</h2>
 <pre data-name="Your page"><code>const player = flyby.wallet(crypto.getRandomValues(new Uint8Array(32)));
-await flyby.faucet(player.account.address);</code></pre>
+await flyby.faucet(player.account.address, undefined, 6);</code></pre>
 <ul>
-<li>The faucet gives the key session tokens, which pay for storage.</li>
+<li>The faucet gives the key 6 session tokens, which pay for storage and are enough for a player.</li>
 <li>Keep the 32 bytes in <code>localStorage</code>, and save them before a deposit. Nobody can move the key's tokens without them.</li>
 </ul>
 </section>

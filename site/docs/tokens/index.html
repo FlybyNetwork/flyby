@@ -10,7 +10,7 @@
 const token = engineAddress(xlm.engine);
 const me = player.account.address;
 
-await flyby.faucet(me, account.publicKey());  // test money for both
+await flyby.faucet(me, account.publicKey(), 6);  // test money for both
 await flyby.deposit(account, xlm.stellar, me, 100n * TOKEN);
 // A few seconds later it is on the session:
 while (await flyby.balance(token, me) &lt; 100n * TOKEN) await new Promise((done) =&gt; setTimeout(done, 500));
