@@ -62,5 +62,6 @@ test("one that is ready may be silent for as long as it likes", { timeout: 240_0
   const { tokens, cashOuts } = await (await fetch("http://127.0.0.1:9644/status")).json() as Status;
   assert(tokens.length);
   assert.deepEqual(cashOuts.unpaid, Object.fromEntries(tokens.map(({ stellar }) => [stellar, { amount: "0" }])));
+  assert(cashOuts.unpaidAge! < 10, `${cashOuts.unpaidAge}`);
   assert.doesNotMatch(it.said, /half an hour/);
 });

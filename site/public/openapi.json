@@ -1416,6 +1416,10 @@
                     }
                   }
                 }
+              },
+              "unpaidAge": {
+                "type": "integer",
+                "description": "How many seconds ago the newest block was made whose cash-outs are in unpaid. Left out for a moment after a start, and by older gateways"
               }
             }
           },

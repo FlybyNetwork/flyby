@@ -68,7 +68,7 @@ function drawMoney() {
 }
 
 let status: Status | undefined;
-/** When the session had last read its own events, which is how it hears of withdrawals, and since when it is this one. */
+/** Of when the session's sum of what waits is, and since when it is this session. */
 let [heard, since] = [0, 0];
 /** What the checks need is known once the session was asked. */
 let begin!: () => void;
@@ -76,7 +76,7 @@ const begun = new Promise<void>((done) => (begin = done));
 onSession((s, crowded) => {
   const isOther = !isSession(status ?? {}, s?.status ?? {});
   status = s?.status;
-  heard = s && !s.status.link?.index ? s.asked - (s.status.link?.read ?? 0) * 1000 : 0;
+  heard = s ? s.asked - (s.status.cashOuts?.unpaidAge ?? Infinity) * 1000 : 0;
   if (isOther) since = Date.now();
   // What an app was on the session before says nothing of it on this one.
   if (isOther) for (const name of Object.keys(APPS)) show(name, undefined, "Asking");

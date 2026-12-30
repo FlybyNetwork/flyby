@@ -52,7 +52,7 @@ test("what the status page says of the money is never older than half a minute",
   mocked("./shell.ts", { APPS: {} });
   mocked("./signers.ts", { watchChange() {} });
   t.mock.method(console, "warn", () => {});
-  const status = { hub: "HUB", operator: 1, network: {}, feeds: [], tokens: [{ symbol: "XLM", stellar: "CX", engine: "x" }], freeGb: 100, cashOuts: { waiting: 1, seconds: 0, failed: 0, unpaid: { CX: { amount: "10" } } } };
+  const status = { hub: "HUB", operator: 1, network: {}, feeds: [], tokens: [{ symbol: "XLM", stellar: "CX", engine: "x" }], freeGb: 100, cashOuts: { waiting: 1, seconds: 0, failed: 0, unpaidAge: 1, unpaid: { CX: { amount: "10" } } } };
   /** Time goes on, a second at a time, and the session answers every other one, unless it is `away`, or refuses the calls. */
   const after = async (seconds: number, session: object | "crowded" | "away" = status) => {
     for (let i = 0; i < seconds; i++) {
@@ -143,13 +143,13 @@ test("what the status page says of the money is never older than half a minute",
   await after(6);
   assert.deepEqual(shown(), good);
 
-  // It answers, but hasn't read its own events: it doesn't know what was withdrawn since, so what it says isn't nothing.
-  const blind = [...good.slice(0, 2), "XLM 0.0000100 0.0000090 Unknown"];
-  await after(6, { ...status, link: { read: 20 } });
+  // It answers, but what it says is as old as the newest block that it counted.
+  const aged = (unpaidAge?: number) => ({ ...status, cashOuts: { ...status.cashOuts, unpaidAge } });
+  await after(6, aged(20));
   assert.deepEqual(shown(), good);
-  for (const link of [{ read: 31 }, { read: 0, index: 300 }]) {
-    await after(6, { ...status, link });
-    assert.deepEqual(shown(), blind, JSON.stringify(link));
+  for (const age of [31, undefined]) {
+    await after(6, aged(age));
+    assert.deepEqual(shown(), [...good.slice(0, 2), "XLM 0.0000100 0.0000090 Unknown"], `${age}`);
   }
   await after(6);
   assert.deepEqual(shown(), good);
@@ -179,6 +179,6 @@ test("what the status page says of the money is never older than half a minute",
   const exact = ["good", "XLM 9,007,199,254,740,993.1234567 9,007,199,254,740,993.1234567 Unknown"];
   assert.deepEqual([shown()[0], shown()[2]], exact);
   // Nor is it nothing if the session names the token in another way.
-  await after(10, { ...other, cashOuts: { ...older, unpaid: { x: { amount: "0" } } } });
+  await after(10, { ...other, cashOuts: { ...older, unpaidAge: 1, unpaid: { x: { amount: "0" } } } });
   assert.deepEqual([shown()[0], shown()[2]], exact);
 });

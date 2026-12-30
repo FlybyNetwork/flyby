@@ -260,6 +260,7 @@ export function startBridge(options: BridgeOptions) {
     bridge.loop("Stellar to engine", 500, () => bridge.bringIn()),
     bridge.loop("requests from Stellar", 1000, () => bridge.readAhead()),
     bridge.loop("engine to Stellar", 100, () => bridge.collect()),
+    bridge.loop("age of what waits", 1000, () => bridge.dateCashOuts()),
     ...Array.from({ length: MOST_OUT }, () => bridge.loop("commits", 100, () => bridge.sendCommits())),
     bridge.loop("cash-outs", 100, () => bridge.sendCashOuts()),
     bridge.loop("asking who was paid", 10_000, () => bridge.clearPaid()),
@@ -273,7 +274,7 @@ export function startBridge(options: BridgeOptions) {
     await Promise.all(loops);
     bridge.saveChanges(true);
   };
-  return { stop, health: () => bridge.health(), late: (seconds: number) => bridge.late(seconds), closed: () => bridge.closedFor(), shut: bridge.shut, clearPaid: () => bridge.clearPaid() };
+  return { stop, health: () => bridge.health(), late: (seconds: number) => bridge.late(seconds), closed: () => bridge.closedFor(), age: () => bridge.age(), shut: bridge.shut, clearPaid: () => bridge.clearPaid() };
 }
 
 class Bridge {
@@ -324,6 +325,8 @@ class Bridge {
   private heardAt: number;
   private readAt: number;
   private landedAt: number;
+  /** The newest block whose cash-outs are in the sum of what waits, as far as its time is known, and when it was made. */
+  private counted?: { block: bigint; at: number };
   private readonly clock: Clock;
   private readonly settled: Promise<number>;
   /** The ledger of the last transaction from before the start, of the last commit that landed, and by contract, that of the last whose code ran. */
@@ -764,6 +767,19 @@ class Bridge {
     this.read.block = upTo + 1n;
     this.readAt = this.clock.now();
     this.changed = true;
+  }
+
+  async dateCashOuts() {
+    const block = this.read.block - 1n;
+    if (block === this.counted?.block) return;
+    const made = await this.o.client.getBlockByHeight({ blockHeight: block });
+    // From here on by the clock that nobody can set back.
+    if (made) this.counted = { block, at: this.clock.now() - Math.max(0, Date.now() - Number(BigInt(made.blockTimepoint) / 1_000_000n)) };
+  }
+
+  /** How many seconds ago that block was made, whatever holds up the later ones. */
+  age() {
+    return this.counted && Math.ceil((this.clock.now() - this.counted.at) / 1000);
   }
 
   /** The app whose last try is longest ago, and the contracts whose code it may run. Every other time it is one that lets a record go
