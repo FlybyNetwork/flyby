@@ -13,7 +13,7 @@ import { DatabaseSync } from "node:sqlite";
 import { pipeline } from "node:stream/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Keypair, type rpc, StrKey } from "@stellar/stellar-sdk";
-import { type ContractAddress, fromBase58, hashContract, rv32Contract, toBase58 } from "@thruputchain/client";
+import { type ContractAddress, hashContract, isThruputError, rv32Contract, toBase58 } from "@thruputchain/client";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_port.ts";
 import { flyby_engine as random_engine } from "@flyby/sdk/bindings/flyby_random.ts";
 import { thruput_erc20_if } from "@flyby/sdk/bindings/flyby_token.ts";
@@ -375,7 +375,6 @@ export async function startMember(options: MemberOptions) {
   const failed = () => {
     if (hasFailed) return;
     hasFailed = true;
-    seen.drop();
     const { times, height } = seen.failed ?? { times: 0, height: Number.MAX_SAFE_INTEGER };
     // Without its own height it can't tell whether blocks came of the one before. The next start can, if it gets that far.
     if (began === undefined && times > 1) seen.spoiled = true;
@@ -412,8 +411,20 @@ export async function startMember(options: MemberOptions) {
   /** It has all but the session's last few blocks, and still counts what players won in them. */
   let isNear = false;
   let counting: string | undefined;
+  /** Its engine's folder is from before this start, so it may have lost something in a power cut. No state that came of it since was the session's yet. */
+  let isOld = false;
+  /** With such a folder no difference says anything of the session, wherever it's found. It begins again, and what is really wrong shows again. */
+  const judged = (e: unknown) => (isOld && (e instanceof Disagreement || e instanceof Contradiction)
+    ? new Unfit(`${e.message}. Our engine's folder may have lost something, so it begins again`) : e);
+  /** Such a difference, found while it was asked for a signature. */
+  let lost: Unfit | undefined;
+  const answersWith = (e: unknown) => {
+    const it = judged(e);
+    if (it instanceof Unfit) lost ??= it;
+    return it;
+  };
   /** Why it signs nothing now, though its engine may run. */
-  const heldBy = () => elsewhere ?? missing ?? (differs && `It found something wrong at ${new Date(differs.at).toISOString().slice(0, 16).replace("T", " ")} UTC: ${differs.why}. It signs again once it has come past block ${differs.block.toLocaleString("en")}`);
+  const heldBy = () => lost?.message ?? elsewhere ?? missing ?? (differs && `It found something wrong at ${new Date(differs.at).toISOString().slice(0, 16).replace("T", " ")} UTC: ${differs.why}. It signs again once it has come past block ${differs.block.toLocaleString("en")}`);
   let signed: CouncilReport["signed"];
 
   const server = createServer(async (request, response) => {
@@ -516,7 +527,8 @@ export async function startMember(options: MemberOptions) {
       try {
         await answered(work(), Math.max(1, end - performance.now()));
         return true;
-      } catch (e) {
+      } catch (error) {
+        const e = answersWith(error);
         if (e instanceof Contradiction) refuse(question, e.message);
         else if (e instanceof Unsure || e instanceof Disagreement) seen.end(question, "unknown", e.message);
         else {
@@ -589,7 +601,8 @@ export async function startMember(options: MemberOptions) {
       isDropped = false;
       signed = { what: "results" in claim ? "results" : "out" in claim ? "cash-out" : "commit", time: Date.now() };
       return signature;
-    } catch (e) {
+    } catch (error) {
+      const e = answersWith(error);
       if (e instanceof Contradiction) refuse(question, e.message);
       // Whatever else kept it from signing, such as Stellar's server, says nothing of the question, so `settle` decides. Also after the next start.
       else if (!signal.aborted) seen.end(question, e instanceof Unsure || e instanceof Disagreement ? "unknown" : "open", e instanceof Error ? e.message : String(e));
@@ -750,7 +763,7 @@ export async function startMember(options: MemberOptions) {
     const port = engineAddress(session.port);
     const stellar = new Arrivals(seen, hub, session.operator, openRpc(options.stellar), options.report, options.isWitness ? WITNESS_REST_MS : undefined, options.isWitness);
     isStarting = true;
-    let { client, tip, isOld } = await startEngine(session).finally(() => (isStarting = false));
+    const { client, tip } = await startEngine(session).finally(() => (isStarting = false));
     following = { client, hub, stellar, session, books: openBooks(node!.url, resultsFile, tokens) };
     // Only the whole session again gives it that count.
     if (seen.from === 1) await following.books.count(1n).catch((e) => {
@@ -760,8 +773,9 @@ export async function startMember(options: MemberOptions) {
     if (!options.isWitness) lookForFeeds().catch(() => {});
     state = "watching";
     options.report({ kind: "watching", hub: session.hub, operator: session.operator, block: tip });
-    // A kill can leave blocks that our engine made and nobody compared yet.
-    let height = Math.min(tip, seen.height);
+    // However it ended, our engine can have blocks that nobody compared yet.
+    let height = Math.min(tip, seen.compared);
+    seen.goFrom(height);
     let past = seen.past(height);
     // A feed can be from a newer version than the rest, as an operator can add one after an update.
     const passed: Record<string, string> = { ...session.passed };
@@ -895,8 +909,10 @@ export async function startMember(options: MemberOptions) {
       counting = "It still counts what players won";
     }
     if (seen.from === 1 && !options.isWitness) countAlong({ count: following.books.count, upTo: () => Math.min(marks.before((at?.time ?? 0) - COUNT_LATE_MS), seen.firstOpen), tell: (text) => (counting = text), signal }).catch(() => {});
+    let newestTime = BigInt(at?.time ?? 0) * 1_000_000n;
     for (let coming = after(height); !signal.aborted; ) {
       const blocks = await coming;
+      if (lost) throw lost;
       // The next ones are on their way while these run. A witness that has all but the last few waits for more of them.
       const upTo = blocks.at(-1)?.height ?? height;
       const isBehind = blocks.length >= (options.isWitness && upTo >= (options.tip?.() ?? 0) - MOST_BLOCKS ? MOST_BLOCKS : 1);
@@ -904,33 +920,31 @@ export async function startMember(options: MemberOptions) {
       isNear = blocks.length < MOST_BLOCKS;
       if (blocks.length) {
         given = upTo;
-        checkOrder(blocks, height, at?.time);
+        checkOrder(blocks, height, newestTime);
+        newestTime = BigInt(blocks.at(-1)!.time);
         await untilTime(blocks);
         past = seen.keep(blocks, past);
         // In small steps, so that what they hold is signed soon.
         for (let i = 0; i < blocks.length; i += STEP) {
+          if (lost) throw lost;
           const some = blocks.slice(i, i + STEP);
+          await runAgain(client, node!.url, some, tip, options.isWitness ? async (height) => {
+            doubted = `Block ${height} came out differently, and the session has not given it again since`;
+            const [again] = await after(height - 1);
+            doubted = undefined;
+            return again;
+          } : undefined);
           const last = some.at(-1)!;
-          try {
-            await runAgain(client, node!.url, some, tip, options.isWitness ? async (height) => {
-              doubted = `Block ${height} came out differently, and the session has not given it again since`;
-              const [again] = await after(height - 1);
-              doubted = undefined;
-              return again;
-            } : undefined);
-            if (!options.isWitness && last.height > tip) {
-              if (seen.isAlike && hex(await stateAfter(client, BigInt(last.height))) !== hex(fromBase58(last.storageHash, 32))) {
-                throw new Disagreement(`Block ${last.height} comes out with another state than it says`, "engine", last);
-              }
-              isOld = false;
-            }
-          } catch (e) {
-            // A folder from before this start may have lost something in a power cut. What is really wrong shows again in a new one.
-            if (isOld && !options.isWitness && e instanceof Disagreement) throw new Unfit(`${e.message}. Our engine's folder may have lost something, so it begins again`);
-            throw e;
+          // The state after it holds what all the blocks before left, but a hash that is wrong only on one of those isn't seen.
+          if (!options.isWitness) {
+            const isSame = hashOfState(await stateAfter(client, BigInt(last.height))) === last.storageHash;
+            if (!isSame && seen.isAlike) throw new Disagreement(`Block ${last.height} comes out with another state than it says`, "engine", last);
+            // One that it had already says only what the state was then.
+            if (isSame && last.height > tip) isOld = false;
           }
           height = last.height;
           await take();
+          seen.compared = height;
           // A witness compares that itself, and all of it.
           if (!options.isWitness && await stellar.isSigned(seen.from, height, stateOf) && !isSigned) {
             isSigned = true;
@@ -1076,14 +1090,14 @@ export async function startMember(options: MemberOptions) {
   /** The engine has checked that what it was given is the state with this hash. That its block has the same hash is the session's word. */
   async function begin({ block, hash }: { block: number; hash: string }) {
     const { time, state } = await blockOf(block);
-    if (hex(fromBase58(state, 32)) !== hash) throw new Disagreement(`The state that the session gave is not the one of its block ${block}`, "garbled");
+    if (state !== hashOfState(Buffer.from(hash, "hex"))) throw new Disagreement(`The state that the session gave is not the one of its block ${block}`, "garbled");
     seen.begin(block, time, hash);
     options.report({ kind: "begins", block, state, ...(!options.isWitness && { why: "All before that is taken on trust. This member signs no results of players, as it can't know what they won before" }) });
   }
 
   /** Our engine holds nothing that cannot be made again, so when it will not start, or
    * went wrong before, it begins from the first block. What we signed is not forgotten. */
-  async function startEngine(of: Session): Promise<{ client: Client; tip: number; isOld: boolean }> {
+  async function startEngine(of: Session): Promise<{ client: Client; tip: number }> {
     const [own, given] = [join(dir, "engine"), join(dir, "state")];
     if (options.recent && !existsSync(given)) {
       if (existsSync(own) || seen.height > 1) throw new Error(`${dir} began with the session's first block, and goes on from there. Leave out --recent, or name an empty folder`);
@@ -1093,11 +1107,11 @@ export async function startMember(options: MemberOptions) {
     if (seen.spoiled) {
       rmSync(own, { recursive: true, force: true });
       for (const end of ["", "-wal", "-shm"]) rmSync(resultsFile + end, { force: true });
-      seen.forget();
       seen.failed = undefined;
     }
-    let isOld = existsSync(join(own, "chain"));
+    let hadBlocks = false;
     const start = async () => {
+      hadBlocks = existsSync(join(own, "chain"));
       mkdirSync(own, { recursive: true });
       const how: NodeOptions = {
         dir: own,
@@ -1132,7 +1146,6 @@ export async function startMember(options: MemberOptions) {
       options.report({ kind: "retrying", why: `Starting from ${state ? "the state it began with" : "the first block"}: ${e}` });
       rmSync(own, { recursive: true, force: true });
       seen.failed = undefined;
-      isOld = false;
       node = await start();
     }
     if (options.keepHours && !node.forgets) throw new Error(KEEPS_ALL);
@@ -1149,13 +1162,15 @@ export async function startMember(options: MemberOptions) {
       return startEngine(of);
     }
     began = tip;
+    isOld = hadBlocks && !options.isWitness;
     // Of a folder from an older version it isn't known, and its first block may be gone.
-    if (tip === 1) seen.isAlike = hex(await stateAfter(client, 1n)) === hex(fromBase58((await blockOf(1)).state, 32));
-    return { client, tip, isOld };
+    if (tip === 1) seen.isAlike = hashOfState(await stateAfter(client, 1n)) === (await blockOf(1)).state;
+    return { client, tip };
   }
 
-  const done = follow().catch((e) => {
+  const done = follow().catch((error) => {
     if (signal.aborted) return;
+    const e = judged(error);
     why = e instanceof Error ? e.message : String(e);
     if (e instanceof Missed) {
       // It still signs what came before.
@@ -1164,7 +1179,7 @@ export async function startMember(options: MemberOptions) {
     }
     state = "stopped";
     // An engine that ends breaks off a call at times before its end is known here.
-    if (e instanceof Broken || (began !== undefined && e instanceof TypeError)) failed();
+    if (e instanceof Broken || (node && (e instanceof TypeError || isThruputError(e, "httpRequestFailed")))) failed();
     else if (e instanceof Unfit) seen.spoiled = true;
     if (!(e instanceof Disagreement)) return options.onExit(why);
     if (!options.isWitness) try {
@@ -1231,12 +1246,13 @@ export async function startMember(options: MemberOptions) {
   };
 }
 
-export function checkOrder(blocks: Block[], height: number, time = 0) {
+/** `time` is when the block at `height` was made, in nanoseconds as in the blocks. */
+export function checkOrder(blocks: Block[], height: number, time = 0n) {
   for (const { height: is, time: made } of blocks) {
     if (is !== ++height) throw new Disagreement(`Block ${height} is missing, and the session gives block ${is} instead`, "garbled");
     // Our engine would not make it, and say nothing.
-    if (millis(made) < time) throw new Disagreement(`Block ${height} can't be run: it says that it was made ${time - millis(made)} ms before the block it follows`, "garbled");
-    time = millis(made);
+    if (BigInt(made) < time) throw new Disagreement(`Block ${height} can't be run: it says that it was made ${Number(time - BigInt(made)) / 1e6} ms before the block it follows`, "garbled");
+    time = BigInt(made);
   }
 }
 
@@ -1304,6 +1320,8 @@ export const hasBytes = (value: unknown, name = ""): boolean =>
   ["player", "key", "state", "data"].includes(name) ? value == null || value instanceof Uint8Array
   : value === null || typeof value !== "object" || Object.entries(value).every(([name, one]) => hasBytes(one, name));
 const millis = (time: string | bigint) => Number(BigInt(time) / 1_000_000n);
+/** As a block says it. What a session gives may be no hash at all, so that is only compared. */
+const hashOfState = (state: Uint8Array) => toBase58(state as ContractAddress);
 const text = (hash: Uint8Array | string) => (typeof hash === "string" ? hash : toBase58(hash));
 
 function feedAt(feed: string): readonly [ContractAddress, OurName] {
@@ -1772,6 +1790,15 @@ export class Seen {
     return Number(this.#note("fromTime"));
   }
 
+  /** How far the blocks of the engine's folder came out right, state and all. That can be far behind what an earlier folder signed. */
+  get compared() {
+    return Math.max(this.from, Number(this.#note("compared") ?? this.height));
+  }
+
+  set compared(block: number) {
+    this.#lightly(() => this.#write("compared", String(block)));
+  }
+
   /** The hash of the state that it began with. */
   get state() {
     return this.#note("state");
@@ -1944,14 +1971,12 @@ export class Seen {
     return past;
   }
 
-  /** What came after the last block that it compared may have been garbled, so it says nothing against the same blocks given again. */
-  drop() {
-    this.#db.prepare("DELETE FROM past WHERE height > ?").run(this.height);
-  }
-
-  /** The engine begins again. Only the last blocks up to where we signed did come out right. */
-  forget() {
-    this.#db.prepare("DELETE FROM past WHERE height > ? OR height <= ?").run(this.height, this.height - KEPT);
+  /** The engine goes on from this block, or begins again. What was given and never compared may have been garbled, so it says nothing against the
+   * same blocks given again. Only the last ones up to where we signed did come out right. */
+  goFrom(height: number) {
+    // Waits for the disk, or a power cut could take it back once the engine has other blocks past it.
+    this.#write("compared", String(height));
+    this.#db.prepare("DELETE FROM past WHERE height > ? OR height > ? AND height <= ?").run(this.height, height, this.height - KEPT);
   }
 
   arrived(events: ContractEvent[], cursor: string) {

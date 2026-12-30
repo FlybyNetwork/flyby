@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { cpSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { DatabaseSync } from "node:sqlite";
@@ -430,6 +430,44 @@ test("an engine that was ended keeps its blocks for one more start, and for no o
   assert.equal((await run(() => is.asked > 0, "SIGKILL")).from, last);
   assert.equal((await run(() => is.asked > 0, "SIGKILL")).from, last);
   assert.equal((await run(() => is.asked > 0)).from, 1);
+});
+
+test("blocks that an engine made again after a power cut are compared, also if the start that made them failed", { timeout: 280_000 }, async (t) => {
+  const { chains: [first], is, options } = await address(t);
+  const began = Date.now() - 3_600_000;
+  await first!.make(began, 500, 1000);
+  /** Runs a member until it is as far as `until` says, or ends by itself. Gives the block that it went on from, and why it ended. */
+  const run = async (until: () => boolean) => {
+    [is.asked, is.from] = [0, 0];
+    let why = "";
+    const member = await startMember({ ...options, host: "127.0.0.1", isWitness: true, tip: () => 500, report: () => {}, onExit: (is) => (why ||= is) });
+    for (let i = 0; !why && !until(); i++) {
+      assert(i < 3000, `it asked from ${is.from}`);
+      await sleep(10);
+    }
+    await member.stop();
+    return { from: is.first, why };
+  };
+  const [own, older] = [join(options.dir, "engine"), join(options.dir, "older")];
+  await run(() => is.from > 200);
+  // The engine opens no folder with other permissions.
+  execFileSync("cp", ["-pR", own, older]);
+  await run(() => is.from > 500 && is.asked > 7);
+  // The disk had less of the engine than of the member's memory.
+  rmSync(own, { recursive: true });
+  renameSync(older, own);
+  is.lagMs = 2000;
+  const { from } = await run(() => is.asked > 0);
+  assert(from < 300, `it goes on from ${from}`);
+  // As if that start had made one more and then ended. That is the block after the one it left out.
+  const engine = await startNode({ dir: own, operator: toBase58(Ed25519Signer.fromSeed(Buffer.alloc(32, 7)).publicKey.ed25519), port: 9674 });
+  const { error } = (await askAll(engine.url, [["dev_produceBlock", { blockTimepoint: String(BigInt(began + (from - 1) * 1000) * 1_000_000n) }]]))[0]!;
+  await engine.stop();
+  assert.equal(error, undefined);
+  is.lagMs = 0;
+  const next = await run(() => is.from > 500 && is.asked > 7);
+  assert.equal(next.from, from);
+  assert.match(next.why, /has block \d+ with another time than we gave it/);
 });
 
 test("a block that our engine left out is found by the times of those after it", async (t) => {

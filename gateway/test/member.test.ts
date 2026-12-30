@@ -217,10 +217,10 @@ test("a call our own engine had no room for is not held against the operator", a
 
 test("blocks that skip one or go back in time are named", () => {
   const block = (height: number, ms: number) => ({ height, time: `${ms}000000`, txsHash: "", eventsHash: "", storageHash: "", calls: [] });
-  checkOrder([block(5, 100), block(6, 100), block(7, 101)], 4, 100);
+  checkOrder([block(5, 100), block(6, 100), block(7, 101)], 4, 100_000_000n);
   assert.throws(() => checkOrder([block(5, 100), block(7, 101)], 4), /Block 6 is missing/);
   assert.throws(() => checkOrder([block(5, 100), block(6, 98)], 4), /Block 6 can't be run: .* 2 ms before/);
-  assert.throws(() => checkOrder([block(5, 100)], 4, 101), /Block 5 can't be run/);
+  assert.throws(() => checkOrder([block(5, 100)], 4, 100_000_100n), /Block 5 can't be run: .* 0.0001 ms before/);
 });
 
 test("a witness rests when Stellar's server says it asks too often, and a member goes on", async (t) => {
@@ -483,7 +483,7 @@ test("a block that was seen cannot come back as another one", (t) => {
   assert.throws(() => seen.past(6), /not known/);
 
   // The engine begins again: the same ones may come, up to where we signed.
-  seen.forget();
+  seen.goFrom(1);
   assert.throws(() => seen.past(5), /not known/);
   assert.equal(seen.keep(blocks.slice(0, 3), ""), seen.past(4));
   for (const change of [{ time: "9" }, { eventsHash: "other" }, { txsHash: "other" }]) {
@@ -526,13 +526,19 @@ test("a member that begins again far behind can be stopped on the way", (t) => {
   seen.add(25_000, { bundles: [], exits: [] });
   assert.equal(seen.past(25_000), past);
 
-  seen.forget();
+  seen.goFrom(1);
   const early = seen.keep(blocks(2, 300), "");
   assert.equal(seen.past(300), early);
   // What came out wrong on the way is no more held against the right one than at the end.
-  seen.forget();
+  seen.goFrom(1);
   assert.throws(() => seen.past(300), /not known/);
-  assert.equal(seen.keep(blocks(2, 25_000), ""), past);
+  // The next start goes on from what this engine got right, though the memory is far ahead, and what came after may have been garbled.
+  assert.equal(seen.compared, 1);
+  const right = seen.keep(blocks(2, 200), "");
+  seen.keep(blocks(201, 300, "garbled"), right);
+  seen.goFrom(200);
+  assert.deepEqual([seen.compared, seen.past(200), seen.past(25_000)], [200, right, past]);
+  assert.equal(seen.keep(blocks(201, 25_000), right), past);
   assert.throws(() => seen.keep(blocks(2, 25_000, "other"), ""), /was another one before/);
 });
 

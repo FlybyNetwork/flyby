@@ -819,25 +819,25 @@ test("a member killed before it compared its blocks does so when it is back", as
   }
 });
 
-test("a member goes on after a power cut that left some of its files older than others", async () => {
-  const dir = join(root, "cut"), files = (name: string) => readdirSync(name).filter((file) => /^(seen|results)\.db|^engine$/.test(file));
+/** A member's folder of its own, and copies of it. */
+function folderOf(name: string, port: number) {
+  const dir = join(root, name), files = (from: string) => readdirSync(from).filter((file) => /^(seen|results)\.db|^(engine|differs\.json)$/.test(file));
+  const read = () => {
+    const seen = new Seen(join(dir, "seen.db")), { height } = seen;
+    seen.close();
+    return height;
+  };
   /** Runs it until it is some blocks further, and says from where it went on. */
   const runs = async () => {
-    const from = log.length, { height } = existsSync(join(dir, "seen.db")) ? read() : { height: 1 };
-    const member = await watch("cut", 9668);
+    const from = log.length, height = existsSync(join(dir, "seen.db")) ? read() : 1;
+    const member = await watch(name, port);
     try {
       await until("more blocks", () => member.state === "stopped" || (member.state === "watching" && member.report().block > height + 40));
       assert.equal(member.why, undefined);
-      return (log.slice(from).find((e: any) => e.name === "cut" && e.kind === "watching") as unknown as { block: number }).block;
+      return (log.slice(from).find((e: any) => e.name === name && e.kind === "watching") as unknown as { block: number }).block;
     } finally {
       await member.stop();
     }
-  };
-  const read = () => {
-    const seen = new Seen(join(dir, "seen.db"));
-    const { height } = seen;
-    seen.close();
-    return { height };
   };
   // The engine wants its folders' modes as they were.
   const put = (from: string, to: string, all: string[]) => {
@@ -845,50 +845,119 @@ test("a member goes on after a power cut that left some of its files older than 
     execFileSync("cp", ["-Rp", ...all.map((file) => join(from, file)), to]);
   };
   const copy = (to: string) => put(dir, join(root, to), files(dir));
-  const back = (from: string, which: RegExp) => {
+  const back = (from: string, which = /./) => {
     for (const file of files(dir)) if (which.test(file)) rmSync(join(dir, file), { recursive: true });
     put(join(root, from), dir, files(join(root, from)).filter((file) => which.test(file)));
   };
+  return { dir, read, runs, copy, back };
+}
+
+test("a member goes on after a power cut that left some of its files older than others", async () => {
+  const { read, runs, copy, back } = folderOf("cut", 9668);
   await runs();
   copy("cut-older");
-  const { height: older } = read();
+  const older = read();
   await runs();
   copy("cut-newer");
-  const { height: newer } = read();
+  const newer = read();
   assert.ok(newer > older);
   for (const which of [/^seen/, /^engine/, /^results/, /^(seen|results)/, /^(engine|results)/]) {
-    back("cut-newer", /./);
+    back("cut-newer");
     back("cut-older", which);
     const from = await runs();
     // It goes on from what it has, and not from the first block.
     if (which.test("engine")) assert.ok(from >= older - 1 && from < newer, `${which}: from ${from}, with ${older} and ${newer}`);
     else assert.ok(from >= newer - 1, `${which}: from ${from}, with ${older} and ${newer}`);
   }
+});
 
-  // A folder that lost something can come out differently in the first blocks that it makes, or only in its state. Nobody is blamed before a new one does too.
-  const other = randomBytes(32), otherHash = toBase58(other as Uint8Array as Parameters<typeof toBase58>[0]);
-  const ends = async () => {
-    const from = log.length, lost = await watch("cut", 9668, { session: `${shown}lies/` });
-    await until("the difference", () => lost.why).finally(() => lost.stop());
-    return { why: lost.why!, isBlamed: log.slice(from).some((e: any) => e.name === "cut" && e.kind === "disagrees") };
+test("whatever a member finds wrong is held against the session only if its own folder is new, or a state of it was the session's", async (t) => {
+  await holdResults(t);
+  const { dir, runs, copy, back } = folderOf("judge", 9668), LOST = /may have lost something/;
+  // Its engine and its memory end at the same block.
+  const top = shownTo = 100;
+  const first = await watch("judge", 9668, { session: `${shown}moved/` });
+  await until("its last block", () => first.report().block === top).finally(() => first.stop());
+  copy("judge-good");
+  const zeros = Buffer.alloc(32), other = toBase58(randomBytes(32) as Uint8Array as Parameters<typeof toBase58>[0]);
+  const { number } = (await session.hub.standing({ operator: session.operator })).result;
+  t.after(() => [tamper, shownTo] = [(blocks) => blocks, Infinity]);
+  /** Alters what the session gives from this block on. */
+  const lies = (what: object) => (from: number) => void (tamper = (blocks) => blocks.map((b) => (b.height >= from ? { ...b, ...what } : b)));
+  const paths = {
+    events: { says: /its calls make something else/, set: lies({ eventsHash: other }) },
+    state: { says: /another state than it says/, set: lies({ storageHash: other }) },
+    "no hash at all": { says: /another state than it says/, set: lies({ storageHash: "0OIl" }) },
+    "signed on Stellar": { says: /than the one that was signed on Stellar/, set: (from: number, db: DatabaseSync) => void db.prepare("INSERT OR REPLACE INTO note VALUES ('states', ?)").run(JSON.stringify([[from, "00".repeat(32)]])) },
+    "a request": { says: /another state/, set: () => {} },
   };
-  for (const [what, says] of [["eventsHash", /its calls make something else/], ["storageHash", /another state/]] as const) {
-    const { height } = read();
-    tamper = (blocks) => blocks.map((b) => (b.height > height ? { ...b, [what]: otherHash } : b));
+  for (const [path, { says, set }] of Object.entries(paths)) for (const folder of ["old", "new", "proven"]) {
+    const name = `${path}, ${folder} folder`, isAsked = path === "a request";
+    back("judge-good");
+    rmSync(join(dir, "differs.json"), { force: true });
+    const db = new DatabaseSync(join(dir, "seen.db"));
+    // The memory is a step behind the engine, so nothing new is made before these are looked at.
+    const isBehind = folder === "old" && (isAsked || path === "signed on Stellar");
+    if (isBehind) db.exec(`UPDATE note SET value = '${top - 20}' WHERE name = 'height'; DELETE FROM past WHERE height > ${top - 20}`);
+    if (isBehind) db.exec(`INSERT OR REPLACE INTO note VALUES ('compared', '${top - 20}')`);
+    if (folder === "new") db.exec("INSERT OR REPLACE INTO note VALUES ('spoiled', 'yes'), ('height', '1'); DELETE FROM past");
+    // In a new folder before any state was compared, and in a proven one well after.
+    const from = isBehind ? top - 5 : folder === "new" ? 5 : folder === "proven" ? top + 45 : top + 1;
+    set(from, db);
+    db.close();
+    const before = log.length, last = isBehind ? top : top + 60;
+    if (isAsked) shownTo = last;
+    const member = await watch("judge", 9668, { session: isAsked ? `${shown}moved/` : `${shown}lies/` });
     try {
-      const old = await ends();
-      assert.match(old.why, says);
-      assert.match(old.why, /may have lost something/);
-      assert(!old.isBlamed && !existsSync(join(dir, "differs.json")));
-      const fresh = await ends();
-      assert.match(fresh.why, says);
-      assert.doesNotMatch(fresh.why, /may have lost something/);
-      assert(fresh.isBlamed && existsSync(join(dir, "differs.json")));
+      if (isAsked) {
+        await until("its last block", () => member.report().block === last);
+        await assert.rejects(askCouncil({ threshold: 2, members: [member] }, operator(), { results: { number: number + 1n, tokens: [], block: BigInt(last), state: zeros } }, Buffer.alloc(1)), says, name);
+      }
+      if (!isAsked || folder === "old") await until(name, () => member.why);
     } finally {
+      await member.stop();
+      [tamper, shownTo] = [(blocks) => blocks, Infinity];
+    }
+    const isBlamed = log.slice(before).some((e: any) => e.name === "judge" && (e.kind === "disagrees" || e.kind === "refused"));
+    assert.equal(isBlamed, folder !== "old", name);
+    assert.equal(existsSync(join(dir, "differs.json")), folder !== "old" && !isAsked, name);
+    assert.deepEqual(unsignedIn(dir).map(({ is }) => is), isAsked ? [folder === "old" ? "open" : "refused"] : [], name);
+    if (!isAsked || folder === "old") {
+      assert.match(member.why!, says, name);
+      assert.equal(LOST.test(member.why!), folder === "old", name);
+    }
+  }
+  const behind = `INSERT OR REPLACE INTO note VALUES ('compared', '${top - 20}')`, late = "DELETE FROM past WHERE height > ", wrong = { eventsHash: other }, calls = /its calls make something else.*may have lost something/;
+  const odd: [name: string, sql: string, lie: (block: number) => object, says?: RegExp][] = [
+    // Ended before its engine's last blocks were compared, though the memory has signed long past them.
+    ["never compared", `${behind}; ${late}${top - 20}`, (block) => (block > top - 5 && block <= top ? wrong : {}), /came out differently before we were stopped/],
+    ["only old blocks had the right state", `${behind}; UPDATE note SET value = '${top - 20}' WHERE name = 'height'; ${late}${top - 20}`, (block) => (block > top ? wrong : {}), calls],
+    ["no state can be compared", "UPDATE note SET value = 'no' WHERE name = 'alike'", (block) => ({ ...(block > top && { storageHash: other }), ...(block > top + 45 && wrong) }), calls],
+    ["garbled before it ended", `INSERT INTO past VALUES (${top + 3}, 'garbled')`, () => ({})],
+  ];
+  for (const [name, sql, lie, says] of odd) {
+    back("judge-good");
+    rmSync(join(dir, "differs.json"), { force: true });
+    const db = new DatabaseSync(join(dir, "seen.db")), before = log.length;
+    db.exec(sql);
+    db.close();
+    if (!says) {
+      await runs();
+      const seen = new Seen(join(dir, "seen.db")), { compared } = seen;
+      seen.close();
+      assert(compared > top, `only ${compared} is written down`);
+      continue;
+    }
+    tamper = (blocks) => blocks.map((b) => ({ ...b, ...lie(b.height) }));
+    const member = await watch("judge", 9668, { session: `${shown}lies/` });
+    try {
+      await until(name, () => member.why);
+    } finally {
+      await member.stop();
       tamper = (blocks) => blocks;
     }
-    assert.equal(await runs(), 1);
-    rmSync(join(dir, "differs.json"));
+    assert.match(member.why!, says, name);
+    assert(!log.slice(before).some((e: any) => e.name === "judge" && e.kind === "disagrees"), name);
   }
 });
 
