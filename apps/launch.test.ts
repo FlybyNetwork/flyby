@@ -251,3 +251,41 @@ test("what a setup says to run for a contract that was kept keeps it, and what r
   assert(!saved.kept);
   assert(said.some((line) => line.startsWith(kept)));
 });
+
+test("a start asks the faucet for its key only to deploy, and goes on without a gift that it can do without", async (t) => {
+  const { said } = heard(t);
+  const was = { faucet: flyby.faucet, client: flyby.client };
+  t.after(() => { Object.assign(flyby, was); canDeploy = false; });
+  const [KEY, APP] = [toBase58(address(2)), toBase58(address(1))];
+  const PUBLIC = ["--gateway", "https://session.example.com"];
+  let holds: Record<string, bigint> = {}, asked: string[] = [];
+  Object.assign(flyby, {
+    client: { getBalance: async ({ address }: { address: Uint8Array }) => ({ rawBalance: holds[toBase58(address as never)] ?? 10n * sdk.TOKEN }) },
+    faucet: async (who: Uint8Array) => { asked.push(toBase58(who as never)); throw new sdk.FaucetEmpty("Too many faucet requests. Try again in 24 minutes"); },
+  });
+  holds = { [KEY]: 0n, [APP]: 9n * sdk.TOKEN };
+  await again({ hash: built }, undefined, ...PUBLIC);
+  assert.deepEqual(asked, []);
+  const lines = () => said.splice(0).filter((line) => /Try again in 24 minutes/.test(line)).length;
+  holds = { [KEY]: 0n, [APP]: 5n * sdk.TOKEN };
+  await again({ hash: built }, undefined, ...PUBLIC);
+  assert.deepEqual([asked, lines()], [[APP], 1]);
+  // One's own session has no other users, and gives an app what many players need.
+  [holds, asked] = [{ [KEY]: 0n, [APP]: 399n * sdk.TOKEN }, []];
+  await again({ hash: built });
+  assert.deepEqual([asked, lines()], [[APP], 1]);
+
+  canDeploy = true;
+  [holds, asked] = [{ [KEY]: 19n * sdk.TOKEN }, []];
+  await again({ hash: "of older code", code: "of older code" }, undefined, "--replace", ...PUBLIC);
+  assert.deepEqual(asked, []);
+  [holds, asked] = [{ [KEY]: 10n * sdk.TOKEN }, []];
+  await assert.rejects(again({ hash: "of older code", code: "of older code" }, undefined, "--replace", ...PUBLIC), sdk.FaucetEmpty);
+  assert.deepEqual(asked, [KEY]);
+
+  // One gift is enough for a first start, though it comes a little short.
+  [holds, asked] = [{ [KEY]: 0n }, []];
+  flyby.faucet = async (...[who]: unknown[]) => { asked.push(toBase58(who as never)); holds[KEY] = (199_998n * sdk.TOKEN) / 10_000n; };
+  await again({ funded: undefined, home: undefined, app: undefined }, undefined, ...PUBLIC);
+  assert.deepEqual(asked, [KEY]);
+});
