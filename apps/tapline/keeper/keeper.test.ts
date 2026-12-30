@@ -525,7 +525,7 @@ test("the pool is stocked from the faucet, and a keeper stopped halfway asks onl
   assert.equal(gifts, 7, "a pool that is there is not filled twice");
 });
 
-for (const isOld of [false, true]) test(`a market that is ending opens nothing, and is done once its last bet is settled${isOld ? ", also if its feed is too old to go on with" : ""}`, async (t) => {
+for (const isOld of [false, true]) test(`a market that is ending opens nothing, and is done once its last bet is settled${isOld ? ", also with a feed that can't tell when a price was seen" : ""}`, async (t) => {
   const clock = Date.now;
   const ahead = 600_000 - (clock() % 3_600_000);
   t.mock.method(Date, "now", () => clock() + ahead);

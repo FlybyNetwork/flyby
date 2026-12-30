@@ -97,7 +97,7 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
     await knowsMoments(flyby, feed);
   } catch (e) {
     if (!(e instanceof OldFeed) || !saved.app) throw e;
-    // What players have open there is still settled.
+    // Bets that are open are still settled, unless the market is older than the events this reads.
     ending = true;
     options.report({ kind: "warning", why: e.message });
   }
