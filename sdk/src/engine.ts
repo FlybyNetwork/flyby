@@ -178,8 +178,8 @@ export function openWallet(client: Client, signer: Ed25519Signer, blockMs = 10) 
     return { ...tip, blockHeight: blockHeight(tip.blockHeight + blocksIn(100n, blockMs) - 100n) };
   };
   const plain = createWalletClient({ client, account });
-  /** A call that lost to another in its block is tried by the engine a few times and
-   * then forgotten, so this puts it in again: one signed call never runs twice. */
+  /** A call that lost to another in its block is dropped by the engine, so this
+   * puts it in again: one signed call never runs twice. */
   const kept = async <T>(send: (wallet: typeof plain, wait: WaitForTransactionReceiptOptions) => Promise<T>, wait?: CallWait, more?: Partial<Client>): Promise<T> => {
     let signedTransaction: Uint8Array | undefined;
     let next = 0;

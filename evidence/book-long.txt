@@ -1,0 +1,227 @@
+How many calls a second change one book of Exchange over six minutes, by evidence/book-rate.ts, 30 December 2026.
+
+A PC with an AMD Ryzen 7 9850X3D, Linux under WSL2: a container of node:24-trixie with 4 of its 16 threads, on 2 cores, and 8 GB of memory.
+Node is 24.24.0, and nothing else of ours was running. The contract is contracts/engine/exchange.rv32a, SHA-256
+67925ce885c9ccac7418da02e242a8dc47729ac9016d18dc46fb4f6a7f7226ee. The engine is our own build of Thruput's with our patches, flyby.3,
+and not Thruput's release. The calls go straight to the engine, and everyone waits for the answer before the next call.
+
+A maker who replaces all 16 of its offers in one call, beside 10 people who each move one, without a pause. Two runs of
+`node evidence/book-rate.ts 360 9940 long` and one with `trimmed`, where old blocks went after three minutes. Each had a new engine, with
+its folder on the PC's disk. The script has since got more output for its other cases, and measures the same.
+
+All calls together came to about 72 a second for part of each run, and to about 44 for the rest. The engine asked the disk for 6 flushes a
+block all the time. What changed was how long the disk took for one: 1.9 ms or 3.3 ms. It changed by itself: once in the first
+run, four times in the second and twice in the third. The last log is of the disk without any engine: a program appended 4 KiB to a file for
+six minutes and waited each time until the disk had it. That program is in the script now, as `node evidence/book-rate.ts 360 9940 disk`.
+There the same change came after 320 seconds. We don't know why this disk does that. It is a virtual one, a
+file on the drive of Windows. Another computer's disk has a speed of its own, and this rate goes with it.
+
+What follows are the four logs. Left out are only a list of the disk's counters that was kept beside them, and Node's version. Where nothing
+follows "From the log of the engine's index", the index wrote no table in that run.
+
+== book-long-1, disk, starts 2026-12-30T17:47:27Z,  17:47:27 up 19:48,  2 users,  load average: 0.89, 4.07, 5.64
+/dev/sdd       1007G  236G  721G  25% /
+shm             4.0G     0  4.0G   0% /dev/shm
+2026-12-30T17:47:32.300Z, AMD Ryzen 7 9850X3D 8-Core Processor, load 1.0 4.0 5.6
+thruput 0.49.1 (commit e68283df) flyby.3 with hog-devnode 0.1.38-rc.2
+thruput SHA-256 13069a0fe09e4b0df1c8d9030a0713d317f6887f70ff8333d85614cc68831dcc
+hog-devnode SHA-256 f32014aec28e54623ac984e903d9407bdbf1d66c7fa59c55e388e28a145248a1
+The engine waits after each block until its folder has it. That is /home/user/flyby-work/runs/book-long/tmp/flyby-book-KYXXCG, on a disk, where a write of 4 KiB took 4.52 ms
+  until s | calls/s | maker's | blocks/s | write ms | script busy | engine CPUs | its MB/s | disk writes/s, ms each | flushes/s, ms each | MB of its database, blocks and index
+  10 | 69.7 | 2.6 | 70 | 6.08 | 75% | 1.03 | 1.3 | 638, 1.5 | 421, 2.0 | 5, 8, 286
+  20 | 72.5 | 1.4 | 73 | 7.52 | 72% | 1.07 | 1.4 | 663, 1.4 | 438, 1.9 | 9, 14, 286
+  30 | 72.4 | 1.3 | 72 | 7.80 | 72% | 1.08 | 1.5 | 665, 1.4 | 436, 1.9 | 13, 20, 286
+  40 | 72.1 | 0.7 | 72 | 7.43 | 72% | 1.08 | 1.5 | 659, 1.4 | 434, 1.9 | 17, 26, 286
+  50 | 72.0 | 0.5 | 72 | 7.78 | 71% | 1.08 | 1.5 | 665, 1.4 | 435, 1.9 | 22, 32, 286
+  60 | 71.5 | 0.6 | 71 | 8.20 | 70% | 1.07 | 1.5 | 654, 1.4 | 431, 1.9 | 26, 37, 286
+  70 | 72.4 | 0.8 | 73 | 7.59 | 71% | 1.08 | 1.5 | 660, 1.4 | 438, 1.9 | 30, 43, 286
+  80 | 72.4 | 1.2 | 72 | 7.52 | 72% | 1.08 | 1.5 | 657, 1.4 | 437, 1.9 | 35, 49, 286
+  90 | 71.5 | 0.9 | 71 | 6.70 | 71% | 1.08 | 1.5 | 657, 1.4 | 432, 1.9 | 39, 54, 286
+  100 | 71.8 | 0.7 | 72 | 6.80 | 72% | 1.07 | 1.5 | 651, 1.4 | 433, 1.9 | 43, 60, 286
+  110 | 71.4 | 0.9 | 71 | 6.97 | 72% | 1.07 | 1.5 | 652, 1.4 | 431, 1.9 | 48, 66, 286
+  120 | 72.1 | 1.3 | 72 | 7.04 | 72% | 1.07 | 1.5 | 674, 1.4 | 437, 1.9 | 52, 72, 286
+  130 | 72.4 | 0.7 | 72 | 6.38 | 71% | 1.06 | 1.5 | 663, 1.4 | 437, 1.9 | 56, 78, 286
+  140 | 71.7 | 0.8 | 72 | 7.71 | 71% | 1.07 | 1.5 | 651, 1.4 | 433, 1.9 | 61, 83, 286
+  150 | 71.8 | 0.9 | 72 | 7.23 | 71% | 1.07 | 1.5 | 669, 1.4 | 434, 1.9 | 65, 89, 286
+  160 | 47.8 | 0.3 | 48 | 12.61 | 66% | 0.93 | 1.0 | 445, 2.1 | 291, 3.1 | 20, 93, 286
+  170 | 43.9 | 1.0 | 44 | 11.77 | 66% | 0.91 | 0.9 | 402, 2.4 | 267, 3.3 | 23, 96, 286
+  181 | 43.8 | 0.2 | 44 | 11.79 | 66% | 0.90 | 0.9 | 414, 2.4 | 265, 3.4 | 25, 100, 286
+  190 | 43.9 | 0.6 | 44 | 13.15 | 67% | 0.91 | 0.9 | 405, 2.4 | 266, 3.3 | 28, 103, 286
+  200 | 45.1 | 1.1 | 45 | 11.41 | 67% | 0.92 | 0.9 | 427, 2.3 | 274, 3.3 | 30, 107, 286
+  210 | 45.2 | 0.8 | 45 | 10.95 | 66% | 0.92 | 0.9 | 424, 2.3 | 274, 3.3 | 33, 111, 286
+  220 | 44.9 | 1.2 | 45 | 12.01 | 68% | 0.93 | 0.9 | 409, 2.3 | 272, 3.3 | 36, 114, 286
+  230 | 43.8 | 1.1 | 44 | 11.14 | 67% | 0.92 | 0.9 | 407, 2.4 | 266, 3.4 | 38, 118, 286
+  240 | 43.5 | 0.7 | 44 | 11.50 | 66% | 0.91 | 0.9 | 417, 2.4 | 264, 3.4 | 41, 121, 286
+  251 | 44.1 | 0.9 | 44 | 12.36 | 67% | 0.92 | 0.9 | 402, 2.4 | 267, 3.3 | 44, 125, 286
+  260 | 44.0 | 1.8 | 44 | 12.30 | 66% | 0.90 | 0.9 | 410, 2.3 | 266, 3.4 | 46, 128, 286
+  270 | 44.5 | 2.6 | 45 | 10.68 | 67% | 0.92 | 0.9 | 433, 2.3 | 269, 3.3 | 49, 132, 286
+  280 | 45.0 | 2.6 | 45 | 13.50 | 66% | 0.92 | 0.9 | 414, 2.3 | 274, 3.2 | 51, 135, 286
+  290 | 44.7 | 3.1 | 45 | 12.55 | 66% | 0.91 | 0.9 | 443, 2.2 | 272, 3.3 | 54, 139, 286
+  300 | 44.7 | 2.3 | 45 | 12.78 | 66% | 0.91 | 0.9 | 410, 2.4 | 271, 3.3 | 57, 143, 286
+  310 | 43.7 | 3.2 | 44 | 11.92 | 66% | 0.91 | 0.9 | 402, 2.4 | 264, 3.4 | 59, 146, 286
+  320 | 44.7 | 2.2 | 45 | 11.17 | 67% | 0.92 | 0.9 | 418, 2.3 | 272, 3.3 | 62, 149, 286
+  330 | 44.0 | 2.7 | 44 | 11.84 | 67% | 0.92 | 0.9 | 404, 2.4 | 266, 3.4 | 64, 153, 286
+  340 | 44.1 | 2.3 | 44 | 11.65 | 66% | 0.91 | 0.9 | 403, 2.4 | 267, 3.4 | 67, 157, 286
+  350 | 45.1 | 1.3 | 45 | 11.52 | 66% | 0.92 | 0.9 | 425, 2.3 | 273, 3.3 | 70, 160, 286
+  360 | 45.1 | 1.4 | 46 | 11.46 | 68% | 0.92 | 0.9 | 418, 2.4 | 275, 3.2 | 72, 164, 286
+The maker beside 10 people: 56 calls a second, with this script itself busy 69% of the time
+  56 blocks a second, 20129 of 20129 with a call, at most 1 in one
+  a call took 100 ms at the median, and 659 ms at most for 95 of 100; 0 of 20140 had no answer. 11 ended after the 360 s, and count only here
+  the maker: 1.3 calls a second, 22 offers moved a second; a call took 365 ms at the median, and 2675 ms at most for 95 of 100; 0 of 485 had no answer
+From the log of the engine's index:
+
+/dev/sdd       1007G  236G  721G  25% /
+shm             4.0G     0  4.0G   0% /dev/shm
+== book-long-1 ended 2026-12-30T17:53:34Z, exit 0,  17:53:34 up 19:54,  2 users,  load average: 4.48, 4.27, 5.21
+
+== book-long-2, disk, starts 2026-12-30T17:53:35Z,  17:53:35 up 19:54,  2 users,  load average: 4.48, 4.27, 5.21
+/dev/sdd       1007G  236G  721G  25% /
+shm             4.0G     0  4.0G   0% /dev/shm
+2026-12-30T17:53:41.963Z, AMD Ryzen 7 9850X3D 8-Core Processor, load 4.3 4.2 5.2
+thruput 0.49.1 (commit e68283df) flyby.3 with hog-devnode 0.1.38-rc.2
+thruput SHA-256 13069a0fe09e4b0df1c8d9030a0713d317f6887f70ff8333d85614cc68831dcc
+hog-devnode SHA-256 f32014aec28e54623ac984e903d9407bdbf1d66c7fa59c55e388e28a145248a1
+The engine waits after each block until its folder has it. That is /home/user/flyby-work/runs/book-long/tmp/flyby-book-zmLtdq, on a disk, where a write of 4 KiB took 7.04 ms
+  until s | calls/s | maker's | blocks/s | write ms | script busy | engine CPUs | its MB/s | disk writes/s, ms each | flushes/s, ms each | MB of its database, blocks and index
+  10 | 44.6 | 1.7 | 45 | 12.43 | 69% | 0.89 | 0.8 | 407, 2.3 | 269, 3.3 | 4, 7, 286
+  20 | 64.0 | 0.7 | 64 | 7.90 | 71% | 1.02 | 1.2 | 587, 1.6 | 387, 2.2 | 7, 12, 286
+  30 | 72.2 | 0.9 | 72 | 7.70 | 71% | 1.07 | 1.5 | 657, 1.4 | 437, 1.9 | 11, 17, 286
+  40 | 71.6 | 1.1 | 72 | 6.09 | 72% | 1.07 | 1.5 | 652, 1.4 | 432, 1.9 | 15, 23, 286
+  50 | 72.1 | 2.4 | 72 | 7.25 | 71% | 1.07 | 1.5 | 654, 1.4 | 434, 1.9 | 20, 29, 286
+  60 | 72.4 | 2.9 | 72 | 6.55 | 72% | 1.07 | 1.5 | 661, 1.4 | 436, 1.9 | 24, 35, 286
+  70 | 71.5 | 1.5 | 72 | 7.36 | 72% | 1.07 | 1.5 | 653, 1.4 | 432, 1.9 | 28, 40, 286
+  80 | 72.4 | 1.7 | 73 | 7.08 | 71% | 1.07 | 1.5 | 657, 1.4 | 437, 1.9 | 32, 46, 286
+  90 | 71.9 | 3.6 | 72 | 7.39 | 71% | 1.07 | 1.5 | 660, 1.4 | 435, 1.9 | 37, 52, 286
+  100 | 72.2 | 4.2 | 72 | 7.31 | 72% | 1.08 | 1.5 | 664, 1.4 | 436, 1.9 | 41, 58, 286
+  110 | 71.1 | 3.2 | 71 | 7.29 | 72% | 1.07 | 1.4 | 657, 1.4 | 430, 1.9 | 45, 63, 286
+  120 | 71.2 | 2.3 | 71 | 8.44 | 71% | 1.07 | 1.4 | 657, 1.4 | 431, 1.9 | 49, 69, 286
+  130 | 71.9 | 1.1 | 72 | 7.77 | 72% | 1.07 | 1.5 | 655, 1.4 | 436, 1.9 | 53, 75, 286
+  141 | 72.1 | 1.4 | 72 | 8.06 | 71% | 1.07 | 1.5 | 663, 1.4 | 435, 1.9 | 58, 81, 286
+  150 | 71.4 | 0.9 | 72 | 6.41 | 71% | 1.06 | 1.5 | 663, 1.4 | 433, 1.9 | 62, 86, 286
+  160 | 70.6 | 1.1 | 71 | 7.30 | 71% | 1.06 | 1.5 | 643, 1.4 | 428, 2.0 | 18, 92, 286
+  170 | 71.3 | 1.1 | 72 | 6.90 | 71% | 1.07 | 1.5 | 656, 1.4 | 431, 1.9 | 23, 98, 286
+  180 | 72.2 | 1.1 | 72 | 7.05 | 71% | 1.07 | 1.5 | 680, 1.4 | 437, 1.9 | 27, 103, 286
+  190 | 72.1 | 1.0 | 72 | 7.31 | 71% | 1.07 | 1.5 | 665, 1.4 | 435, 1.9 | 31, 109, 286
+  200 | 71.8 | 0.9 | 72 | 7.45 | 71% | 1.08 | 1.5 | 653, 1.4 | 434, 1.9 | 36, 115, 286
+  210 | 71.6 | 0.7 | 72 | 6.68 | 72% | 1.08 | 1.5 | 669, 1.4 | 434, 1.9 | 40, 121, 286
+  220 | 43.9 | 0.3 | 44 | 13.32 | 66% | 0.91 | 0.9 | 416, 2.3 | 267, 3.3 | 42, 124, 286
+  230 | 44.3 | 1.4 | 44 | 12.00 | 66% | 0.91 | 0.9 | 404, 2.4 | 268, 3.3 | 45, 128, 286
+  240 | 43.8 | 0.6 | 44 | 10.87 | 66% | 0.90 | 0.9 | 414, 2.4 | 265, 3.4 | 48, 131, 286
+  250 | 44.1 | 1.3 | 44 | 11.78 | 67% | 0.91 | 0.9 | 453, 2.3 | 268, 3.3 | 50, 135, 286
+  260 | 45.6 | 0.8 | 46 | 12.54 | 66% | 0.91 | 0.9 | 419, 2.3 | 276, 3.2 | 53, 138, 286
+  270 | 44.5 | 0.7 | 45 | 10.87 | 67% | 0.92 | 0.9 | 422, 2.3 | 271, 3.3 | 56, 142, 286
+  280 | 44.9 | 3.2 | 45 | 11.23 | 67% | 0.92 | 0.9 | 428, 2.3 | 272, 3.3 | 58, 146, 286
+  290 | 53.3 | 2.3 | 54 | 10.94 | 67% | 0.96 | 1.1 | 497, 1.9 | 323, 2.7 | 61, 150, 286
+  300 | 71.6 | 3.0 | 72 | 6.88 | 71% | 1.08 | 1.5 | 671, 1.4 | 434, 1.9 | 66, 156, 286
+  310 | 72.3 | 3.7 | 73 | 8.23 | 71% | 1.08 | 1.5 | 659, 1.4 | 438, 1.9 | 70, 161, 286
+  320 | 71.7 | 3.3 | 72 | 6.80 | 71% | 1.08 | 1.5 | 661, 1.4 | 434, 1.9 | 74, 167, 286
+  330 | 71.4 | 0.6 | 72 | 7.59 | 71% | 1.08 | 1.5 | 667, 1.4 | 435, 1.9 | 78, 173, 286
+  340 | 53.5 | 1.6 | 54 | 10.81 | 67% | 0.96 | 1.1 | 494, 1.9 | 325, 2.7 | 17, 177, 286
+  350 | 44.6 | 0.6 | 45 | 10.52 | 67% | 0.92 | 0.9 | 422, 2.3 | 271, 3.3 | 20, 180, 286
+The maker beside 10 people: 63 calls a second, with this script itself busy 70% of the time
+  63 blocks a second, 22652 of 22652 with a call, at most 1 in one
+  a call took 96 ms at the median, and 564 ms at most for 95 of 100; 0 of 22663 had no answer. 11 ended after the 360 s, and count only here
+  the maker: 1.7 calls a second, 27 offers moved a second; a call took 302 ms at the median, and 2204 ms at most for 95 of 100; 0 of 598 had no answer
+  360 | 43.2 | 0.9 | 44 | 11.82 | 65% | 0.89 | 0.9 | 423, 2.4 | 268, 3.3 | 23, 184, 286
+From the log of the engine's index:
+
+/dev/sdd       1007G  236G  721G  25% /
+shm             4.0G     0  4.0G   0% /dev/shm
+== book-long-2 ended 2026-12-30T17:59:44Z, exit 0,  17:59:44 up 20:00,  2 users,  load average: 4.45, 4.50, 5.01
+
+== book-long-trimmed, disk, starts 2026-12-30T17:59:45Z,  17:59:45 up 20:00,  2 users,  load average: 4.45, 4.50, 5.01
+/dev/sdd       1007G  236G  721G  25% /
+shm             4.0G     0  4.0G   0% /dev/shm
+2026-12-30T17:59:52.205Z, AMD Ryzen 7 9850X3D 8-Core Processor, load 4.5 4.5 5.0
+thruput 0.49.1 (commit e68283df) flyby.3 with hog-devnode 0.1.38-rc.2
+thruput SHA-256 13069a0fe09e4b0df1c8d9030a0713d317f6887f70ff8333d85614cc68831dcc
+hog-devnode SHA-256 f32014aec28e54623ac984e903d9407bdbf1d66c7fa59c55e388e28a145248a1
+The engine waits after each block until its folder has it. That is /home/user/flyby-work/runs/book-long/tmp/flyby-book-6Swj0C, on a disk, where a write of 4 KiB took 7.07 ms
+  until s | calls/s | maker's | blocks/s | write ms | script busy | engine CPUs | its MB/s | disk writes/s, ms each | flushes/s, ms each | MB of its database, blocks and index
+  10 | 44.8 | 2.1 | 45 | 11.28 | 68% | 0.88 | 0.8 | 466, 2.3 | 271, 3.3 | 4, 7, 286
+  20 | 45.4 | 0.6 | 45 | 10.71 | 67% | 0.92 | 0.9 | 416, 2.3 | 275, 3.2 | 6, 10, 286
+  30 | 44.7 | 1.0 | 45 | 12.68 | 67% | 0.92 | 0.9 | 412, 2.3 | 271, 3.3 | 8, 14, 286
+  40 | 44.5 | 0.4 | 44 | 11.45 | 66% | 0.91 | 0.9 | 411, 2.3 | 269, 3.3 | 11, 17, 286
+  50 | 65.6 | 1.4 | 66 | 7.33 | 69% | 1.03 | 1.3 | 604, 1.5 | 396, 2.1 | 15, 22, 286
+  60 | 72.2 | 1.4 | 72 | 7.39 | 71% | 1.08 | 1.5 | 663, 1.4 | 436, 1.9 | 19, 28, 286
+  70 | 71.1 | 1.0 | 71 | 7.76 | 71% | 1.07 | 1.5 | 654, 1.4 | 430, 1.9 | 24, 34, 286
+  80 | 71.8 | 1.1 | 72 | 7.71 | 71% | 1.07 | 1.5 | 659, 1.4 | 432, 1.9 | 28, 40, 286
+  90 | 71.3 | 0.9 | 71 | 7.23 | 72% | 1.07 | 1.5 | 659, 1.4 | 432, 1.9 | 32, 45, 286
+  101 | 71.8 | 2.5 | 72 | 7.47 | 71% | 1.07 | 1.5 | 656, 1.4 | 432, 1.9 | 37, 51, 286
+  110 | 71.8 | 0.9 | 72 | 7.24 | 71% | 1.08 | 1.5 | 656, 1.4 | 433, 1.9 | 41, 57, 286
+  120 | 71.7 | 1.0 | 72 | 7.48 | 71% | 1.08 | 1.5 | 663, 1.4 | 434, 1.9 | 45, 63, 286
+  130 | 71.4 | 0.7 | 72 | 7.32 | 71% | 1.07 | 1.5 | 661, 1.4 | 431, 1.9 | 49, 68, 286
+  140 | 71.5 | 1.5 | 72 | 7.93 | 71% | 1.07 | 1.5 | 655, 1.4 | 432, 1.9 | 54, 74, 286
+  150 | 71.5 | 2.0 | 72 | 7.15 | 71% | 1.07 | 1.5 | 659, 1.4 | 433, 1.9 | 58, 80, 286
+  160 | 72.4 | 2.0 | 73 | 7.35 | 72% | 1.08 | 1.5 | 668, 1.4 | 437, 1.9 | 62, 85, 286
+  170 | 71.8 | 3.6 | 72 | 6.72 | 72% | 1.08 | 1.5 | 664, 1.4 | 434, 1.9 | 2, 91, 286
+  180 | 71.6 | 1.7 | 72 | 6.76 | 71% | 1.07 | 1.5 | 663, 1.4 | 433, 1.9 | 7, 97, 286
+  190 | 70.8 | 2.1 | 71 | 7.95 | 71% | 1.07 | 1.4 | 660, 1.4 | 430, 1.9 | 11, 98, 286
+  200 | 71.5 | 0.8 | 72 | 7.71 | 71% | 1.08 | 1.5 | 667, 1.4 | 435, 1.9 | 15, 101, 286
+  211 | 71.9 | 0.8 | 72 | 6.96 | 71% | 1.07 | 1.5 | 664, 1.4 | 437, 1.9 | 20, 104, 286
+  220 | 71.0 | 0.4 | 71 | 7.00 | 71% | 1.07 | 1.5 | 662, 1.4 | 434, 1.9 | 24, 104, 286
+  230 | 71.2 | 1.1 | 71 | 7.93 | 72% | 1.07 | 1.5 | 659, 1.4 | 433, 1.9 | 28, 107, 286
+  240 | 60.2 | 1.8 | 60 | 8.51 | 70% | 1.01 | 1.2 | 563, 1.7 | 367, 2.3 | 32, 107, 286
+  250 | 44.3 | 0.3 | 45 | 12.41 | 65% | 0.91 | 0.9 | 420, 2.3 | 270, 3.3 | 34, 102, 286
+  260 | 43.8 | 0.7 | 44 | 13.87 | 65% | 0.90 | 0.9 | 411, 2.3 | 267, 3.3 | 37, 101, 286
+  270 | 43.6 | 2.0 | 44 | 11.56 | 65% | 0.90 | 0.9 | 403, 2.4 | 265, 3.4 | 40, 101, 286
+  280 | 44.6 | 1.6 | 45 | 11.39 | 67% | 0.93 | 0.9 | 419, 2.3 | 272, 3.3 | 42, 96, 286
+  290 | 45.2 | 3.0 | 45 | 12.27 | 66% | 0.92 | 0.9 | 425, 2.3 | 274, 3.2 | 45, 95, 286
+  300 | 44.5 | 2.2 | 45 | 12.26 | 66% | 0.91 | 0.9 | 411, 2.4 | 271, 3.3 | 48, 94, 286
+  310 | 43.9 | 2.1 | 44 | 9.90 | 67% | 0.92 | 0.9 | 421, 2.3 | 268, 3.3 | 50, 89, 286
+  320 | 43.3 | 2.0 | 43 | 12.52 | 67% | 0.92 | 0.9 | 397, 2.4 | 263, 3.4 | 53, 88, 286
+  330 | 43.3 | 2.1 | 43 | 11.60 | 66% | 0.91 | 0.9 | 413, 2.4 | 264, 3.4 | 55, 88, 286
+  340 | 43.5 | 1.8 | 44 | 12.33 | 66% | 0.91 | 0.9 | 414, 2.3 | 265, 3.4 | 58, 83, 286
+  350 | 44.0 | 2.4 | 44 | 12.55 | 65% | 0.90 | 0.9 | 402, 2.4 | 267, 3.3 | 60, 82, 286
+  360 | 44.6 | 1.2 | 46 | 11.89 | 66% | 0.91 | 0.9 | 430, 2.3 | 276, 3.2 | 63, 81, 286
+The maker beside 10 people: 59 calls a second, with this script itself busy 69% of the time
+  59 blocks a second, 21220 of 21220 with a call, at most 1 in one
+  a call took 98 ms at the median, and 619 ms at most for 95 of 100; 0 of 21231 had no answer. 11 ended after the 360 s, and count only here
+  the maker: 1.5 calls a second, 24 offers moved a second; a call took 352 ms at the median, and 2479 ms at most for 95 of 100; 0 of 538 had no answer
+The first block that is still there: 11525
+From the log of the engine's index:
+
+/dev/sdd       1007G  236G  721G  25% /
+shm             4.0G     0  4.0G   0% /dev/shm
+== book-long-trimmed ended 2026-12-30T18:05:55Z, exit 0,  18:05:55 up 20:06,  2 users,  load average: 4.29, 4.33, 4.77
+
+== starts 2026-12-30T18:12:01Z,  18:12:01 up 20:12,  2 users,  load average: 4.08, 3.90, 4.39
+2026-12-30T18:12:02.122Z /home/user/flyby-work/runs/book-long/tmp/disk-alone-ZmMT7z
+until s | writes/s | ms at the median | flushes/s, ms each
+10 | 230 | 4.29 | 461, 1.87
+20 | 232 | 4.27 | 463, 1.87
+30 | 231 | 4.31 | 462, 1.87
+40 | 229 | 4.35 | 458, 1.88
+50 | 229 | 4.34 | 458, 1.88
+60 | 229 | 4.28 | 458, 1.89
+70 | 231 | 4.30 | 461, 1.87
+80 | 231 | 4.30 | 462, 1.87
+90 | 230 | 4.32 | 460, 1.87
+100 | 230 | 4.33 | 459, 1.88
+110 | 229 | 4.34 | 458, 1.88
+120 | 228 | 4.35 | 456, 1.88
+130 | 229 | 4.29 | 458, 1.89
+140 | 230 | 4.32 | 460, 1.87
+150 | 231 | 4.29 | 463, 1.87
+160 | 231 | 4.31 | 461, 1.87
+170 | 229 | 4.33 | 459, 1.88
+180 | 230 | 4.32 | 460, 1.87
+190 | 227 | 4.32 | 454, 1.90
+200 | 231 | 4.30 | 462, 1.86
+210 | 233 | 4.27 | 466, 1.86
+220 | 232 | 4.28 | 465, 1.86
+230 | 230 | 4.32 | 460, 1.88
+240 | 230 | 4.33 | 459, 1.88
+250 | 230 | 4.32 | 459, 1.88
+260 | 228 | 4.30 | 457, 1.89
+270 | 231 | 4.28 | 463, 1.87
+280 | 231 | 4.29 | 463, 1.87
+290 | 231 | 4.29 | 462, 1.87
+300 | 231 | 4.30 | 462, 1.87
+310 | 230 | 4.33 | 459, 1.89
+320 | 230 | 4.32 | 460, 1.88
+330 | 197 | 4.36 | 395, 2.23
+340 | 145 | 6.86 | 290, 3.11
+350 | 147 | 6.76 | 294, 3.06
+360 | 145 | 6.87 | 289, 3.12
+== ended 2026-12-30T18:18:02Z, exit 0,  18:18:02 up 20:18,  2 users,  load average: 2.05, 2.59, 3.61
