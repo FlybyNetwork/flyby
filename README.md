@@ -233,3 +233,7 @@ Apache 2.0, like Thruput, which is installed separately. The patches in `engine-
 fonts from others keep their own licences: [credits.json](apps/holdfast/page/src/play/credits.json) names those that ask for credit.
 The contract in `apps/offer/stellar` is from [Stellar's examples](https://github.com/stellar/soroban-examples), copyright 2022 Stellar Development
 Foundation, under [the same licence](apps/offer/stellar/LICENSE).
+
+One package in the pages is under the AGPL 3.0: [xBull's connector](https://github.com/Creit-Tech/xbull-wallet-connect/tree/0.4.0), version 0.4.0,
+which we use unchanged for people with that wallet. Only that part is under [its own licence](apps/licences/xbull-wallet-connect.txt), and the rest of
+Flyby is under Apache 2.0. Each page's `licenses.txt` names all packages in it, with their licences.

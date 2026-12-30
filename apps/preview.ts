@@ -1,6 +1,6 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { defineConfig, loadEnv, normalizePath } from "vite";
+import { defineConfig, loadEnv, normalizePath, type Plugin } from "vite";
 import { CELL, named } from "./cell.ts";
 
 const root = normalizePath(join(import.meta.dirname, ".."));
@@ -9,6 +9,26 @@ export const server = { fs: { allow: [root], deny: [".env", ".env.*", "*.{crt,pe
 
 /** A page carries code and fonts of others, whose licences have to go along. */
 export const license = { fileName: "licenses.txt" };
+/** What a package's own repository says where the package names none. */
+const NAMED: Record<string, string> = { "@creit.tech/xbull-wallet-connect": "AGPL-3.0-or-later" };
+/** A package of that list without a text. */
+export const BLANK = /^## (\S+) - \d\S*(?: \(.*\))?\n(?=\n## |\s*$(?![^]))/gm;
+/** Some packages come without their licence's text. In licences/ are those that their own repositories have. */
+export const licences: Plugin = {
+  name: "licences",
+  generateBundle: {
+    order: "post",
+    handler(_, bundle) {
+      const list = bundle[license.fileName];
+      if (list?.type !== "asset") return;
+      list.source = String(list.source).replace(BLANK, (heading, name: string) => {
+        const text = join(import.meta.dirname, "licences", `${name.split("/").at(-1)}.txt`);
+        const named = NAMED[name] ? `${heading.trimEnd()} (${NAMED[name]})\n` : heading;
+        return existsSync(text) ? `${named}\n${readFileSync(text, "utf8").trim()}\n` : named;
+      });
+    },
+  },
+};
 
 /** Link previews need the picture's full address. */
 export const pictured = (html: string, at = "") => html.replace(/content="(\/social\.\w+)"/, `content="${at}$1"`);
@@ -104,6 +124,7 @@ export const preview = (at: string, pages = ["index.html"]) =>
     server,
     build: { license, rolldownOptions: { input: pages } },
     plugins: [
+      licences,
       {
         name: "switcher",
         resolveId: (id) => (id === SWITCHER ? join(import.meta.dirname, "switcher.ts") : undefined),
