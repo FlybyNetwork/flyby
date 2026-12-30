@@ -3,7 +3,7 @@
 <article>
 <h1>From your Soroban contract to a session</h1>
 <p class="lede">You lend one record, and the rest of your contract stays as it is. The example is <a href="https://github.com/stellar/soroban-examples/tree/2c482d3eafba836731fcde04569bf07aeac0aeaa/single_offer">single_offer</a> from Stellar's examples: one seller offers a token at a price, and anyone can trade.</p>
-<p>In <code>apps/offer</code> the seller changes that price on a session. The tokens never leave Stellar, and trades there go by the last committed price. You can follow every step on this page to get the same app.</p>
+<p>In <a href="https://github.com/FlybyNetwork/flyby/tree/main/apps/offer"><code>apps/offer</code></a> the seller changes that price on a session. The tokens never leave Stellar, and trades there go by the last committed price. You can follow every step on this page to get the same app.</p>
 <section id="figures">
 <h2>What it took</h2>
 <div class="wide" tabindex="0" role="region" aria-label="Lines for each part"><table class="plain">
@@ -31,7 +31,7 @@ curl -fsSL -o apps/offer/stellar/src/lib.rs https://raw.githubusercontent.com/st
 curl -fsSL -o apps/offer/stellar/src/test.rs https://raw.githubusercontent.com/stellar/soroban-examples/2c482d3eafba836731fcde04569bf07aeac0aeaa/single_offer/src/test.rs</code></pre>
 <p>Run its tests before you change it:</p>
 <pre data-name="In the folder stellar"><code>cargo test -p flyby-offer</code></pre>
-<p>Then <a href="/docs/stellar/#record">define the record</a>, with the rules that both contracts need, in a new file <code>apps/offer/stellar/src/record.rs</code>:</p>
+<p>Then <a href="/docs/stellar/#record">define the record</a>, with the rules that both contracts need, in a new file <a href="https://github.com/FlybyNetwork/flyby/blob/main/apps/offer/stellar/src/record.rs"><code>apps/offer/stellar/src/record.rs</code></a>:</p>
 <pre data-src="apps/offer/stellar/src/record.rs" data-file="new"><code>super::record! {
     pub struct Prices {
         pub sell_price: u32,
@@ -206,7 +206,7 @@ fn take_back(e: &amp;Env, lent: &amp;Lent, state: &amp;Bytes) {
         let offer = load_offer(&amp;e);"><code>        if !allowed(offer.sell_price, offer.buy_price) {
             panic_with_error!(&amp;e, Error::NoPrice);
         }</code></pre>
-<p>If the last commit before the prices came home was a bad one, the seller sets a new price with <code>updt_price</code>. Put <a data-file="apps/offer/stellar/tests/lent.rs" href="https://github.com/FlybyNetwork/flyby/blob/main/apps/offer/stellar/tests/lent.rs"><code>tests/lent.rs</code></a> into <code>apps/offer/stellar/tests</code>, and run the tests again.</p>
+<p>If the last commit before the prices came home was a bad one, the seller sets a new price with <code>updt_price</code>. Put <a data-file="apps/offer/stellar/tests/lent.rs" href="https://github.com/FlybyNetwork/flyby/blob/main/apps/offer/stellar/tests/lent.rs"><code>tests/lent.rs</code></a> into <a href="https://github.com/FlybyNetwork/flyby/tree/main/apps/offer/stellar/tests"><code>apps/offer/stellar/tests</code></a>, and run the tests again.</p>
 </section>
 <section id="session">
 <h2>4. Change it on the session</h2>
