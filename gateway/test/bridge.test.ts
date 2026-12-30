@@ -1896,6 +1896,23 @@ for (const after of [undefined, 100]) test(`payouts that a change to ${after ?? 
   assert.deepEqual(drain(), ["honest", ...Array(5).fill("greedy")]);
 });
 
+for (const [after, first, last] of [[21, 0, 1303], [25, 0, 864], [39, 0, 37], [20, 72, 1440], [19, 152, 1440]] as const) {
+  test(`with ${after} payouts a day instead of 20, each that waits keeps its place, and none waits longer for a higher number`, (t) => {
+    const { owe, drain, health, again } = taker(t, 20);
+    owe(...Array.from({ length: 40 }, (_, n) => ({ ...cashOut("shop", 1n, 1n), player: new Uint8Array(32).fill(n), payer: new Uint8Array(32) })));
+    assert.deepEqual([drain().length, health().spaced], [20, 20]);
+    again(after);
+    const went: number[] = [];
+    for (let minute = 0; minute <= 1441; minute++) {
+      went.push(...drain().map(() => minute));
+      t.mock.timers.tick(60_000);
+    }
+    assert.equal(went.length, 20);
+    if (after >= 20) went.forEach((minute, n) => assert(minute <= 72 * (n + 1) + 1, `${n}: ${minute}`));
+    assert(Math.abs(went[0]! - first) <= 1 && Math.abs(went.at(-1)! - last) <= 1, `${went}`);
+  });
+}
+
 test("more turns than are taken at once come at the same time, and each is paid once", (t) => {
   const { owe, next, paid, owes, health, unpaid } = taker(t, 1);
   const [app, other] = [new Uint8Array(32), new Uint8Array(32).fill(1)];
