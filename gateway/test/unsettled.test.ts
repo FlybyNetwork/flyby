@@ -31,7 +31,7 @@ const CALMED = 6000;
 
 test("while the exchanges are apart a board pays less, and as before once they agree again", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "flyby-"));
-  const session = await startSession({ dir, stellar: NETWORKS.local, port: 9797, blockMs: 10, report: () => {}, onError: console.error });
+  const session = await startSession({ dir, stellar: NETWORKS.local, port: 9712, blockMs: 10, report: () => {}, onError: console.error });
   t.after(async () => {
     await session.stop();
     rmSync(dir, { recursive: true, force: true });
@@ -102,7 +102,7 @@ test("while the exchanges are apart a board pays less, and as before once they a
 
 test("a session that began with an older feed starts again, and its unsettled prices still land", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "flyby-"));
-  const start = () => startSession({ dir, stellar: NETWORKS.local, port: 9797, blockMs: 10, report: () => {}, onError: console.error });
+  const start = () => startSession({ dir, stellar: NETWORKS.local, port: 9712, blockMs: 10, report: () => {}, onError: console.error });
   let session = await start();
   const posting: (() => void)[] = [], errors: unknown[] = [];
   t.after(async () => {
@@ -131,7 +131,7 @@ test("a session that began with an older feed starts again, and its unsettled pr
 
 test("a source that is silent for a second leaves one line, which says how long the feed went without", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "flyby-"));
-  const session = await startSession({ dir, stellar: NETWORKS.local, port: 9797, blockMs: 10, report: () => {}, onError: console.error });
+  const session = await startSession({ dir, stellar: NETWORKS.local, port: 9712, blockMs: 10, report: () => {}, onError: console.error });
   t.after(async () => {
     await session.stop();
     rmSync(dir, { recursive: true, force: true });
