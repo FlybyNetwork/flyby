@@ -25,7 +25,8 @@ export function notesOf(version: string, changelog = readFileSync(join(root, "si
 
 /** Why this checkout can't be released as `version` of `rev`, the newest public commit. */
 export async function whyNot(version: string, rev: string, checkout = root, repository = REPOSITORY, site = SDK) {
-  const cargo = await versionOf("cargo").then(() => undefined, (e) => (e instanceof Stuck ? e.message : "Install Rust first (https://rustup.rs), as cargo cuts the lists of the core's packages"));
+  // In both places where the core's lists are cut, as each may have a toolchain of its own.
+  const cargo = await versionOf("cargo", join(checkout, "engine")).then(() => versionOf("cargo", join(checkout, "stellar"))).then(() => undefined, (e) => (e instanceof Stuck ? e.message : "Install Rust first (https://rustup.rs), as cargo cuts the lists of the core's packages"));
   if (cargo) return cargo;
   if (!existsSync(join(checkout, "node_modules/typescript"))) return "This needs the packages first: npm ci";
   const git = (...args: string[]) => execFileSync("git", args, { cwd: checkout, encoding: "utf8" }).trim();
@@ -44,18 +45,17 @@ export const command = (version: string, rev: string, notes: string, files: stri
   `gh release create v${version} --target ${rev} --title "Flyby ${version}" --latest --notes-file ${[notes, ...files].map(quoted).join(" ")}`;
 
 /** `rev` is the commit on GitHub that it is a release of. The SDK's file is the site's own, if it's there. The files of the last one stay until all are made. */
-export async function makeRelease(rev: string, to = join(root, "dist/release")) {
+export async function makeRelease(rev: string, to = join(root, "dist/release"), site = SDK) {
   const version = versionIn("package.json");
   if (versionIn("sdk/package.json") !== version) throw new Error("package.json and sdk/package.json name two versions");
   const notes = notesOf(version);
   const folder = `${to}.new`;
   rmSync(folder, { recursive: true, force: true });
   mkdirSync(folder, { recursive: true });
-  const core = makeCore(rev), files = [basename(core), fileOf(rev)];
-  renameSync(core, join(folder, files[0]!));
+  const files = [basename(makeCore(rev, folder)), fileOf(rev)];
   // In a folder of its own, as it also makes one under the name of the newest.
   const made = join(folder, "sdk");
-  await release(pack(rev), made);
+  await release(pack(rev), made, site);
   const sdk = readFileSync(join(made, files[1]!));
   rmSync(made, { recursive: true });
   checkFor(files[1]!, sdk);

@@ -65,7 +65,7 @@ export const onPath = () => (process.env.PATH ?? "").split(delimiter).filter(Boo
 /** Says of an engine's program that is there that it doesn't start, and why. */
 export class Stuck extends Error {}
 /** What an engine's program says of its version. Asked twice if need be, as a full computer may end one that is sound. */
-export const versionOf = (file: string) => ask(file, ["--version"]).catch(() => ask(file, ["--version"])).catch((e) => {
+export const versionOf = (file: string, cwd?: string) => ask(file, ["--version"], { cwd }).catch(() => ask(file, ["--version"], { cwd })).catch((e) => {
   const isThere = e.code !== "ENOENT" || ["/", ...onPath()].some((dir) => existsSync(resolve(dir, file)));
   throw isThere ? new Stuck(`${file} doesn't start: ${e.code === "ENOENT" ? "its loader or a library is missing" : e.message}`) : e;
 });
