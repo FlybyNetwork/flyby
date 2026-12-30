@@ -3,7 +3,7 @@ import { isCrowded, NotTaken, openHub, openRpc } from "@flyby/sdk";
 import type { Client as Hub } from "@flyby/sdk/bindings/stellar/hub/index.js";
 import { StrKey } from "@stellar/stellar-sdk";
 import { pageOf } from "../../apps/explorer.ts";
-import { whenMoved } from "../../apps/moved.ts";
+import { startOver } from "../../apps/moved.ts";
 import { aboutLink, detail, known, learnApps, learnNames, link, NAMES, nameOf, row, short, showRows, tokens, txLink } from "./entries.ts";
 import { readCouncil, signersIn } from "./council.ts";
 import { BACK, type Entry, readHub } from "./ledger.ts";
@@ -246,7 +246,6 @@ showDraws($("draws")).catch((e) => {
     ? "Too many calls from your network. Wait a few seconds, then reload the page."
     : "The session isn't answering. Reload the page to try again.";
 });
-whenMoved("/counter.json", () => location.reload());
 onLedger((l) => {
   if (!l) return;
   ledger = Math.max(ledger, l.sequence);
@@ -274,7 +273,7 @@ onSession(async (s, crowded) => {
   status = found;
   hub = openHub(status.network, status.hub);
   $("hub").append("The hub contract: ", link(pageOf(status.hub), status.hub));
-  learnNames(status).then(named, missing);
+  learnNames(status).then(({ app }) => (startOver("/counter.json", app), named()), (e) => (startOver("/counter.json"), missing(e)));
   void nameApps();
   void readHub(status, take);
 });
