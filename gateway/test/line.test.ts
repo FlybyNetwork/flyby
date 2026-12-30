@@ -100,9 +100,12 @@ test("a signature comes at once, and one by somebody else than the operator goes
   const theirs = member(t, at.url, { answer: async () => { await sleep(100); return Buffer.from(theirs.signer.sign(message)); } });
   at.keys = [...ours, theirs].map(({ key }) => key);
   await on(at.line, ...ours, theirs);
+  // How long it waits for a better one than it has, stretched, as a busy machine can take that long by itself.
+  const later = setTimeout;
+  t.mock.method(globalThis, "setTimeout", ((done: () => void, ms: number, ...rest: []) => later(done, ms === 300 ? 5000 : ms, ...rest)) as typeof setTimeout);
   const start = Date.now();
   assert.deepEqual((await ask(at.line, 3, ...ours, theirs)).map((s) => s.signer), [1, 3]);
-  assert(Date.now() - start < 450, `it took ${Date.now() - start} ms`);
+  assert(Date.now() - start < 4000, `it took ${Date.now() - start} ms`);
   await theirs.stop();
   assert.deepEqual((await ask(at.line, 3, ...ours, theirs).catch(() => ask(at.line, 3, ...ours))).map((s) => s.signer), [1, 2]);
 });

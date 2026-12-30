@@ -44,9 +44,9 @@ const REFUSED_MS = 1_800_000;
 /** How long a question is held while we have not come to its block yet. */
 const HOLD_MS = 10_000;
 const STATE_MS = 600_000;
-/** What it keeps of the questions that it didn't sign: the first and the newest. */
-const MOST_KEPT = 1000;
-const MOST_KEPT_BYTES = 64_000_000;
+/** What it keeps of the questions that it didn't sign: the first and the newest. Those that it refused have room of their own, or
+ * the operator could push them out with others. */
+const MOST_KEPT = { refused: { n: 100, size: 16_000_000 }, others: { n: 1000, size: 64_000_000 } };
 const LOOK_MS = 50;
 const ANSWER_MS = 30_000;
 /** The same for a witness, and how long that rests after a server refused as it was asked too often. */
@@ -263,8 +263,8 @@ export function unsignedIn(folder: string) {
   const db = new DatabaseSync(join(folder, "seen.db"), { readOnly: true });
   try {
     if (!db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'asked'").get()) return older;
-    return [...older, ...db.prepare("SELECT time, state AS \"is\", why, height, header, body FROM asked ORDER BY rowid").all()
-      .map(({ time, ...rest }) => ({ at: new Date(time as number).toISOString(), ...rest }) as Unsigned)];
+    return [...older, ...db.prepare("SELECT time, IIF(state = 'refused', ended, NULL) AS refused, state AS \"is\", why, height, header, body FROM asked ORDER BY rowid").all()
+      .map(({ time, refused, ...rest }) => ({ at: new Date(time as number).toISOString(), ...(refused && { refusedAt: new Date(refused as number).toISOString() }), ...rest }) as Unsigned)];
   } finally {
     db.close();
   }
@@ -303,7 +303,7 @@ interface Differs { at: number; block: number; why: string; doubt?: Doubt; given
 /** What the operator asked for, as it signed that. Results name their `block`. */
 interface Question { header: string; body: string; block?: number }
 /** `open` until its own engine has come far enough to tell, and `unknown` if that can't tell for the reason in `why`. */
-interface Unsigned { at: string; is: "open" | "refused" | "unknown"; why?: string; height: number; header: string; body: string }
+interface Unsigned { at: string; refusedAt?: string; is: "open" | "refused" | "unknown"; why?: string; height: number; header: string; body: string }
 
 /** Which block was the newest at a time gone by, to within ten seconds. */
 export class Marks {
@@ -453,14 +453,17 @@ export async function startMember(options: MemberOptions) {
     return "out" in claim ? cashOutMessage(hub, operator, claim.out) : bundleMessage(hub, operator, claim.bundle);
   };
   const claimIn = (body: string): Claim => {
+    let claim: Claim;
     try {
-      const claim: Claim = fromText(body);
+      claim = fromText(body);
       messageOf(claim);
       if ("results" in claim && typeof claim.results.block !== "bigint") throw new Error("Results need a block");
-      return claim;
     } catch (e) {
       throw new Unsure(`Can't tell what is asked: ${e instanceof Error ? e.message : e}`);
     }
+    // The hub would take a signature for it all the same.
+    if (!hasBytes(claim)) throw new Contradiction("Asked for something with text where bytes belong, as no gateway does");
+    return claim;
   };
   /** It goes against our own engine, and nobody else has a proof of it. */
   const refuse = (question: Question, why: string) => {
@@ -505,8 +508,8 @@ export async function startMember(options: MemberOptions) {
       return signature;
     } catch (e) {
       if (e instanceof Contradiction) refuse(question, e.message);
-      // One that comes as it stops is decided after the next start.
-      else if (!signal.aborted) seen.end(question, e instanceof Unseen ? "open" : "unknown", e instanceof Error ? e.message : String(e));
+      // Whatever else kept it from signing, such as Stellar's server, says nothing of the question, so `settle` decides. Also after the next start.
+      else if (!signal.aborted) seen.end(question, e instanceof Unsure || e instanceof Disagreement ? "unknown" : "open", e instanceof Error ? e.message : String(e));
       throw e;
     }
   };
@@ -546,6 +549,11 @@ export async function startMember(options: MemberOptions) {
     if (seen.signer !== signer.publicKey()) await checkKey(hub, operator);
     await checkNumber(hub, operator, results.number, end, signal);
     late();
+    if (results.tokens.length) {
+      // The count forgets where it was when the engine begins again, and the hub takes older ones too.
+      if (block < seen.resultsAt) throw new Error(`It signed results of block ${seen.resultsAt} already`);
+      seen.resultsAt = block;
+    }
     return signer.sign(messageOf({ results }));
   }
 
@@ -743,7 +751,13 @@ export async function startMember(options: MemberOptions) {
       unread: () => seen.height,
       copied: node!.copied,
       // It can have the blocks from the session again. By now they are too old to be asked about, so counting them takes nothing away.
-      count: async (height) => (seen.from === 1 ? Number(await following!.books.count(BigInt(height))) : height),
+      count: async (height) => {
+        if (seen.from > 1) return height;
+        const upTo = Math.min(height, seen.firstOpen);
+        // Not past what it has still to decide on.
+        if (upTo < height) await sleep(1000, undefined, { signal });
+        return Number(await following!.books.count(BigInt(upTo)));
+      },
       pack: async () => {},
       forget: async () => {},
       onError: (e) => options.report({ kind: "retrying", why: String(e) }),
@@ -1038,6 +1052,10 @@ export async function startMember(options: MemberOptions) {
     get session() {
       return session;
     },
+    /** How many blocks its engine keeps. Before it has looked, one that lets old ones go says none. */
+    get blocks() {
+      return newest ? seen.height - newest.oldest() : options.keepHours ? 0 : seen.height;
+    },
     get isStarting() {
       return isStarting;
     },
@@ -1089,7 +1107,11 @@ export async function runAgain(client: Client, url: string, blocks: Block[], tip
   const next = async (block?: Block) => {
     let calls = block?.calls.map((signedTransaction) => ["sendTransaction", { signedTransaction }] as [string, object]) ?? [];
     for (let tries = 1; before.length || calls.length; tries++) {
-      const errors = (await askAll(url, [...before, ...calls])).slice(before.length).map(({ error }) => error);
+      const answers = (await askAll(url, [...before, ...calls])).map(({ error }) => error);
+      const failed = answers.slice(0, before.length).find((e) => e);
+      // Its next one has these calls in it too, which is not the operator's doing.
+      if (failed) throw new Unfit(`Our engine did not make a block: ${failed.message}`);
+      const errors = answers.slice(before.length);
       before = [];
       const lasting = errors.find((e) => LASTING.has(e?.data?.kind ?? ""));
       if (lasting) refused.set(block!.height, lasting.message);
@@ -1130,6 +1152,10 @@ async function made(client: Client, height: number) {
   }
   throw new Error(`Our engine did not make block ${height}`);
 }
+/** Whether a claim has bytes wherever they belong: the hub's client takes text for them too, and nothing here does. */
+export const hasBytes = (value: unknown, name = ""): boolean =>
+  ["player", "key", "state", "data"].includes(name) ? value == null || value instanceof Uint8Array
+  : value === null || typeof value !== "object" || Object.entries(value).every(([name, one]) => hasBytes(one, name));
 const millis = (time: string | bigint) => Number(BigInt(time) / 1_000_000n);
 const text = (hash: Uint8Array | string) => (typeof hash === "string" ? hash : toBase58(hash));
 
@@ -1243,7 +1269,7 @@ export async function checkNumber(hub: Pick<ReturnType<typeof openHub>, "standin
     if (number === next) return;
     if (number < next) throw new Error(`Results with the number ${number} are on Stellar already`);
     // Our server may not have the last ones yet.
-    if (Date.now() > end) throw new Error(`The hub takes results ${next} next, not ${number}`);
+    if (performance.now() > end) throw new Error(`The hub takes results ${next} next, not ${number}`);
   }
 }
 
@@ -1271,14 +1297,14 @@ export async function checkRests(
     // Every operator numbers its own.
     if (record?.delegation === delegation && record.operator === operator) {
       if (record.commits >= number) return;
-      throw new Error(`Commit ${number} of ${delegation} is not on Stellar, which action ${action} rests on`);
+      throw new Unsure(`Commit ${number} of ${delegation} is not on Stellar, which action ${action} rests on`);
     }
     // One of several servers may not have the record yet that another told us of, which is not the same as gone.
     if (simulation!.latestLedger < heard) throw new Error("Stellar's server is behind");
     // Gone home with a commit, unless Stellar said by then that it was taken back.
     const { latestLedger } = simulation!;
     await hear(latestLedger);
-    if (seen.takenBack(delegation) && (await wasTakenBack(hub, operator, delegation, latestLedger)) !== false) throw new Error(`Record ${delegation} was taken back, which action ${action} rests on`);
+    if (seen.takenBack(delegation) && (await wasTakenBack(hub, operator, delegation, latestLedger)) !== false) throw new Unsure(`Record ${delegation} was taken back, which action ${action} rests on`);
   };
   for (const some of groups([...needed], AT_ONCE)) await Promise.all(some.map(check));
 }
@@ -1508,7 +1534,7 @@ export class Seen {
       CREATE TABLE IF NOT EXISTS came (delegation TEXT PRIMARY KEY) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS held (delegation TEXT PRIMARY KEY, app TEXT NOT NULL) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS refused (app TEXT PRIMARY KEY, why TEXT NOT NULL) WITHOUT ROWID;
-      CREATE TABLE IF NOT EXISTS asked (hash TEXT PRIMARY KEY, time INTEGER NOT NULL, height INTEGER NOT NULL, block INTEGER, state TEXT NOT NULL, why TEXT, header TEXT NOT NULL, body TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS asked (hash TEXT PRIMARY KEY, time INTEGER NOT NULL, height INTEGER NOT NULL, block INTEGER, state TEXT NOT NULL, why TEXT, ended INTEGER, header TEXT NOT NULL, body TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS past (height INTEGER PRIMARY KEY, digest TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS note (name TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
     `);
@@ -1567,6 +1593,15 @@ export class Seen {
     this.#write("alike", is ? "yes" : "no");
   }
 
+  /** The newest block of which it signed what players won. */
+  get resultsAt() {
+    return Number(this.#note("resultsAt") ?? 0);
+  }
+
+  set resultsAt(block: number) {
+    this.#write("resultsAt", String(block));
+  }
+
   /** Those signed on Stellar that our engine has still to come to, by block. */
   get states(): [number, string][] {
     return JSON.parse(this.#note("states") ?? "[]");
@@ -1621,22 +1656,34 @@ export class Seen {
   /** Writes down a question before it's checked. What was refused stays so. */
   ask({ header, body, block }: Question) {
     this.#together(() => {
-      this.#db.prepare(`INSERT INTO asked VALUES (?, ?, ?, ?, 'open', NULL, ?, ?) ON CONFLICT DO UPDATE SET
+      this.#db.prepare(`INSERT INTO asked VALUES (?, ?, ?, ?, 'open', NULL, NULL, ?, ?) ON CONFLICT DO UPDATE SET
         time = IIF(state = 'open', time, excluded.time), state = IIF(state = 'refused', state, 'open')`)
         .run(hashOf(body), Date.now(), this.height, Number.isSafeInteger(block) ? block! : null, header, body);
-      for (;;) {
-        const { n, size } = this.#db.prepare("SELECT COUNT(*) AS n, SUM(octet_length(body)) AS size FROM asked").get() as { n: number; size: number };
-        if (n <= MOST_KEPT && size <= MOST_KEPT_BYTES) break;
-        this.#db.prepare("DELETE FROM asked WHERE rowid = (SELECT rowid FROM asked ORDER BY rowid LIMIT 1 OFFSET ?)").run(n >> 1);
-        this.#write("left", String(Number(this.#note("left") ?? 0) + 1));
-      }
+      this.#makeRoom("others");
     });
+  }
+
+  #makeRoom(of: keyof typeof MOST_KEPT) {
+    // One that was open for long is among the newest when it's refused.
+    const [which, order] = of === "refused" ? ["state = 'refused'", "ended, rowid"] : ["state <> 'refused'", "rowid"];
+    for (;;) {
+      const { n, size } = this.#db.prepare(`SELECT COUNT(*) AS n, SUM(octet_length(body)) AS size FROM asked WHERE ${which}`).get() as { n: number; size: number };
+      if (n <= MOST_KEPT[of].n && size <= MOST_KEPT[of].size) break;
+      this.#db.prepare(`DELETE FROM asked WHERE rowid = (SELECT rowid FROM asked WHERE ${which} ORDER BY ${order} LIMIT 1 OFFSET ?)`).run(n >> 1);
+      this.#write("left", String(Number(this.#note("left") ?? 0) + 1));
+    }
   }
 
   /** Says whether that is new. */
   end({ header, body, block }: Question, state: "open" | "refused" | "unknown", why: string) {
-    return !!this.#db.prepare("INSERT INTO asked VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET state = excluded.state, why = excluded.why WHERE state <> 'refused'")
-      .run(hashOf(body), Date.now(), this.height, Number.isSafeInteger(block) ? block! : null, state, why.slice(0, 1000), header, body).changes;
+    const now = Date.now();
+    let isNew = false;
+    this.#together(() => {
+      isNew = !!this.#db.prepare("INSERT INTO asked VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET state = excluded.state, why = excluded.why, ended = excluded.ended WHERE state <> 'refused'")
+        .run(hashOf(body), now, this.height, Number.isSafeInteger(block) ? block! : null, state, why.slice(0, 1000), now, header, body).changes;
+      this.#makeRoom(state === "refused" ? "refused" : "others");
+    });
+    return isNew;
   }
 
   /** It was right after all, too. */
@@ -1657,7 +1704,7 @@ export class Seen {
   /** For whoever asks how it is: what it refused last, how many questions are open, and how many it could not decide on or keep. */
   get unsigned(): Pick<CouncilReport, "refused" | "open" | "left"> {
     const { open, unknown } = this.#db.prepare("SELECT COUNT(*) FILTER (WHERE state = 'open' AND why IS NOT NULL) AS open, COUNT(*) FILTER (WHERE state = 'unknown') AS unknown FROM asked").get() as { open: number; unknown: number };
-    const refused = this.#db.prepare("SELECT why, time FROM asked WHERE state = 'refused' ORDER BY time DESC, rowid DESC LIMIT 1").get() as CouncilReport["refused"];
+    const refused = this.#db.prepare("SELECT why, MAX(time, ended) AS time FROM asked WHERE state = 'refused' ORDER BY 2 DESC, rowid DESC LIMIT 1").get() as CouncilReport["refused"];
     return { refused: refused && { ...refused }, open: open || undefined, left: unknown + Number(this.#note("left") ?? 0) || undefined };
   }
 

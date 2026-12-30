@@ -13,7 +13,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { contract, Keypair, StrKey } from "@stellar/stellar-sdk";
 import { isAtWork, NETWORKS, openHub } from "@flyby/sdk";
 import { heardUpTo } from "../src/bridge.ts";
-import { ASKED_BY, askCouncil, type Claim, type Sent } from "../src/council.ts";
+import { ASKED_BY, askCouncil, type Claim, refusedLately, type Sent } from "../src/council.ts";
 import { Journal } from "../src/journal.ts";
 import { Contradiction, blocksIn, whole, Arrivals, checkClock, checkNumber, checkOrder, checkRests, countAlong, keptState, keyIn, Marks, runAgain, Seen, startMember, takeKey, unsignedIn } from "../src/member.ts";
 import { checkEngine, FORGETS } from "../src/node.ts";
@@ -168,13 +168,13 @@ test("a Stellar server that is a ledger behind has not forgotten anything", asyn
 });
 
 test("a call our own engine had no room for is not held against the operator", async (t) => {
-  let kind = "", busy = Infinity;
+  let kind = "", busy = Infinity, isStuck = false;
   const taken: string[] = [];
   const engine = createServer(async (request, response) => {
     let body = "";
     for await (const part of request) body += part;
     const answers = JSON.parse(body).map(({ id, method, params }: any) =>
-      ({ jsonrpc: "2.0", id, ...((method === "sendTransaction" && busy-- > 0) || !taken.push(params.signedTransaction ?? method) ? { error: { code: -1, message: kind, data: { kind } } } : { result: {} }) }));
+      ({ jsonrpc: "2.0", id, ...((method === "sendTransaction" ? busy-- > 0 : isStuck) || !taken.push(params.signedTransaction ?? method) ? { error: { code: -1, message: kind, data: { kind } } } : { result: {} }) }));
     response.end(JSON.stringify(answers));
   }).listen(0, "127.0.0.1");
   await once(engine, "listening");
@@ -190,6 +190,12 @@ test("a call our own engine had no room for is not held against the operator", a
   busy = 2;
   await runAgain({ getBlockByHeight: async () => block } as never, url(), [{ ...block, calls: ["0x01", "0x02", "0x03"] }], 1);
   assert.deepEqual(taken.splice(0), ["0x03", "0x01", "0x02", "dev_produceBlock"]);
+  // Nor is a block that it failed to make, whose calls are then in the next one.
+  [kind, isStuck, busy] = ["backendTimeout", true, 0];
+  for (const calls of [["0x01"], []]) {
+    await assert.rejects(runAgain(client as never, url(), [block, { ...block, height: 3, calls }], 1), (e: Error) => /did not make a block/.test(e.message) && e.constructor.name === "Unfit");
+  }
+  [isStuck, busy] = [false, Infinity];
   busy = Infinity;
   for (kind of ["transactionInvalid", "transactionRejected"]) await assert.rejects(run, { message: /comes out differently: the calls .* are not the ones in its own hash/, doubt: "garbled" });
   block.txsHash = "other";
@@ -662,17 +668,43 @@ test("what a member didn't sign is kept: the first, the newest, and how many the
   ask(2);
   assert.equal(seen.open(0, Date.now() + 1).length, 1);
   ask(2, "unknown");
-  for (let i = 3; i < 1010; i++) ask(i, "refused");
+  for (let i = 3; i < 1010; i++) ask(i, "unknown");
   seen.close();
   seen = new Seen(join(root, "seen.db"));
   const kept = unsignedIn(root);
-  assert.deepEqual([kept.length, kept[0]!.why, kept[0]!.header, kept[1]!.is, kept.at(-1)!.body], [1000, "why 0", "signed 0", "unknown", "question 1009"]);
-  assert.partialDeepStrictEqual(seen.unsigned, { refused: { why: "why 1009" }, left: 1 + 9 });
+  assert.deepEqual([kept.length, kept[0]!.why, kept[0]!.header, kept[1]!.is, kept.at(-1)!.body], [1001, "why 0", "signed 0", "unknown", "question 1009"]);
+  assert.equal(seen.unsigned.left, 1008);
   // Large ones have less room.
   for (let i = 0; i < 70; i++) seen.ask({ header: "x", body: `${i} `.padEnd(1_000_000, "x") });
   const large = unsignedIn(root);
-  assert(large.reduce((sum, { body }) => sum + body.length, 0) <= 64_000_000);
-  assert.deepEqual([large[0]!.body, large.at(-1)!.body.slice(0, 3)], ["question 0", "69 "]);
+  assert(large.reduce((sum, { body }) => sum + body.length, 0) <= 64_000_100);
+  assert.deepEqual([large[0]!.body, large[1]!.body, large.at(-1)!.body.slice(0, 3)], ["question 0", "question 2", "69 "]);
+  // What was refused is not pushed out by any of these, only by more of its kind, and never the first and the newest.
+  assert.equal(seen.unsigned.refused!.why, "why 0");
+  for (let i = 2000; i < 2150; i++) ask(i, "refused");
+  const refusals = unsignedIn(root).filter(({ is }) => is === "refused");
+  assert.deepEqual([refusals.length, refusals[0]!.body, refusals.at(-1)!.body], [100, "question 0", "question 2149"]);
+  assert.equal(seen.unsigned.refused!.why, "why 2149");
+  seen.close();
+});
+
+test("a request that is refused long after it was asked is news then", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-later-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const seen = new Seen(join(root, "seen.db"));
+  const { now } = Date, asked = now() - 90_000_000;
+  const clock = t.mock.method(Date, "now", () => asked);
+  for (let i = 0; i < 60; i++) seen.ask({ header: "h", body: `early ${i}` });
+  clock.mock.restore();
+  for (let i = 0; i < 150; i++) seen.end({ header: "h", body: `late ${i}` }, "refused", "Wrong");
+  await sleep(5);
+  seen.end({ header: "h", body: "early 30" }, "refused", "No such cash-out");
+  const { refused } = seen.unsigned;
+  assert.equal(refused!.why, "No such cash-out");
+  assert(refusedLately({ refused } as never));
+  const kept = unsignedIn(root).find(({ body }) => body === "early 30")!;
+  assert.equal(kept.at, new Date(asked).toISOString());
+  assert(now() - Date.parse(kept.refusedAt!) < 60_000);
   seen.close();
 });
 
@@ -1025,7 +1057,7 @@ test("a member signs results only for the hub's next number", async () => {
   let number = 4n;
   let asked = 0;
   const hub = { standing: async () => (asked++, { result: { number, closed: false } }) };
-  const check = (of: bigint, ms = 0) => checkNumber(hub as never, 1, of, Date.now() + ms);
+  const check = (of: bigint, ms = 0) => checkNumber(hub as never, 1, of, performance.now() + ms);
   await check(5n);
   await assert.rejects(check(4n, 60_000), /the number 4 are on Stellar already/);
   await assert.rejects(check(6n, -1), /The hub takes results 5 next, not 6/);
