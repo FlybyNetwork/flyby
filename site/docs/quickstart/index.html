@@ -12,7 +12,7 @@
 <section id="what-you-need">
 <h2>Requirements</h2>
 <p>A Mac, Linux on x86-64, or Windows with Ubuntu inside it. 2&nbsp;GB of free memory, 2 processor threads and 10&nbsp;GB of free disk are enough.</p>
-<p>You need Node 22.18 or newer, <a href="https://rustup.rs">Rust</a> 1.96 or newer, and the <a href="https://developers.stellar.org/docs/tools/cli/install-cli"><code>stellar</code> tool</a>, version 30 or newer. <a href="/docs/first-app/#tools">A few lines</a> get what's missing.</p>
+<p>You need Node 22.18 or newer, <a href="https://rustup.rs">Rust</a> 1.96 or newer with <code>rustup target add wasm32v1-none</code>, and the <a href="https://developers.stellar.org/docs/tools/cli/install-cli"><code>stellar</code> tool</a>, version 30 or newer. <a href="/docs/first-app/#tools">A few lines</a> get what's missing.</p>
 <details>
 <summary>Each system, and what we tried</summary>
 <p>Work in a project of your own, or in a copy of <a href="https://github.com/FlybyNetwork/flyby">our repository</a>, which also has the session and every app. Flyby isn't on npm or crates.io, so the commands below use our own addresses.</p>
@@ -173,7 +173,7 @@ await (await counter.request_undelegation({ user: user.publicKey() })).signAndSe
 <pre data-name="Your own app"><code>npm run new -- garden
 npm run contracts -- garden
 npm run dev -w @flyby/garden</code></pre>
-<p>Keep <code>npm start</code> running meanwhile, and run the second line again after you change a contract. It starts as a working counter. <a href="/docs/first-app/">Your first app</a> changes it step by step, and then you can <a href="/docs/online/">put it online</a>. If you have a Soroban contract already, <a href="/docs/from-soroban/">lend one of its records</a>.</p>
+<p>Its contracts need <a href="#what-you-need">Rust and the <code>stellar</code> tool</a>. Keep <code>npm start</code> running meanwhile, and run the second line again after you change a contract. It starts as a working counter. <a href="/docs/first-app/">Your first app</a> changes it step by step, and then you can <a href="/docs/online/">put it online</a>. If you have a Soroban contract already, <a href="/docs/from-soroban/">lend one of its records</a>.</p>
 </section>
 
 <section id="help">
