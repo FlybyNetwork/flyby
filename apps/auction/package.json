@@ -5,7 +5,7 @@
   "license": "Apache-2.0",
   "scripts": {
     "house": "node house/main.ts",
-    "dev": "node deploy.ts --replace && vite --host 127.0.0.1 --port 5180",
+    "dev": "(node deploy.ts --replace || test $? = 3) && vite --host 127.0.0.1 --port 5180",
     "build": "vite build",
     "test": "node --experimental-test-module-mocks --test \"src/*.test.ts\" \"house/*.test.ts\""
   },

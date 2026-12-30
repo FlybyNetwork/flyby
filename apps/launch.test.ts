@@ -36,7 +36,7 @@ let ahead = 0;
 const real = Date.now;
 Date.now = () => real() + ahead;
 mock.module("node:timers/promises", { namedExports: { setTimeout: async (ms: number) => void (ahead += ms) } });
-mock.module("@flyby/sdk", { namedExports: { ...sdk, uploadCode: async () => "hash", openRpc: () => ({ getLatestLedger: async () => ({ sequence: 0 }), getContractData: async () => toldOf(createHash("sha256").update(code("stellar/flyby_dice.wasm")).digest("hex")) }), openHub: () => ({ held: async () => ({ result: { records: 0 } }), url: async () => ({ result: undefined }), record: async () => (looked(), { result: record }) }), openFlyby: async () => flyby, deploy: async () => canDeploy ? address(3) : Promise.reject(new Error("no session")), lasting: async () => {} } });
+mock.module("@flyby/sdk", { namedExports: { ...sdk, uploadCode: async () => "hash", openRpc: () => ({ getSACBalance: async () => ({}), getLatestLedger: async () => ({ sequence: 0 }), getContractData: async () => toldOf(createHash("sha256").update(code("stellar/flyby_dice.wasm")).digest("hex")) }), openHub: () => ({ held: async () => ({ result: { records: 0 } }), url: async () => ({ result: undefined }), record: async () => (looked(), { result: record }) }), openFlyby: async () => flyby, deploy: async () => canDeploy ? address(3) : Promise.reject(new Error("no session")), lasting: async () => {} } });
 /** What players still have in the old contract. */
 let left: string | undefined;
 let hasBets = false, holdsMoney = true;
@@ -233,4 +233,20 @@ test("a full session gets no record, and one that it sent back is lent again by 
   flyby.arrived = was.arrived;
   assert.equal((await again(saved)).stopped, undefined);
   assert.deepEqual([sent, saved.lent], [["join", "join"], true]);
+});
+
+test("what a setup says to run for a contract that was kept keeps it, and what replaces it too says so", async (t) => {
+  const { said, wrong } = heard(t);
+  const HINT = "To leave it to them there";
+  const saved: Kept & { kept?: boolean } = { ...OLD, kept: true };
+  left = "2 bets are open";
+  await assert.rejects(again(saved, undefined, "--replace"), /^Error: exit$/);
+  assert.match(wrong.pop()!, new RegExp(`${HINT}, .* --keep-stellar --leave-open$`));
+  await again(saved, undefined, "--keep-stellar", "--leave-open");
+  const kept = `${HOME} on Stellar was kept until now`;
+  assert.deepEqual([saved.app, saved.kept, said.some((line) => line.startsWith(kept))], [toBase58(address(3)), true, false]);
+  Object.assign(saved, { hash: "of newer code", code: "of newer code" });
+  await again(saved, undefined, "--replace", "--leave-open");
+  assert(!saved.kept);
+  assert(said.some((line) => line.startsWith(kept)));
 });
