@@ -159,7 +159,9 @@ test("the search finds a page by its words, best first", () => {
 test("without the diff, the offer's contract is Stellar's example again", () => {
   const at = mkdtempSync(join(tmpdir(), "flyby-offer-")), diff = join(root, "evidence/single-offer.diff");
   try {
-    cpSync(join(root, "apps/offer/stellar"), at, { recursive: true, filter: (path) => !/\/(LICENSE|target|test_snapshots)$/.test(path) });
+    const from = join(root, "apps/offer/stellar");
+    const ours = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: from, encoding: "utf8" }).split("\0");
+    for (const file of ours) if (file && file !== "LICENSE") cpSync(join(from, file), join(at, file));
     execFileSync("git", ["apply", "-R", diff], { cwd: at });
     const files = readdirSync(at, { recursive: true, encoding: "utf8" }).filter((file) => statSync(join(at, file)).isFile()).sort();
     // As in single_offer at 2c482d3e of github.com/stellar/soroban-examples.

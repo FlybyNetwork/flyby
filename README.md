@@ -20,8 +20,8 @@ It's an unaudited prototype on testnet, and [one operator has to be trusted](#tr
   would take about 4 minutes at one a ledger. Fees are low on Stellar already. What a session saves is time.
 - **Instead of your own server:** the rules are a public contract, [anyone can run a session's blocks again](https://flyby.network/docs/council/#witness)
   in its first seven days, and a contract on Stellar holds the money. You still have to trust the operator. [The three ways compared](https://flyby.network/use/#compare)
-- **With a contract you already have:** one of Stellar's examples sends its prices to a session with [149 lines added and 1 removed](evidence/single-offer.diff),
-  and its own test still passes. The contract for the session has 120 lines, and 42 of them are new. [Do the same with yours](https://flyby.network/docs/from-soroban/)
+- **With a contract you already have:** one of Stellar's examples sends its prices to a session with 149 lines added and 1 removed in the contract,
+  and its own test still passes ([the diff](evidence/single-offer.diff), which also has the new tests and two dependencies). The contract for the session has 120 lines, and 42 of them are new. [Do the same with yours](https://flyby.network/docs/from-soroban/)
 
 **Exchange**, [our order book for XLM](https://exchange.flyby.network), is the app to look at first. Say you move your offers four times a second.
 On Stellar 1 in 20 of those moves can take effect before the next one, and in a session all of them can, while few others trade. From a home an offer took
@@ -149,8 +149,8 @@ Our public session's contracts, [as it names them now](live/contracts.ts):
   token than was deposited with it. An app's contract on Stellar can [refuse what breaks its rules](https://flyby.network/docs/stellar/#check).
 - If the operator signs alone, whoever steals its key can take every deposit, unless there's [a limit for each day](https://flyby.network/docs/operator/#owner).
   Our public session has none, [as a stranger could use it up](https://flyby.network/security/limits/#pause).
-- If it goes silent, players can take out their tokens [about a day after asking](https://flyby.network/leave/), as of the results that it
-  posts every five minutes. Our apps' contracts can take their records back about an hour after asking, as of the last commit. [Sealed
+- If it goes silent, players who saved the key file from the app can take out their tokens [about a day after asking](https://flyby.network/leave/),
+  as of the results that it posts every five minutes. Our apps' contracts can take their records back about an hour after asking, as of the last commit. [Sealed
   bids](https://flyby.network/docs/templates/auction/#limits) can only once the operator is closed. [We tried it](evidence/README.md#the-way-out).
 
 [The main points on one page](https://flyby.network/security/), [all known limits](https://flyby.network/security/limits/), and

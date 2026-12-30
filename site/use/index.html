@@ -33,7 +33,7 @@
 
       <section id="existing">
         <h2>A contract you already have</h2>
-        <p><strong>149 lines added, 1 removed, and its own test still passes.</strong> That's what the contract needed to send the prices of <a href="https://github.com/stellar/soroban-examples/tree/2c482d3eafba836731fcde04569bf07aeac0aeaa/single_offer">single_offer</a>, one of Stellar's example contracts, to a session and back. The tokens never leave Stellar. It also has two more dependencies, one of them for tests. <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/single-offer.diff">See the diff</a></p>
+        <p><strong>149 lines added, 1 removed, and its own test still passes.</strong> That's what the contract needed to send the prices of <a href="https://github.com/stellar/soroban-examples/tree/2c482d3eafba836731fcde04569bf07aeac0aeaa/single_offer">single_offer</a>, one of Stellar's example contracts, to a session and back. The tokens never leave Stellar. It also has two more dependencies, one of them for tests. <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/single-offer.diff">See the diff</a>, which also has the new tests</p>
         <p>You also write a contract for the session, and the page. Here that contract has 120 lines, and 42 of them are new. <a href="/docs/from-soroban/">Do the same with yours, step by step</a></p>
       </section>
 
@@ -48,14 +48,14 @@
             <tr><td>Transactions on Stellar</td><td data-in="Stellar">50</td><td data-in="Your server">1</td><td data-in="Flyby">2, and 2 more to bring the record home</td></tr>
             <tr><td>Who can check the changes</td><td data-in="Stellar">Stellar's validators check each one</td><td data-in="Your server">You</td><td data-in="Flyby">Anyone can <a href="/docs/council/#witness">run the blocks again</a>, in a session's first seven days</td></tr>
             <tr><td>Who holds the money</td><td data-in="Stellar">A contract</td><td data-in="Your server">You, or a contract that pays when you say so</td><td data-in="Flyby">A contract, and a payout needs the operator's signature</td></tr>
-            <tr><td>If it goes silent</td><td data-in="Stellar">Nothing changes, as there's no operator</td><td data-in="Your server">Your users depend on you</td><td data-in="Flyby"><a href="/security/#way-out">Records can be taken back</a> about an hour after asking, if your contract is written for it. Whoever has their key can take out their tokens about a day after asking. Both are as last saved on Stellar</td></tr>
+            <tr><td>If it goes silent</td><td data-in="Stellar">Nothing changes, as there's no operator</td><td data-in="Your server">Your users depend on you</td><td data-in="Flyby"><a href="/security/#way-out">Records can be taken back</a> about an hour after asking, if your contract is written for it. Whoever saved the key file from the app can take out their tokens about a day after asking. Both are as last saved on Stellar</td></tr>
             <tr><td>What you write</td><td data-in="Stellar">One contract and the page</td><td data-in="Your server">The server, the page, sign-in and payouts</td><td data-in="Flyby">Two contracts and the page. The SDK has deposits and withdrawals, and <a href="/docs/templates/">five templates</a> bring sign-in</td></tr>
             <tr><td>Real money</td><td data-in="Stellar">Yes</td><td data-in="Your server">Yes</td><td data-in="Flyby">Not yet: testnet only, and no outside audit so far</td></tr>
           </tbody>
         </table>
         </div>
         <p id="trust">You still have to trust the operator. It could <a href="/security/#operator">commit a wrong state or pay deposits out wrongly</a>.</p>
-        <p>Fees are low on Stellar already. What a session saves is time. An offer in Stellar's own order book <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/offers.txt">cost 0.00001 XLM</a>, and locking a small record for a session <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/fees.txt">0.08 to 0.11</a>, both on testnet.</p>
+        <p>Fees are low on Stellar already. What a session saves is time. An offer in Stellar's own order book <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/offers.txt">cost 0.00001 XLM</a>, and locking a small record for a session <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/fees.txt">0.08 to 0.11</a>, both on testnet. The first lock of new contract code costs more: <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/fees.txt">2.75 for our counter's</a>.</p>
       </section>
 
       <section id="quoting">
