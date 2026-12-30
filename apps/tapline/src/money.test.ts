@@ -19,7 +19,7 @@ class WalletError extends Error {}
 /** Apart from the others, which end with each test. */
 const modules = new (mock.constructor as new () => typeof mock)();
 modules.module("@flyby/sdk", { namedExports: { ...sdk, lasting: async () => {}, needsMemo: async () => false, openHub: () => ({ paid: async () => ({ result: 10n ** 18n }) }) } });
-modules.module("../../trust.ts", { namedExports: { CONFIRM: "Confirm it with your passkey", NEEDED_MS: 10_000, tied: () => 0n, inTime: (answer: unknown) => answer, isXlm: (_net: unknown, token: string) => token === "XLM", heldThere: async () => 0n, entryOf: async () => undefined, isTrusting: async () => true, roomFor: async () => undefined, payable: () => world.pay() } });
+modules.module("../../trust.ts", { namedExports: { CONFIRM: "Confirm it with your passkey", NEEDED_MS: 10_000, tied: () => 0n, inTime: (answer: unknown) => answer, isXlm: (_net: unknown, token: string) => token === "XLM", heldThere: async () => 0n, entryOf: async () => undefined, isTrusting: async () => true, checkFrozen: async () => {}, roomFor: async () => undefined, payable: () => world.pay() } });
 // It would ask for names for as long as the test runs.
 modules.module("../../names.ts", { namedExports: { ...await import("../../names.ts"), playAs() {} } });
 modules.module("../../passkey.ts", { namedExports: {

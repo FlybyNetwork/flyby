@@ -37,6 +37,7 @@ const MEANS: [said: RegExp, means: string][] = [
   [/cannot say whether/, "We don't know yet whether it went through. Look at what you have before you try again."],
   [/balance is too low/, "Your account on Stellar has too little for that. Try a smaller amount."],
   [/has a frozen trustline|the account may not use it/, `${FROZEN} Nothing was sent.`],
+  [/the hub (may not use it|has too little of it)/, "The hub on Stellar can't move this coin now: its issuer has frozen it there, or the hub has too little of it. Another account doesn't change that. Try again later."],
   [/no trustline/, "Your account on Stellar can't hold this token yet. Try again, and approve it in your wallet."],
 ];
 

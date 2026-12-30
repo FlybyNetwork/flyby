@@ -7,7 +7,7 @@ import { blocksIn, type Client, connect, FaucetEmpty, gas, isCrowded, NoAnswer, 
 import { type MessageSigner, signKey } from "./keys.ts";
 import { ANSWER_MS, type Reach, reachOf } from "./reach.ts";
 import {
-  addressOf, checkAllowed, checkHub, checkPayee, clientOptions, type ContractSigner, fromEngine, isCall, isLocked, type Kept, lateBy, needsMemo, openHub, openRpc, sendSurely, signFor, trustlineTrouble, type StellarNetwork,
+  addressOf, checkAllowed, checkPayee, checkTransfer, clientOptions, type ContractSigner, fromEngine, isCall, isLocked, type Kept, lateBy, needsMemo, openHub, openRpc, sendSurely, signFor, trustlineTrouble, type StellarNetwork,
   type StellarSigner, toEngine,
 } from "./stellar.ts";
 
@@ -429,7 +429,7 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
         await takes();
         const timeoutInSeconds = seconds + (await lateBy(openRpc(network)));
         const tx = await hub.deposit(args, { ...clientOptions(network, payer), timeoutInSeconds });
-        checkHub(tx);
+        await checkTransfer(network, tx, token);
         checkAllowed(tx, token, args.from, status.hub, amount);
         return signFor(tx, from);
       };

@@ -120,6 +120,19 @@ test("a trustline approved before a reload goes on without asking again", async 
   assert.deepEqual(seen, { made: 0, sent: 1, asked: 1 });
 });
 
+test("a trustline that was approved before a reload, and is gone again, is asked for anew", async () => {
+  const seen = stellar(), owner = wallet(seen);
+  mock.method(rpc.Server.prototype, "getTransaction", async () => { throw new Error("the page was closed"); }, { times: 1 });
+  await assert.rejects(trust(net, owner, token), /page was closed/);
+  const { getLedgerEntries } = rpc.Server.prototype;
+  // It landed, and its owner has removed it since.
+  mock.method(rpc.Server.prototype, "getLedgerEntries", async function (this: rpc.Server, key: xdr.LedgerKey) {
+    return key.type === "trustline" && seen.asked < 2 ? { entries: [], latestLedger: 1 } : getLedgerEntries.call(this, key);
+  });
+  await trust(net, owner, token);
+  assert.equal(seen.asked, 2);
+});
+
 test("a trustline that landed isn't asked for again while Stellar's server is a ledger behind", async () => {
   const seen = stellar();
   const owner = wallet(seen);

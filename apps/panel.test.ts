@@ -16,7 +16,7 @@ import { know, refuse, type Who } from "./who.ts";
 const { TOKEN } = sdk;
 const [me, friend, other] = [1, 2, 3].map(() => Keypair.random().publicKey()) as [string, string, string];
 /** Stellar: whether it answers, what the player has there, what the hub has paid, and what it says of other accounts. */
-const fresh = () => ({ isDown: false as boolean | "but for locks and memos", lacks: "", there: 70n * TOKEN, paid: 0n, has: true, isFrozen: false, room: 1000n * TOKEN as bigint | undefined, memo: false, canLeave: false, due: 0n, dues: {} as Record<string, bigint>, asked: [] as string[], ready: undefined as undefined | (() => Promise<void>) });
+const fresh = () => ({ isDown: false as boolean | "but for locks and memos", lacks: "", there: 70n * TOKEN, paid: 0n, has: true, isFrozen: false, room: 1000n * TOKEN as bigint | "frozen" | undefined, memo: false, canLeave: false, due: 0n, dues: {} as Record<string, bigint>, asked: [] as string[], ready: undefined as undefined | (() => Promise<void>) });
 let stellar = fresh();
 const answer = <T>(give: () => T) => async () => {
   if (stellar.isDown) throw new Error("429");
@@ -39,7 +39,7 @@ mock.module("./trust.ts", { namedExports: {
     await (stellar.ready ? stellar.ready() : real.payable(...how));
     return how[1].how === "wallet" && !real.isXlm(how[0], how[2]) ? answer(() => stellar.room)().catch(() => undefined) : undefined;
   },
-  isTrusting: (_net: unknown, to: string, token: string, sum: bigint) => answer(() => stellar.asked.push(token) && to !== stellar.lacks && (token === XLM ? stellar.has : stellar.room !== undefined && stellar.room >= sum))(),
+  isTrusting: (_net: unknown, to: string, token: string, sum: bigint) => answer(() => stellar.asked.push(token) && to !== stellar.lacks && (token === XLM ? stellar.has : typeof stellar.room === "bigint" && stellar.room >= sum))(),
   entryOf: answer(() => (stellar.has ? { balance: stellar.there, numSubEntries: 0, thresholds: { toBytes: () => [1, 0, 0, 0] }, signers: [], ext: { type: "v0" } } : undefined)),
 } });
 const { notRefused, onlyTheirs } = await import("./passkey.ts");
@@ -888,6 +888,13 @@ test("what an account can't take yet is said to wait, with a way to let it in", 
   await press("Let my account take it");
   await turns();
   assert.match(page.status(), /^Stellar doesn't show yet that your account can take it\. If that stays so, whoever issues this coin has to allow your account first\.$/);
+  // Nothing they could approve ends a freeze.
+  stellar.room = "frozen";
+  await later();
+  assert.ok(says(/\$50\.00 is waiting for your account, as the issuer of this coin has frozen it there or doesn't let that account hold it\. Only the issuer can change that\./));
+  assert.ok(!says(/Let my account take it/));
+  stellar.room = undefined;
+  await later();
   stellar.ready = async () => { stellar.room = 1000n * TOKEN; };
   await press("Let my account take it");
   await turns();

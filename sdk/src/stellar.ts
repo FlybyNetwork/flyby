@@ -197,9 +197,10 @@ export function openHub(net: StellarNetwork, contractId: string, key?: Keypair |
 /** What keeps an account from being paid a token: it has no trustline, its issuer has frozen that or not allowed it yet, its trustline has no
  * room, or there is no account and less than the 1 XLM that opens one. */
 export type Trouble = "missing" | "frozen" | "full" | "reserve";
-const TOKEN_ERRORS: Record<number, [why: string, kind: Trouble]> = {
-  10: ["the balance is too low", "full"], 11: ["the account may not use it", "frozen"], 13: ["the account has no trustline for it", "missing"],
-  14: ["there is no account yet, and it takes 1 XLM or more to open it", "reserve"],
+const TOKEN_ERRORS: Record<number, [why: string, kind?: Trouble]> = {
+  // Either side's, so `checkTransfer` asks which.
+  10: ["the balance is too low"], 11: ["the account or the hub may not use it"],
+  13: ["the account has no trustline for it", "missing"], 14: ["there is no account yet, and it takes 1 XLM or more to open it", "reserve"],
 };
 
 /** The number of the error that a contract refused the call with, if one did. */
@@ -232,7 +233,7 @@ export async function trustlineTrouble(net: StellarNetwork, token: string, accou
 /** Whether an account has no trustline for a token that it could be paid with. See `trustlineTrouble` for why, and how long it takes. */
 export const lacksTrustline = async (net: StellarNetwork, token: string, account: string) => !!(await trustlineTrouble(net, token, account));
 
-/** Throws why Stellar would refuse the call, by the name of the hub's error if it is one. A token's has its `Trouble` in `kind`. */
+/** Throws why Stellar would refuse the call, by the name of the hub's error if it is one. A token's has its `Trouble` in `kind`, if it's surely the account's. */
 export function checkHub({ simulation, result, options }: contract.AssembledTransaction<contract.Result<unknown>>) {
   // The library's own message comes from the contract's comments, and these have none.
   const error = simulation && "error" in simulation ? simulation.error : "";
@@ -242,11 +243,31 @@ export function checkHub({ simulation, result, options }: contract.AssembledTran
   const by = refused?.contractId && StrKey.encodeContract(Uint8Array.from(String(refused.contractId).match(/../g)!, (byte) => parseInt(byte, 16)));
   if (by && by !== options.contractId) {
     const [why, kind] = TOKEN_ERRORS[code] ?? [`error ${code}`];
-    throw Object.assign(new Error(`The token refused: ${why}`, { cause: error }), { kind });
+    throw Object.assign(new Error(`The token refused: ${why}`, { cause: error }), { code, kind });
   }
   const known = HUB_ERRORS[code as keyof typeof HUB_ERRORS];
   if (known) throw new Error(`The hub refused: ${known.message}`, { cause: error });
   result.unwrap();
+}
+
+/** The same for a call that moves a token to or from the hub. The token has the same errors for both, so it is asked whether the hub can move it.
+ * `pays` is how much the hub would pay, and undefined if it is paid. */
+export async function checkTransfer(net: StellarNetwork, tx: contract.AssembledTransaction<contract.Result<unknown>>, token: string, pays?: bigint) {
+  try {
+    checkHub(tx);
+  } catch (e) {
+    const { code } = e as { code?: number };
+    if (code !== 11 && (code !== 10 || pays === undefined)) throw e;
+    const ask = async <T>(method: string) => (await contract.AssembledTransaction.build<T>({
+      ...readOptions(net), contractId: token, method, args: [new Address(tx.options.contractId).toScVal()], parseResultXdr: scValToNative,
+    })).result;
+    const [isFree, has] = await Promise.all([ask<boolean>("authorized"), pays === undefined ? 0n : ask<bigint>("balance")]).catch(() => []);
+    const refused = (why: string, kind?: Trouble) => Object.assign(new Error(`The token refused: ${why}`, { cause: e }), { kind });
+    if (isFree === undefined || has === undefined) throw refused("Stellar doesn't say whether that is the account's fault or the hub's");
+    if (!isFree) throw refused("the hub may not use it");
+    if (has < (pays ?? 0n)) throw refused("the hub has too little of it");
+    throw code === 11 ? refused("the account may not use it", "frozen") : refused("the account's trustline has no room for it", "full");
+  }
 }
 
 /** Has a call signed and returns it. A wallet may be on another account or network,

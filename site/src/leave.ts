@@ -28,11 +28,12 @@ const whyRest = (e: unknown) => forRest(e instanceof WalletError ? DECLINED : wh
 type Failed = Leaving["failed"][number];
 const TROUBLES: Record<NonNullable<Failed["kind"]>, string> = {
   missing: "Your account can't hold it yet. Add a trustline for it in your wallet, then come back.",
-  frozen: `${FROZEN} Your own money can go to another account of yours.`,
+  frozen: FROZEN,
   full: "Your account has a limit for it that is too low. Raise the limit in your wallet, then come back.",
   reserve: TOO_SMALL,
 };
-const whyFailed = ({ why, kind }: Failed) => (kind ? `${TROUBLES[kind]}${/waits there/.test(why) ? ` ${KEPT}` : ""}` : whyRest(new Error(why)));
+const whyFailed = ({ why, kind }: Failed) =>
+  kind ? `${TROUBLES[kind]}${/waits there/.test(why) ? ` ${KEPT}` : kind === "frozen" ? " Your own money can go to another account of yours." : ""}` : whyRest(new Error(why));
 
 /** An address without an account that the player was told of: the next press means it. */
 let meant = "";

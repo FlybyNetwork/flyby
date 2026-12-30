@@ -139,8 +139,8 @@ export async function trust(net: StellarNetwork, owner: Keypair | StellarSigner,
   };
   await inTime(look(), NEEDED_MS).catch(() => {});
   if (room === "frozen") throw frozen(isWithdrawal);
-  // It may be there and frozen.
-  if (room === undefined) throw new Told(`You approved it, but Stellar doesn't show it on your account yet${isWithdrawal ? ", so nothing was sent" : ""}. Try again in a moment.`);
+  // A new one may be there and frozen. One that was approved long ago may be gone again, and is asked for anew.
+  if (room === undefined && !line && !isLeft) throw new Told(`You approved it, but Stellar doesn't show it on your account yet${isWithdrawal ? ", so nothing was sent" : ""}. Try again in a moment.`);
   if (isLeft) await trust(net, owner, token, asks, isWithdrawal);
 }
 

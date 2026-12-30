@@ -10,7 +10,7 @@ import { neverPaid, SILENT, whyLate } from "./payouts.ts";
 import { amountOf, Before, type Coin, Elsewhere, hasEnd, isUnknown, NoWord, type Out, Purse, stillComing, sumOf, unsent } from "./purse.ts";
 import { addressIn, canReceive, OPENS_IT } from "./recipient.ts";
 import { el, NotSignedIn, pageOf, type SignIn, txPage } from "./signin.ts";
-import { checkFrozen, CONFIRM, inTime, isTrusting, payable } from "./trust.ts";
+import { checkFrozen, CONFIRM, inTime, isTrusting, isXlm, payable, roomFor } from "./trust.ts";
 import { saveWayOut } from "./wayout.ts";
 import { brief, isKnown, isRefused, know } from "./who.ts";
 import { forRest } from "./why.ts";
@@ -87,7 +87,8 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
   /** Whether a deposit was on its way when this was drawn last. */
   let isComing = false;
   /** What is on its way to an account that can't take it yet, by coin and account. */
-  const waiting = new Set<string>(), keyOf = (out: Out) => `${purse.tokenOf(out)} ${out.to}`;
+  /** What can't be paid yet, and whether that is because it's frozen there. */
+  const waiting = new Map<string, boolean>(), keyOf = (out: Out) => `${purse.tokenOf(out)} ${out.to}`;
   /** What the session said of itself last, or nothing if it didn't answer, and which look that was. */
   let [session, told]: [Parameters<typeof whyLate>[0] | undefined, number] = [{}, 0];
   /** The newest read of Stellar counts, whichever answer comes last. */
@@ -323,7 +324,7 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     /** What the panel says of one right now isn't said again beside it. */
     const all = purse.all.filter((out) => !purse.from(out) || !hasEnd(out) || out.isOver), said = all.find((out) => status.textContent === endOf(out));
     const { lost } = purse;
-    const text = [...coming.map(([{ symbol }, sum]) => `${sum} ${symbol}`), ...behind(), JSON.stringify(all.map((out) => [out, purse.isLost(out), isWaiting(out), onWay(out), purse.isUnkept(out)])), said?.id, ...lost.map(({ place }) => place), ...purse.before.map((old) => `${old.canLeave} ${old.hasFile} ${old.due && [old.due, ...old.older.map(({ sums }) => sums)].map(sumsOf)}`)].join();
+    const text = [...coming.map(([{ symbol }, sum]) => `${sum} ${symbol}`), ...behind(), JSON.stringify(all.map((out) => [out, purse.isLost(out), isWaiting(out) && waits(out), onWay(out), purse.isUnkept(out)])), said?.id, ...lost.map(({ place }) => place), ...purse.before.map((old) => `${old.canLeave} ${old.hasFile} ${old.due && [old.due, ...old.older.map(({ sums }) => sums)].map(sumsOf)}`)].join();
     if (moves.dataset.now === text) return;
     moves.dataset.now = text;
     moves.replaceChildren(...coming.map(([{ symbol }, sum]) => el("li", {}, `You approved ${amountOf(sum, symbol)} from Stellar. It isn't here yet.`)), ...behind().map((text) => el("li", {}, `${text} is still under keys that you had before. This page brings it here, and tries again each time it loads.`)), ...all.filter((out) => !purse.from(out)).map(row), ...purse.before.flatMap((old) => [...linesOf(old), ...all.filter((out) => purse.from(out) === old).map(row), ...lost.filter((one) => one.old === old).map(lostRow)]));
@@ -336,7 +337,7 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
       const unkept = purse.isUnkept(out) && !hasEnd(out) ? "This browser has no room to keep this line, so it's gone once you reload or close the page. What was sent arrives all the same. " : "";
       const look: (string | Node)[] = !isTestnet || !(out.isPaid || purse.isLost(out) || isNameless) ? [] : [out.tx ? link(txPage(out.tx), "See the transaction") : link(pageOf(out.to), "See the account")];
       if (isWaiting(out) && out.to !== me.account) look.push(link(pageOf(out.to), "See the account"));
-      if (isWaiting(out) && out.to === me.account) look.push(el("button", { type: "button", className: "money-link", onclick: () => void at(async () => {
+      if (isWaiting(out) && out.to === me.account && !isFrozen(out)) look.push(el("button", { type: "button", className: "money-link", onclick: () => void at(async () => {
         await payable(network, await signIn.need(), purse.tokenOf(out)!, tell);
         await readWaiting();
         if (waiting.has(keyOf(out))) return { text: "Stellar doesn't show yet that your account can take it. If that stays so, whoever issues this coin has to allow your account first." };
@@ -392,7 +393,9 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     draw();
   }
   const isWaiting = (out: Out) => !!out.total && !hasEnd(out) && waiting.has(keyOf(out));
-  const waits = (out: Out) => out.to === me.account ? WAITS : `is waiting for ${toOf(out)}, as that account can't take it yet.`;
+  const isFrozen = (out: Out) => !!waiting.get(keyOf(out));
+  const waits = (out: Out) => isFrozen(out) ? `is waiting for ${toOf(out)}, as the issuer of this coin has frozen it there or doesn't let that account hold it. Only the issuer can change that.`
+    : out.to === me.account ? WAITS : `is waiting for ${toOf(out)}, as that account can't take it yet.`;
   /** What is on its way, by coin and account. The hub pays everything of a coin at once, so all of it has to have room. */
   function owing() {
     const owed = new Map<string, { to: string; token: string; sum: bigint }>();
@@ -408,10 +411,10 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
   const owedTo = (to: string, { stellar }: Coin) => owing().get(`${stellar} ${to}`)?.sum ?? 0n;
   async function readWaiting() {
     const owed = owing();
-    for (const key of waiting) if (!owed.has(key)) waiting.delete(key);
+    for (const key of waiting.keys()) if (!owed.has(key)) waiting.delete(key);
     await Promise.all([...owed].map(async ([key, { to, token, sum }]) => {
       if (await isTrusting(network, to, token, sum)) waiting.delete(key);
-      else waiting.add(key);
+      else waiting.set(key, !isXlm(network, token) && (await roomFor(network, to, token)) === "frozen");
     })).catch((e) => console.warn("Stellar does not say whether the account can take it:", e));
     draws();
   }

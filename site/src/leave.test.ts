@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import * as sdk from "@flyby/sdk";
-import { Address, Asset, hash, Keypair, StrKey, xdr } from "@stellar/stellar-sdk";
+import { Address, Asset, contract as stellar, hash, Keypair, StrKey, xdr } from "@stellar/stellar-sdk";
 import { device, text } from "../../apps/pretend.passkey.ts";
 
 test("money goes only to an account that can send it on, and to a passkey's only once that passkey has signed for it here", async (t) => {
@@ -243,26 +243,37 @@ test("money goes only to an account that can send it on, and to a passkey's only
   left.pop();
   isSilent = true;
   // Closed, it is the token that refuses, and this is how the SDK reads that.
-  const refused = (code: number): sdk.Leaving["failed"] => {
+  const holder = StrKey.encodeContract(new Uint8Array(32).fill(9));
+  let canHub = true;
+  t.mock.method(stellar.AssembledTransaction, "build", async ({ method }: { method: string }) => ({ result: method === "balance" ? 10n ** 9n : canHub }));
+  const refused = async (code: number): Promise<sdk.Leaving["failed"]> => {
     const by = { event: { contractId: Buffer.from(StrKey.decodeContract(hub)).toString("hex"), body: { v0: { topics: [xdr.ScVal.scvSymbol("error")] } } } };
-    try {
-      sdk.checkHub({ options: { contractId: StrKey.encodeContract(new Uint8Array(32).fill(9)) }, simulation: { error: `HostError: Error(Contract, #${code})`, events: [by] } } as never);
-    } catch (e) {
-      return [{ token: hub, why: (e as Error).message, kind: (e as { kind?: sdk.Trouble }).kind }];
-    }
-    throw new Error("It didn't refuse");
+    const tx = { options: { contractId: holder }, simulation: { error: `HostError: Error(Contract, #${code})`, events: [by] } };
+    const e = await sdk.checkTransfer(sdk.NETWORKS.testnet, tx as never, hub, 1n).then(() => assert.fail(), (e: Error & { kind?: sdk.Trouble }) => e);
+    return [{ token: hub, why: e.message, kind: e.kind }];
   };
-  for (const [code, means] of [[11, /frozen it in your account/], [13, /Add a trustline for it/], [14, /send at least 1 XLM/]] as const) {
-    fails = refused(code);
+  for (const [code, means, can] of [[11, /frozen it in your account.* Your own money can go to another account of yours\.$/, true], [13, /Add a trustline for it/, true], [14, /send at least 1 XLM/, true],
+    [11, /The hub on Stellar can't move this coin now: .* Another account doesn't change that\. Try again later\.$/, false]] as const) {
+    canHub = can;
+    fails = await refused(code);
     kept[person] = 30_000_000n;
     await enter(person);
     await press();
     assert.match(says.textContent, /hasn't arrived\./);
     assert.match(says.textContent, means);
     assert.doesNotMatch(says.textContent, /connection|nothing was sent/);
+    assert.equal(/in your account/.test(says.textContent), can && code === 11);
     left.pop();
   }
-  fails = refused(10);
+  // What only that account can have can't go to another.
+  fails = [{ token: hub, kind: "frozen", why: "The token refused: the account may not use it. What the hub holds for it waits there until then" }];
+  kept[person] = 30_000_000n;
+  await enter(person);
+  await press();
+  assert.match(says.textContent, /Only the issuer can change that\. What an app's contract kept for it waits in the hub until then\.$/);
+  left.pop();
+  canHub = true;
+  fails = await refused(10);
   kept[person] = 30_000_000n;
   await enter(person);
   await press();
