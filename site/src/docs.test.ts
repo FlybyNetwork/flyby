@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -67,6 +68,18 @@ test("every link in the docs leads somewhere", () => {
     }),
   );
   assert.deepEqual(broken, []);
+});
+
+test("a hash beside the name of a built contract is that file's, or the text says it's an earlier version", () => {
+  const wrong = (text: string) =>
+    text.split(/\n\n|\n(?=[|-])/).flatMap((part) => {
+      const files = [...part.matchAll(/contracts\/(?:engine|stellar)\/\w+\.(?:wasm|rv32a)/g)].map(([file]) => createHash("sha256").update(readFileSync(join(root, file))).digest("hex"));
+      if (!files.length || part.includes("an earlier version")) return [];
+      const hashes = part.replace(/\]\([^)]*\)/g, "]").match(/\b(?=[a-f]*\d)[0-9a-f]{8,64}\b/g) ?? [];
+      return hashes.filter((hash) => !files.some((file) => file.startsWith(hash)));
+    });
+  assert.deepEqual(wrong("`contracts/stellar/flyby_hub.wasm`, SHA-256 `0123456789abcdef`"), ["0123456789abcdef"]);
+  for (const name of ["README.md", "evidence/README.md"]) assert.deepEqual(wrong(readFileSync(join(root, name), "utf8")), [], name);
 });
 
 test("no page uses an id twice", () => {

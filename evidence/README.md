@@ -111,7 +111,7 @@ curl -s https://api.stellar.expert/explorer/testnet/contract/$hub | grep -o '"wa
 
 On 28 December 2026 we killed an operator of our own for good, then used its keys to cheat. This was on
 [a new hub](https://testnet.steexp.com/contract/CCKKE6RGMIE7KNSKZ2JF7GPE5L6ALM3WAGETQRAFQQFR2W7Q4FMJTEMJ). It runs
-the same file as our public session's hub, `contracts/stellar/flyby_hub.wasm`, SHA-256 `93782749f9a783c5e18f640939566c23b546b0ab325fd3b5204e79ea5743da31`.
+the file that our public session's hub had then, SHA-256 `93782749f9a783c5e18f640939566c23b546b0ab325fd3b5204e79ea5743da31`.
 
 | Transaction | What it shows |
 |---|---|
@@ -150,7 +150,7 @@ the total of an operator's deposits. In a dry run it accepted a wrong count and 
 key. No session runs, as only the signature reaches Stellar. The false ones are sent without a dry run, so they stand there as failed
 transactions: a count that goes down, alone, with an action and as the last state, a score, a count of coins, a roulette table and
 standings that go back, and a budget of two programs that spent too
-much, alone or together, too fast or on somebody else. The contracts are the built files in `contracts/stellar` as of commit `3cccb90b`.
+much, alone or together, too fast or on somebody else. The contracts are the built files in `contracts/stellar`, as of 30 December.
 [rules.txt](rules.txt) has the links.
 
 Stellar checks only the rules that the app wrote down. In a dry run it took a count of 1,000,000 that nobody tapped, as that breaks none.
@@ -159,15 +159,15 @@ Stellar checks only the rules that the app wrote down. In a dry run it took a co
 
 - **Protocol 30:** every contract in `contracts/stellar`, with [`soroban-sdk` 30.0.0](../stellar/Cargo.toml#L15) and
   [`@stellar/stellar-sdk` 17.4.0](../sdk/package.json#L13).
-- **Passkey accounts** without a seed phrase: Smart Account Kit with [OpenZeppelin's account code, 0.8](../apps/passkey.ts#L8).
-  [The page pays the fees](../apps/passkey.ts#L183). [Stellar Wallets Kit](../apps/wallet.ts#L9) connects the other wallets.
-- **Calls across contracts:** a commit [calls another contract](../stellar/hub/src/lib.rs#L955) in the same transaction. If that
+- **Passkey accounts** without a seed phrase: Smart Account Kit with [OpenZeppelin's account code, 0.8](../sdk/src/passkey.ts#L8).
+  [The page pays the fees](../apps/passkey.ts#L366). [Stellar Wallets Kit](../apps/wallet.ts#L9) connects the other wallets.
+- **Calls across contracts:** a commit [calls another contract](../stellar/hub/src/lib.rs#L959) in the same transaction. If that
   fails, the commit [stands](../stellar/hub/src/test.rs#L319).
-- **Oracles:** [ours](../apps/oracle/stellar/src/lib.rs#L152) answers through SEP-40. [A price guard](../stellar/guard/src/lib.rs#L186) gives the
+- **Oracles:** [ours](../apps/oracle/stellar/src/lib.rs#L152) answers through SEP-40. [A price guard](../stellar/guard/src/lib.rs#L189) gives the
   median of those of Reflector, RedStone and Chainlink that [agree](https://flyby.network/docs/prices/#guard).
   The contracts of [Up or down](../apps/predict/stellar/src/lib.rs) and [Tapline](../apps/tapline/stellar/src/lib.rs) refuse a record whose
   prices are far from it.
-- **Storage rent:** the hub [extends a record's life](../stellar/hub/src/lib.rs#L1571) at every save.
+- **Storage rent:** the hub [extends a record's life](../stellar/hub/src/lib.rs#L1576) at every save.
 
 ## Speed
 
