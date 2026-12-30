@@ -14,6 +14,7 @@ import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { MOST_LANDED } from "../../apps/tapline/keeper/keeper.ts";
 import { ROWS } from "../../apps/tapline/src/chart.ts";
 import { columnAt, COLUMNS, DOLLAR, LEAD, PAIRS } from "../../apps/tapline/src/market.ts";
+import { BARE } from "../../apps/tapline/src/odds.ts";
 import { Tapline } from "../../apps/tapline/src/tapline.ts";
 import { engineCode } from "../src/artifacts.ts";
 import { PRICE as UNIT, postPrices } from "../src/prices.ts";
@@ -25,6 +26,8 @@ import { steady } from "./shows.ts";
 const FREE = (process.env.FREE ?? "8").split(",").map(Number);
 /** Where a built contract says how much memory it gets. */
 const MEMORY_AT = 40;
+/** The most gas for a call here, of the 25 million that it gets, `CALL_GAS` in the SDK. */
+const MOST_GAS = 20_000_000n;
 /** As the contract has it: so many taps of one player's wait on a box. */
 const WAITS = 4;
 /** So small that the pool has room for all of them. */
@@ -39,7 +42,7 @@ function smaller(code: Buffer, free: number) {
   return less;
 }
 
-test("Tapline's largest calls leave some of the memory free", async (t) => {
+test("Tapline's largest calls leave some of the memory and the gas free", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "flyby-"));
   const session = await startSession({ dir, stellar: NETWORKS.local, port: 9694, blockMs: 10, report: () => {}, onError: console.error });
   t.after(async () => {
@@ -63,7 +66,7 @@ test("Tapline's largest calls leave some of the memory free", async (t) => {
     const me = player.account.address;
     const held = async () => (await whole(() => ERC20.v0_1.getBalanceOf.view({ client, address: dollar, args: { addr: me } }))).value;
     const app = await deploy(wallet, smaller(engineCode("tapline"), free), 50n * TOKEN, (at) =>
-      initialize.invocation(at, gas(), { owner: me, token: dollar, feed, row, more: 0n, thin: 0n, soon: 0n, jumpy: 0n, most: 10_000n, wild: 1_000_000n, cut: 0n, wildest: 1_000_000n, apart: 0n, lead: BigInt(LEAD), leastStake: STAKE, mostPayout: 500n * DOLLAR }));
+      initialize.invocation(at, gas(), { owner: me, token: dollar, feed, row, share: BARE, wildest: BARE.wild, lead: BigInt(LEAD), leastStake: STAKE, mostPayout: 500n * DOLLAR }));
     const at = { client, address: app };
     await fund(wallet, me, 200n * TOKEN);
     while ((await held()) < POOL + 10n * DOLLAR) await session.giveDollars(me).catch(() => sleep(200));
@@ -83,7 +86,7 @@ test("Tapline's largest calls leave some of the memory free", async (t) => {
     // Of the last columns, so that none starts before its taps are in.
     const taps = boxes.slice(-MOST_LANDED - 1);
     assert.equal(taps.length, MOST_LANDED + 1, `only ${boxes.length} boxes are on sale`);
-    const put = await Promise.allSettled(taps.flatMap(({ column, row }) => Array.from({ length: WAITS }, () => run(player, tap.invocation(app, gas(), { column, row, stake: STAKE, least: 100n }), tap))));
+    const put = await Promise.allSettled(taps.flatMap(({ column, row }) => Array.from({ length: WAITS }, () => run(player, tap.invocation(app, gas(), { column, row, stake: STAKE, least: 0n }), tap))));
     const missing = put.filter(({ status }) => status === "rejected") as PromiseRejectedResult[];
     await sleep(500);
     const [one, ...others] = taps;
@@ -91,9 +94,9 @@ test("Tapline's largest calls leave some of the memory free", async (t) => {
     const first = await used(run(player, land.invocation(app, gas(), { taps: [one!] }), land));
     // Fewer at once if that is too much, to see how many would do.
     const landed: string[] = [];
-    let fits = 0;
-    for (const count of [MOST_LANDED, 16, 8]) {
-      const spent = await used(run(player, land.invocation(app, gas(), { taps: others.slice(0, count) }), land));
+    let fits = 0, spent: bigint | Error = 0n;
+    for (const count of [MOST_LANDED, 8, 4]) {
+      spent = await used(run(player, land.invocation(app, gas(), { taps: others.slice(0, count) }), land));
       landed.push(`for ${count} ${spent}`);
       if (spent instanceof Error) continue;
       fits = count;
@@ -106,7 +109,7 @@ test("Tapline's largest calls leave some of the memory free", async (t) => {
     await sleep(Math.max(0, (Number(last.column) + 1) * 5000 + 500 - Date.now()));
     const settled = await used(run(player, settle.invocation(app, gas(), last), settle));
     t.diagnostic(`${free} KB less: ${put.length - missing.length} of ${put.length} taps${missing[0] ? ` (${missing[0].reason})` : ""}, gas for one box ${first}, ${landed.join(", ")}, for settling ${settled}; ${counts.length} of ${taps.length} boxes count in full`);
-    if (missing.length || fits < MOST_LANDED || [first, settled].some((gas) => gas instanceof Error) || !counts.length) failed.push(`${free} KB`);
+    if (missing.length || fits < MOST_LANDED || [first, spent, settled].some((gas) => gas instanceof Error || gas > MOST_GAS) || !counts.length) failed.push(`${free} KB`);
   }
-  assert.deepEqual(failed, [], "a call needs more than what is left");
+  assert.deepEqual(failed, [], "a call needs more memory than what is left, or too much gas");
 });

@@ -7,6 +7,9 @@ import { DOLLAR, PAIRS } from "./market.ts";
 
 const MIDNIGHT = Date.UTC(2026, 11, 28), MADE = MIDNIGHT - 10 * HOUR;
 const both: Board[] = ["btc", "xlm"];
+// The sums below are worked out with these, whatever our tests say.
+const published = { ...TESTED };
+Object.assign(TESTED, { btc: 4, xlm: 13 });
 const units = (sum: number) => String(BigInt(Math.round(sum * 100)) * (DOLLAR / 100n));
 const count = (staked: number, paid: number, more: Partial<Count> = {}): Count =>
   ({ taps: String(staked), staked: units(staked), paid: units(paid), held: units(1000 + staked - paid), owed: "0", since: MADE, app: String(more.since ?? MADE), ...more });
@@ -183,10 +186,15 @@ test("what a pool was given has the stakes of open taps, and what was taken out 
 });
 
 test("the share of our tests is the one in the evidence", () => {
-  const read = (file: string) => readFileSync(new URL(`../../../evidence/${file}`, import.meta.url), "utf8");
-  const kept = -Number(/blindly, all over the board: (-[\d.]+)%/.exec(read("odds-bitcoin.txt"))![1]);
-  const back = Number(/^all +([\d.]+)% back/m.exec(read("odds-xlm.txt"))![1]);
-  assert.deepEqual({ btc: Math.round(kept), xlm: Math.round(100 - back) }, TESTED);
+  const evidence = (file: string) => readFileSync(new URL(`../../../evidence/${file}`, import.meta.url), "utf8");
+  const kept = (file: string) => Math.round(100 - Number(/^all +(.*)$/m.exec(evidence(file))![1]!.match(/[\d.]+(?= ±)/g)![3]));
+  assert.deepEqual({ btc: kept("odds-bitcoin-replay.txt"), xlm: kept("odds-xlm-replay.txt") }, published);
+  // New settings need a new recording.
+  const played = (file: string) => Object.fromEntries([.../^Settings: (.*)$/m.exec(evidence(file))![1]!.matchAll(/(\w+) (\d+)/g)].map(([, key, value]) => [key, BigInt(value!)]));
+  for (const [coin, file] of [["btc", "odds-bitcoin-replay.txt"], ["xlm", "odds-xlm-replay.txt"]] as const) {
+    const { feed, name, mostLost, digits, file: _, ...asked } = PAIRS[coin];
+    assert.deepEqual(played(file), asked, `${name}'s odds aren't those of the evidence`);
+  }
 });
 
 test("a market that takes the place of another goes on from its sums, and leaves the other board alone", () => {

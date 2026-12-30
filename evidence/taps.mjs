@@ -1,5 +1,5 @@
-// Taps a square a second on Tapline's page in a real Chrome, and prints what the page said of each: how long it took to be
-// confirmed, or why it was not taken. It signs in first, with a passkey that this Chrome only pretends to have.
+// Taps a square a second on Tapline's page in a real Chrome, and prints what the page said of each: how long it took until the tap
+// was in a block and until its odds were fixed, or why it was not taken. It signs in first, with a passkey that this Chrome only pretends to have.
 // Usage: node evidence/taps.mjs [page] [taps] [rules] [size]
 // Needs Chrome, and `npm install playwright-core` in this folder or one above it. Each run makes an account on Stellar's test
 // network and takes test dollars from the faucet.
@@ -31,12 +31,12 @@ await page.waitForFunction(() => {
   [...document.querySelectorAll("dialog[open] button")].find(({ textContent }) => textContent.startsWith("Keep "))?.click();
   return !document.querySelector("dialog[open]");
 }, undefined, { timeout: 30_000 });
-// None are sold just after an hour or a half hour, and for a moment after a rest.
+// None are sold for a moment after a rest.
 await page.waitForFunction(() => !document.getElementById("closed").textContent, undefined, { timeout: 150_000 });
 await page.evaluate(() => {
   window.said = [];
   const hear = (id, take) => new MutationObserver(() => take(document.getElementById(id).textContent)).observe(document.getElementById(id), { childList: true, characterData: true, subtree: true });
-  hear("speed", (text) => window.said.push({ ms: Number(text.match(/(\d+) ms/)?.[1]) }));
+  hear("speed", (text) => window.said.push({ ms: text.match(/\d+(?= ms)/g)?.map(Number) }));
   hear("notice", (text) => text && window.said.push({ why: text }));
   hear("closed", (text) => text && window.said.push({ why: text }));
   hear("said", (text) => /stake back/.test(text) && window.said.push({ why: text.replace(/[\d.]+ times/, "some times") }));
@@ -61,10 +61,13 @@ if (size) {
   console.log(`With the line cut, two seconds after a tap: see ${picture}. The page says:`, await page.evaluate(() => document.getElementById("notice").textContent));
 }
 await browser.close();
-const ms = each.flatMap((one) => one.ms ?? []);
-console.log("each confirmed one, in ms:", ...ms);
+const ms = each.flatMap((one) => (one.ms ? [one.ms] : []));
+console.log("each confirmed one, in ms until it was in a block and until its odds were fixed:", ...ms.map((both) => both.join("/")));
 const reasons = Map.groupBy(each.filter((one) => !one.ms), ({ why }) => why.replace(/\d+ s\b/, "some seconds"));
 for (const [why, clicks] of reasons) console.log(`${clicks.length} not: ${why}`);
-ms.sort((a, b) => a - b);
-console.log(`${taps} clicks, ${ms.length} confirmed, median ${ms[ms.length >> 1]} ms, worst ${ms.at(-1)} ms`);
+console.log(`${taps} clicks, ${ms.length} confirmed`);
+for (const [i, what] of ["in a block", "odds fixed"].entries()) {
+  const each = ms.map((both) => both[i]).sort((a, b) => a - b);
+  console.log(`${what}: median ${each[each.length >> 1]} ms, worst ${each.at(-1)} ms`);
+}
 if (size && reasons.has(NOTHING)) throw new Error("A tap had no end on the page");

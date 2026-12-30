@@ -15,6 +15,7 @@ import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { onStellar } from "../../apps/tapline/keeper/stellar.ts";
 import { COLUMN, columnAt, DOLLAR, LEAD, PAIRS, WAIT } from "../../apps/tapline/src/market.ts";
+import { BARE } from "../../apps/tapline/src/odds.ts";
 import { check } from "../../apps/tapline/src/proof.ts";
 import { Tapline } from "../../apps/tapline/src/tapline.ts";
 import { isRefused, readTotals } from "../../apps/tapline/src/totals.ts";
@@ -63,7 +64,7 @@ test("a bet is taken, paid, and can be checked against the hash of its prices on
   const [owner, player] = [0, 1].map(() => openWallet(client, Ed25519Signer.fromSeed(randomBytes(32)))) as [ReturnType<typeof openWallet>, ReturnType<typeof openWallet>];
   const [me, them] = [owner.account.address, player.account.address];
   const app = await deploy(wallet, engineCode("tapline"), 50n * TOKEN, (at) =>
-    initialize.invocation(at, gas(), { owner: me, token: dollar, feed, row: ROW, more: 0n, thin: 0n, soon: 0n, jumpy: 0n, most: 10_000n, wild: 1_000_000n, cut: 0n, wildest: 1_000_000n, apart: 0n, lead: BigInt(LEAD), leastStake: DOLLAR / 10n, mostPayout: 500n * DOLLAR }));
+    initialize.invocation(at, gas(), { owner: me, token: dollar, feed, row: ROW, share: BARE, wildest: BARE.wild, lead: BigInt(LEAD), leastStake: DOLLAR / 10n, mostPayout: 500n * DOLLAR }));
   const at = { client, address: app };
   const held = async (of: typeof me) => (await whole(() => ERC20.v0_1.getBalanceOf.view({ client, address: dollar, args: { addr: of } }))).value;
   for (const one of [owner, player]) {
@@ -139,20 +140,59 @@ test("a bet is taken, paid, and can be checked against the hash of its prices on
   t.diagnostic(`gas: ${Object.entries(spent).map(([call, used]) => `${call} ${used}`).join(", ")}; the report covered ${kept!.until - kept!.from} seconds`);
 });
 
-test("totals that Stellar refuses are heard of, and the owner's smallest withdrawal has them sent anew", async () => {
+/** A market of its owner's with so much in its pool, whose owner may also bet. */
+async function marketOf(owner: ReturnType<typeof openWallet>, amount: bigint) {
   const { wallet } = session, client = steady(session.client);
   const dollar = session.tokens.find(({ symbol }) => symbol === "TESTUSD")!.engine;
   const feed = session.feeds.find(({ name }) => name === PAIRS.btc.feed)!.engine;
-  const { initialize, fund: fill, keep, report, isTold, withdraw } = Tapline.v0_1;
-  const owner = openWallet(client, Ed25519Signer.fromSeed(randomBytes(32)));
+  const { initialize, fund: fill } = Tapline.v0_1;
   const me = owner.account.address;
   const app = await deploy(wallet, engineCode("tapline"), 50n * TOKEN, (at) =>
-    initialize.invocation(at, gas(), { owner: me, token: dollar, feed, row: ROW, more: 0n, thin: 0n, soon: 0n, jumpy: 0n, most: 10_000n, wild: 1_000_000n, cut: 0n, wildest: 1_000_000n, apart: 0n, lead: BigInt(LEAD), leastStake: DOLLAR / 10n, mostPayout: 500n * DOLLAR }));
-  const at = { client, address: app };
+    initialize.invocation(at, gas(), { owner: me, token: dollar, feed, row: ROW, share: BARE, wildest: BARE.wild, lead: BigInt(LEAD), leastStake: DOLLAR / 10n, mostPayout: 500n * DOLLAR }));
   await fund(wallet, me, 20n * TOKEN);
-  await until("dollars", async () => (await whole(() => ERC20.v0_1.getBalanceOf.view({ client, address: dollar, args: { addr: me } }))).value >= DOLLAR || (await session.giveDollars(me).catch(() => {}), false));
-  await run(owner, ERC20.v0_1.adjustAllowance.invocation(dollar, gas(), { spender: app, difference: DOLLAR }));
-  await run(owner, fill.invocation(app, gas(), { amount: DOLLAR }), fill);
+  await until("dollars", async () => (await whole(() => ERC20.v0_1.getBalanceOf.view({ client, address: dollar, args: { addr: me } }))).value >= 2n * amount || (await session.giveDollars(me).catch(() => {}), false));
+  await run(owner, ERC20.v0_1.adjustAllowance.invocation(dollar, gas(), { spender: app, difference: 2n * amount }));
+  await run(owner, fill.invocation(app, gas(), { amount }), fill);
+  return { app, dollar, feed };
+}
+
+test("a player's taps at one moment all count, on one square and on the one beside it", async (t) => {
+  const { wallet } = session, client = steady(session.client);
+  const player = openWallet(client, Ed25519Signer.fromSeed(randomBytes(32)));
+  const { app, feed } = await marketOf(player, POOL);
+  const { open, tap, land, tapOf, board } = Tapline.v0_1;
+  const at = { client, address: app };
+  t.after(postPrices(wallet, feed, { latest: () => ({ price: Number(PRICE) / UNIT, at: Date.now() }), stop() {} }, { blockMs: () => 100 }, (e) => console.warn("a price", e)));
+
+  const { column, rows } = await until("two squares on sale", async () => {
+    const column = BigInt(columnAt(Date.now()) + 4);
+    await run(player, open.invocation(app, gas(), { column }), open).catch(() => {});
+    const [line] = (await whole(() => board.view({ ...at, args: { column, columns: 1n, middle: PRICE, rows: 10n } }))).value;
+    // All six together win less than one player may.
+    const isFit = (pays = 0n) => pays > 200n && pays < 800n;
+    const first = line!.pays.findIndex((pays, i) => isFit(pays) && isFit(line!.pays[i + 1]));
+    return first >= 0 && { column, rows: [first, first + 1].map((i) => line!.row + BigInt(i)) };
+  });
+  const all = async (calls: ReturnType<typeof run>[]) => {
+    const failed = (await Promise.allSettled(calls)).flatMap((r) => (r.status === "rejected" ? [String(r.reason)] : []));
+    assert.deepEqual(failed, []);
+  };
+  await all([...rows, ...rows, ...rows].map((row) => run(player, tap.invocation(app, gas(), { column, row, stake: STAKE, least: 0n }), tap)));
+  await sleep(WAIT + 300);
+  await all(rows.map((row) => run(player, land.invocation(app, gas(), { taps: [{ column, row, player: player.account.address }] }), land)));
+  for (const row of rows) {
+    const mine = (await whole(() => tapOf.view({ ...at, args: { column, row, player: player.account.address } }))).value!;
+    assert.deepEqual([mine.stake, mine.waits.length], [3n * STAKE, 0]);
+    assert.ok(mine.payout > mine.stake);
+  }
+});
+
+test("totals that Stellar refuses are heard of, and the owner's smallest withdrawal has them sent anew", async () => {
+  const client = steady(session.client);
+  const { keep, report, isTold, withdraw } = Tapline.v0_1;
+  const owner = openWallet(client, Ed25519Signer.fromSeed(randomBytes(32)));
+  const { app, dollar } = await marketOf(owner, DOLLAR);
+  const at = { client, address: app };
 
   // Its contract on Stellar looks at a token that the hub has none of, so nothing backs what the market holds.
   const keeper = Keypair.random();

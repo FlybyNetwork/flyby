@@ -6,9 +6,8 @@ import type { Mark, Other, Tap } from "./chart.ts";
 import { Book } from "./feed.ts";
 import { COLUMN, DOLLAR, type Heights, inUnits, outcome, touches } from "./market.ts";
 import { colourOf } from "./people.ts";
-import type { decodeTap, Square } from "./taps.ts";
+import type { Event, Square } from "./taps.ts";
 
-type Event = NonNullable<ReturnType<typeof decodeTap>>;
 type Placed = Extract<Event, { name: "TapEvent" }>;
 type Landed = Extract<Event, { name: "LandEvent" }>;
 type Settled = Extract<Event, { name: "SettleEvent" }>;
@@ -25,12 +24,14 @@ function sum(mark: Mark) {
 }
 /** A square that has ended goes this long after its end is certain. */
 const SHOWN_MS = 3000;
-/** A tap that is still not decided by then, and a result that is still not there. */
-const LAND_MS = 400;
+/** A tap that is still not decided by then, as few are, and a result that is still not there. */
+const LAND_MS = 800;
 const SETTLE_MS = 3000;
 /** From then on the contract gives the stake of an undecided tap back. */
 const PATIENCE_MS = 1050;
 const URGE_MS = 600;
+/** A tap that the session took so long before a read must be in it. */
+const READ_MS = 2000;
 
 export class Bets {
   /** This player's, by square. */
@@ -40,8 +41,11 @@ export class Bets {
   /** Of each column's rows, for its price range. */
   private heights: Heights;
   private settled = new Set<string>();
-  /** Taps of others that are not decided yet. */
-  private waiting = new Map<string, Placed>();
+  /** By square, the block in which a tap on it last came back, and that of the last tap in what was read. */
+  private returned = new Map<string, bigint>();
+  private read = new Map<string, bigint>();
+  /** Taps of others that are not decided yet, by player and square, oldest first. */
+  private waiting = new Map<string, Placed[]>();
   private clock: () => number;
   /** The seconds as the feed's contract keeps them, which is what a settlement goes by. */
   private book = new Book();
@@ -79,6 +83,18 @@ export class Bets {
     } else mark.dropped = this.clock();
   }
 
+  /** The session answered that it has a tap. */
+  taken(tap: Tap) {
+    tap.taken = this.clock();
+  }
+
+  /** The stakes of those that the session is not known to have. */
+  get sending() {
+    let sum = 0n;
+    for (const { waits, dropped } of this.mine.values()) if (!dropped) for (const { came, taken, stake } of waits) if (!came && !taken) sum += inUnits(stake);
+    return sum;
+  }
+
   /** Whether the player's tap is on a square. */
   has(column: number, row: number) {
     const mark = this.mine.get(keyOf(column, row));
@@ -90,10 +106,11 @@ export class Bets {
     return [...this.mine.values()].filter(({ state, dropped }) => !dropped && (state === "sending" || state === "open" || state === "hit")).sort((a, b) => a.column - b.column || b.row - a.row);
   }
 
-  /** The session has a tap of this player's, and decides in a moment whether it counts. Undefined if the square is over. */
-  open({ fields: { column, row, stake } }: Placed) {
+  /** The session has a tap of this player's, and decides in a moment whether it counts. Undefined if the square is over,
+   * or if this was read already. */
+  open({ block, fields: { column, row, stake } }: Placed) {
     const key = keyOf(column, row);
-    if (this.settled.has(key)) return;
+    if (this.settled.has(key) || block <= (this.read.get(key) ?? -1n)) return;
     const before = this.mine.get(key);
     const amount = units(stake);
     // One from another page of theirs is not on its way here.
@@ -110,7 +127,8 @@ export class Bets {
     const more = units(stake) - (mark?.counts.stake ?? 0);
     if (!mark?.came || mark.dropped || more <= NEXT_TO_NOTHING) return;
     const seen = this.take(mark, more);
-    mark.landed = { seen: seen / more, pays: (units(payout) - mark.counts.payout) / more };
+    const times = (won: number) => Math.round((won / more) * 100) / 100;
+    mark.landed = { seen: times(seen), pays: times(units(payout) - mark.counts.payout) };
     this.count(mark, { stake: units(stake), payout: units(payout) });
     return mark;
   }
@@ -130,7 +148,15 @@ export class Bets {
   private take(mark: Mark, stake: number) {
     let payout = 0;
     while (stake > NEXT_TO_NOTHING && mark.waits[0]?.came) {
-      const tap = mark.waits.shift()!;
+      const tap = mark.waits[0];
+      // Several taps that were read from the session at once are one here.
+      if (tap.stake - stake > NEXT_TO_NOTHING) {
+        const part = (tap.payout * stake) / tap.stake;
+        tap.stake -= stake;
+        tap.payout -= part;
+        return payout + part;
+      }
+      mark.waits.shift();
       stake -= tap.stake;
       payout += tap.payout;
     }
@@ -139,25 +165,41 @@ export class Bets {
   }
 
   /** What waited on a square of this player's does not count. What did before stays; if nothing did, the square can be tapped
-   * again at once. Undefined if this page shows none. Else what it would have paid by the odds that were seen. */
-  refuse({ fields: { column, row, stake } }: Settled) {
+   * again at once. Undefined if this page shows none. Else what it would have paid by the odds that were
+   * seen, and `since` when the session was heard to have it. */
+  refuse({ block, fields: { column, row, stake } }: Settled) {
+    this.returned.set(keyOf(column, row), block);
     const mark = this.mine.get(keyOf(column, row));
     if (!mark?.came || mark.dropped) return;
-    const before = mark.payout;
+    const [before, since] = [mark.payout, mark.waits.find(({ came }) => came)?.came ?? mark.came];
     this.take(mark, units(stake));
     sum(mark);
     if (!mark.stake) this.mine.delete(keyOf(column, row));
-    return { mark, stake: units(stake), payout: before - mark.payout };
+    return { mark, stake: units(stake), payout: before - mark.payout, since };
+  }
+
+  /** Of stakes that came back, those that no tap here waits for, as when one came back while the page loaded. */
+  unawaited(settlements: Event[]) {
+    return settlements.filter((event) => {
+      if (event.name !== "SettleEvent" || event.fields.counted) return false;
+      const mark = this.mine.get(keyOf(event.fields.column, event.fields.row));
+      return !mark || !!mark.dropped || !mark.waits.length;
+    });
   }
 
   /** What the session has of this player's open squares, for whoever may have missed something: more or less than is shown.
-   * What was tapped since `asked` may not be in it yet, and the session may have let go of columns before `from`. Returns whether something is
-   * gone, and whether something is only older than that. */
+   * What was tapped since `asked` may not be in it yet, and the session may have let go of columns before `from`. Returns what is gone,
+   * whether something is only older than that, whether a stake came back that lay on top of what counts, and in how many
+   * milliseconds to read again, if this can't tell yet what became of a tap. */
   restore(squares: Square[], asked: number, isWhole: boolean, from = 0) {
     const newest = Math.max(...squares.map(({ column }) => column));
     const known = new Map(squares.map((square) => [keyOf(square.column, square.row), square]));
-    for (const [key, { column, row, stake, payout, waiting }] of known) {
-      if (this.settled.has(key)) continue;
+    this.read = new Map(squares.map(({ column, row, tapped }) => [keyOf(column, row), tapped]));
+    let isLess = false, again = Infinity;
+    const isOldAt = (since: number) => since < asked - READ_MS || ((again = Math.min(again, Math.max(0, since - asked) + READ_MS + 1)), false);
+    for (const [key, { column, row, stake, payout, waiting, back }] of known) {
+      // This was read before a tap there came back, so it may still have that one.
+      if (this.settled.has(key) || (this.returned.get(key) ?? 0n) > back) continue;
       let mark = this.mine.get(key);
       const isNew = !mark || mark.dropped;
       if (!mark || mark.dropped) {
@@ -174,29 +216,40 @@ export class Bets {
         this.count(mark, { stake, payout });
       }
       // What was heard twice, or undone since, is not there.
-      let spare = mark.waits.reduce((all, { came, stake }) => all + (came && came < asked - 2000 ? stake : 0), -waiting);
-      mark.waits = mark.waits.filter(({ came, stake }) => !(came && came < asked - 2000 && spare >= stake - NEXT_TO_NOTHING && ((spare -= stake), true)));
+      const had = mark.waits.length;
+      if (mark.waits.reduce((all, tap) => all + tap.stake, -waiting) > NEXT_TO_NOTHING) {
+        const old = new Set(mark.waits.filter(({ came, taken }) => isOldAt(came ?? taken ?? asked)));
+        let spare = [...old].reduce((all, tap) => all + tap.stake, -waiting);
+        mark.waits = mark.waits.filter((tap) => !(old.has(tap) && spare >= tap.stake - NEXT_TO_NOTHING && ((spare -= tap.stake), true)));
+      }
+      if (mark.waits.length < had && back > (this.returned.get(key) ?? 0n)) {
+        isLess = true;
+        this.returned.set(key, back);
+      }
       if (!mark.waits.some(({ came }) => came)) mark.came = undefined;
       sum(mark);
     }
-    let [isGone, isOld] = [false, false];
+    const gone: Mark[] = [];
+    let isOld = false;
     if (isWhole) for (const [key, mark] of this.mine) {
-      const { state, counts, came, opened, column } = mark;
+      const { state, waits, opened, column } = mark;
+      const since = opened ?? mark.came ?? waits.find(({ taken }) => taken)?.taken;
+      const isOpen = !mark.dropped && (state === "sending" || state === "open" || state === "hit");
       // One long past is not asked for.
-      const isCovered = !mark.dropped && (state === "open" || state === "hit" || !!came) && (opened ?? came!) < asked - 2000 && !(column < newest - 24);
-      if (!isCovered || known.has(key) || !(counts.stake || came)) continue;
+      if (!isOpen || column < newest - 24 || known.has(key) || !isOldAt(since ?? asked) || !since) continue;
       if (column < from) isOld = true;
-      else isGone = true;
+      else gone.push(mark);
       this.drop(mark);
     }
-    return { isGone, isOld };
+    return { gone, isOld, isLess, again };
   }
 
   /** What the market's keeper should have done by now, and anyone may do; `now` is the session's time in milliseconds. */
   overdue(now: number) {
     const clock = this.clock();
     return [...this.mine.values()].flatMap((mark) => {
-      const { state, column, came, ended, dropped, sure, urged } = mark;
+      const { state, column, waits, ended, dropped, sure, urged } = mark;
+      const came = waits.find((tap) => tap.came)?.came;
       if (dropped || sure || (urged && clock - urged < URGE_MS)) return [];
       const call = came ? clock - came >= LAND_MS && (clock - came >= PATIENCE_MS ? "settle" : "land")
         : state !== "sending" && (state === "hit" ? clock - ended! : now - (column + 1) * COLUMN * 1000) >= SETTLE_MS && "settle";
@@ -215,6 +268,10 @@ export class Bets {
     const wasHit = mark.state === "hit";
     mark.state = paid === 0n ? "lost" : paid === stake ? "back" : "won";
     mark.sure = this.clock();
+    // What this page never heard the end of is no part of it.
+    mark.waits = [];
+    mark.counts = { stake: units(stake), payout: mark.state === "won" ? units(paid) : mark.counts.payout };
+    sum(mark);
     // What was green for a while turns, so it is shown as long as any other end.
     if (!wasHit || mark.state !== "won") mark.ended = mark.sure;
     return { mark, wasHit };
@@ -224,10 +281,15 @@ export class Bets {
   see(event: Placed | Landed | Settled) {
     const { topics: { player }, fields: { column, row } } = event;
     const id = `${toBase58(player)}/${keyOf(column, row)}`;
-    const tap = this.waiting.get(id);
-    this.waiting.delete(id);
-    if (event.name === "TapEvent") this.waiting.set(id, event);
-    else if (event.name === "LandEvent" && tap) this.show(tap);
+    const taps = this.waiting.get(id) ?? [];
+    if (event.name === "TapEvent") taps.push(event);
+    else if (event.name === "LandEvent") {
+      const tap = taps.shift();
+      if (tap) this.show(tap);
+    } else if (event.fields.counted) taps.length = 0;
+    else for (let back = event.fields.stake; back > 0n && taps.length; ) back -= taps.shift()!.fields.stake;
+    if (taps.length) this.waiting.set(id, taps);
+    else this.waiting.delete(id);
   }
 
   private show({ topics: { player }, fields: { column, row, stake } }: Placed) {

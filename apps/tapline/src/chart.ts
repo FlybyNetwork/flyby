@@ -1,4 +1,4 @@
-import { COLUMN, COLUMNS, columnAt, exactly, type Heights, MOST_PAYOUT, leastFor, type Pair, STAKES } from "./market.ts";
+import { COLUMN, COLUMNS, columnAt, exactly, type Heights, MOST_PAYOUT, leastFor, mostAsked, type Pair, STAKES } from "./market.ts";
 import { landsAt, type Market, mostAt } from "./odds.ts";
 
 /** Seconds of past price shown to the left of now. */
@@ -23,6 +23,8 @@ export interface Tap {
   payout: number;
   /** When the session was heard to have it, in milliseconds. */
   came?: number;
+  /** When the session answered that it has it, which may be known first. */
+  taken?: number;
 }
 
 /** All that the player tapped on one square. */
@@ -107,6 +109,10 @@ export interface Scene {
 
 /** The first column still on sale that many milliseconds before it starts. */
 export const firstOnSale = (now: number, lead: number) => Math.ceil((now + lead) / 1000 / COLUMN);
+
+/** Why the contract would refuse a tap that asks for `least`, as far as this page knows: it closed, or `pays` too little now. */
+export const refusedFor = (column: number, first: number, pays: number, least: number) =>
+  column < first ? "ColumnClosed" : least > mostAsked(pays) ? "OddsMoved" : undefined;
 
 /** Undefined for a square that a board says nothing of, and zero for one that is not on sale. */
 function saysOf(board: Board | undefined, column: number, row: number) {
@@ -284,8 +290,9 @@ export class Chart {
   /** Width of one figure in a font of one pixel, once it is known. */
   private wide = 0;
 
-  /** `tapped` gets the odds that were on the square, or read out: the player goes by those, and not by what they are now. */
-  constructor(canvas: HTMLCanvasElement, { row, digits }: Pair, heights: Heights, tapped: (column: number, row: number, seen: number) => void) {
+  /** `tapped` gets the odds that were on the square, or read out: the player goes by those, and not by what they are now.
+   * `leastOf` gives the least that the player takes instead. */
+  constructor(canvas: HTMLCanvasElement, { row, digits }: Pair, heights: Heights, tapped: (column: number, row: number, seen: number) => void, leastOf = (seen: number) => leastFor(seen)) {
     this.canvas = canvas;
     this.heights = heights;
     this.row = this.step = Number(row) / 1e8;
@@ -332,9 +339,9 @@ export class Chart {
       } else if (this.aim && (e.key === "Enter" || e.key === " ")) {
         // A held key must not go on buying as the squares move past.
         // Nor may a press buy another column than the one read out, whose sales have ended meanwhile.
-        // Nor at odds far from those that were read out.
+        // Nor at odds that the contract would refuse by those that were read out, or that never were.
         const pays = payAt(this.board, at.column, at.row);
-        if (this.aim.column !== at.column || pays < leastFor(this.told)) (this.aim = at), (this.pushed = true);
+        if (this.aim.column !== at.column || leastOf(this.told) > mostAsked(pays) || (!this.told && pays)) (this.aim = at), (this.pushed = true);
         else if (!e.repeat) tapped(at.column, at.row, this.told);
       } else return;
       e.preventDefault();
@@ -367,8 +374,9 @@ export class Chart {
     return `$${this.label(row * this.high(column))}, ${ahead} ${ahead === 1 ? "column" : "columns"} ahead: ${says}.`;
   }
 
-  /** Lights up the odds of a square, as a tap on it did not count at those before. */
-  flash(column: number, row: number) {
+  /** Lights up the odds of a square, as a tap on it did not count at those before. It `pays` this now, which the player is told. */
+  flash(column: number, row: number, pays: number) {
+    if (this.aimed?.column === column && this.aimed.row === row) this.told = pays;
     this.flashes.set(`${column}/${row}`, performance.now());
   }
 

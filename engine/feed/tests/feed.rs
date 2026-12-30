@@ -279,6 +279,50 @@ fn the_first_price_from_a_time_on_is_found_and_stays_the_same() {
     assert_eq!(first(&c, at(90_001)), None);
 }
 
+/// A price may come long after the offers that it was made from.
+#[test]
+fn the_first_price_seen_from_a_time_on_is_not_one_that_only_came_after_it() {
+    let c = Chain::new();
+    let at = |ms: u64| c.start * SECOND + ms * 1_000_000;
+    let since = |ms: u64| {
+        let ask = at(ms);
+        let call = move || FlybyMomentsClient::new(&who("feed")).seen_since(ask);
+        let found = c.env.transact(|tx| tx.call(&who("anyone")).run(call));
+        let found = found.assert_return_as::<Option<Moment>>();
+        found.map(|m| {
+            (
+                m.quote.price,
+                (*m.quote.at - at(0)) / 1_000_000,
+                (m.seen - at(0)) / 1_000_000,
+            )
+        })
+    };
+    c.env.advance_block();
+    assert_eq!(since(0), None);
+    // The third and the fourth are made from the same offers, and the last one's clock ran ahead.
+    for (ms, price, seen) in [
+        (300, 500, 50),
+        (400, 510, 220),
+        (500, 520, 350),
+        (600, 530, 350),
+        (700, 540, 900),
+    ] {
+        c.env.advance_block_at(TimePoint::new(at(ms)));
+        let post = move || feed().push(price, at(seen), u64::MAX);
+        c.env
+            .transact(|tx| tx.call(&who("keeper")).run(post))
+            .assert_success();
+    }
+    c.env.advance_block_at(TimePoint::new(at(1000)));
+    assert_eq!(since(0), Some((500, 300, 50)));
+    assert_eq!(since(50), Some((500, 300, 50)));
+    assert_eq!(since(51), Some((510, 400, 220)));
+    assert_eq!(since(221), Some((520, 500, 350)));
+    assert_eq!(since(350), Some((520, 500, 350)));
+    assert_eq!(since(351), Some((540, 700, 700)));
+    assert_eq!(since(701), None);
+}
+
 /// The mark is on that price alone, and changes nothing else.
 #[test]
 fn a_price_of_markets_that_are_apart_has_a_mark() {

@@ -72,11 +72,11 @@ const OLD_SECONDS = 300;
 const settledBy = ({ client }: Session, app: ContractAddress) =>
   Tapline.v0_1.totals.view({ client, address: app, args: undefined }).then(({ value }) => value.taps, () => undefined);
 
-/** When the market settled the first of its latest `count` taps, in seconds. */
+/** When the market settled the first of its latest `count` taps, in seconds. A stake that only came back is none of them. */
 async function settledAt({ client }: Session, app: ContractAddress, count: number) {
   const { SettleEvent } = tapline.v0_1;
   let isCut = false, isGone = false;
-  const blocks = await past(client, [SettleEvent.filter({ addresses: [app] })], (event, block) => (SettleEvent.decode(event) ? { block } : undefined), (seen) => seen.length >= count, 5, () => (isCut = true), undefined, () => (isGone = true));
+  const blocks = await past(client, [SettleEvent.filter({ addresses: [app] })], (event, block) => (SettleEvent.decode(event)?.fields.counted ? { block } : undefined), (seen) => seen.length >= count, 5, () => (isCut = true), undefined, () => (isGone = true));
   // So many since then, or its block is gone: it was long ago.
   if (isCut || (isGone && blocks.length < count)) return 0;
   const first = blocks[Math.min(count, blocks.length) - 1];

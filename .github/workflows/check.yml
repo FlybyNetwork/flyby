@@ -44,6 +44,7 @@ jobs:
           built stream gas_that_it_gets
           built coinflip fits_into_its_gas
           built budget full_turn
+          built tapline fits_into_its_gas the_outermost_row_counts decided_in_one_block its_place_is_taken_over waits_for_a_price_of
         working-directory: engine
   # The rules that Holdfast's page and its computer players run.
   rules:

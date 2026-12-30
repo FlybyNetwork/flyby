@@ -6,6 +6,7 @@
 //! spreads the price is expected to have by then. Boxes below are the same
 //! upside down. `backtest/backtest.py` measures, tests and writes `fitted.rs`.
 
+use crate::Share;
 use crate::fitted::*;
 
 /// Fractions here have 20 binary places.
@@ -77,30 +78,11 @@ pub const LOOKS: [u64; 6] = [1, 10, 120, 300, 600, 3600];
 /// average moves: twice what is usual.
 const UNKNOWN: [u64; 4] = [10, 15, 22, 54];
 
+/// In hundredths. Below it a box is likely, see `Share::likely`.
+const TWICE: u64 = 200;
 /// The part of a least average move at which its way counts for half, and how many of them count at most.
 const HALFWAY: i128 = 25;
 const FURTHEST: i128 = 6;
-
-/// What a market asks beyond the odds' own margin.
-#[derive(Clone, Copy)]
-pub struct Share {
-    /// In thousandths of a box's chance: all of it for one that hardly ever wins, nothing for one that always does.
-    /// See `margin`.
-    pub more: u64,
-    /// For every box alike, in ten thousandths of a sure thing. It weighs most on long shots, whose chance is known least.
-    pub thin: u64,
-    /// Asked on top of `thin` for a column that starts now, less for later ones, and nothing from `SOON` milliseconds on.
-    pub soon: u64,
-    /// Asked on top of `thin` in the first minute of an hour and a half hour, for each time that prices move harder then.
-    pub jumpy: u64,
-    /// The most hundredths that a box pays. `MOST` at most, or half of that for columns that start within `SOON`.
-    pub most: u64,
-    /// While the slow average is more than this, in millionths of the price, all boxes pay `cut` hundredths less.
-    pub wild: u64,
-    pub cut: u64,
-    /// And so many hundredths less while the markets that the price is made from are far apart.
-    pub apart: u64,
-}
 
 /// The market at the moment of a tap.
 #[derive(Clone, Copy)]
@@ -154,9 +136,13 @@ pub fn multiplier(
     share: Share,
 ) -> Option<u32> {
     let pays = offer(market, starts, wait, low, row, share)?;
-    (LEAST..=most(wait, share))
-        .contains(&pays)
-        .then_some(pays as u32)
+    let is_sold = is_near(market, low, row) && (LEAST..=most(wait, share)).contains(&pays);
+    is_sold.then_some(pays as u32)
+}
+
+/// Whether a box is among the rows that are sold. A tap counts beyond them too, as the price may move away before it lands.
+pub fn is_near(market: &Market, low: u64, row: u64) -> bool {
+    (low / row).abs_diff(market.price / row) <= ROWS
 }
 
 /// The same for a tap that was `sold` so many milliseconds before its column: also when the box has become too likely to be
@@ -185,19 +171,17 @@ pub fn is_wild(slow: u64, price: u64, limit: u64) -> bool {
 }
 
 fn offer(market: &Market, starts: u64, wait: u64, low: u64, row: u64, share: Share) -> Option<u64> {
-    let far = (low / row).abs_diff(market.price / row) > ROWS;
     // After a gap nobody can tell which way it is going, but who sees prices elsewhere.
-    let gap = market.then[..2].contains(&None);
-    if far || gap {
+    if market.then[..2].contains(&None) {
         return None;
     }
-    let soon = share.soon * SOON.saturating_sub(wait) / SOON;
-    let thin = share.thin + soon + share.jumpy * (jumps_by_clock(starts) - 100) / 100;
+    let lean = lean(market) * share.lean as i128 / 100;
+    let thin = share.thin + share.jumpy * (jumps_by_clock(starts) - 100) / 100;
     let ask = |unknown: &[u64; 4]| {
         let level = level(market, starts, wait, unknown);
-        let chance = chance(market, level, starts, wait, low, row);
+        let chance = chance(market, level, lean, starts, wait, low, row);
         let asked = asked(market, level, starts, chance, low, row) + thin * FINE;
-        asked + asked * margin(market, starts, chance, low, row, share.more) / FINE / 1000
+        asked + asked * margin(market, starts, chance, low, row, share) / FINE / 1000
     };
     let mut most = ask(&UNKNOWN);
     // More movement makes some rows likelier and others less so: a market nobody knows may have stood still as well.
@@ -209,7 +193,9 @@ fn offer(market: &Market, starts: u64, wait: u64, low: u64, row: u64, share: Sha
     let apart = if market.apart { share.apart } else { 0 };
     let part = 100 - cut - apart;
     // Without `thin` a box may have no chance at all.
-    Some(part * SURE / most.max(1))
+    let pays = part * SURE / most.max(1);
+    let less = if pays < TWICE { share.likely } else { 0 };
+    Some(pays * (100 - less) / 100)
 }
 
 /// What a square is priced at: its chance and a little more. More still where
@@ -230,16 +216,18 @@ fn asked(market: &Market, level: u64, starts: u64, chance: u64, low: u64, row: u
     chance * (1000 + more) / 1000 + wild * FINE
 }
 
-/// What is asked on top, in thousandths of what a square is priced at, times `FINE`: `extra` of the chance that it
+/// What is asked on top, in thousandths of what a square is priced at, times `FINE`: `more` of the chance that it
 /// loses. More towards where the price went in the last second, as who sees another exchange first taps
-/// there, and more on weekends, when fewer trades say where the price is.
-fn margin(market: &Market, starts: u64, chance: u64, low: u64, row: u64, extra: u64) -> u64 {
+/// there, and more on weekends, when fewer trades say where the price is. And `near`.
+fn margin(market: &Market, starts: u64, chance: u64, low: u64, row: u64, share: Share) -> u64 {
     let (price, then) = (market.price, market.then[0].unwrap_or(market.price));
     let towards = price < low && price > then || price >= low + row && price < then;
     let usual = market.fast.max(market.slow).max(1);
     let went = towards as u64 * (price.abs_diff(then).min(usual) * 2000 / usual).min(1000);
     let more = 1000 + TOWARDS * went / 1000 + is_weekend(starts) as u64 * WEEKEND;
-    extra * more * SURE.saturating_sub(chance) / 10_000 / 1000
+    let lost = SURE.saturating_sub(chance);
+    let near = share.near * (chance * lost / SURE * lost / SURE) * 27 / 4;
+    (share.more * more * lost / 1000 + near) / 10_000
 }
 
 /// The average move in thousandths of a hundredth of a percent of the price.
@@ -248,10 +236,17 @@ fn moves(market: &Market, level: u64) -> u64 {
 }
 
 /// The chance of a touch, in parts of `SURE`.
-fn chance(market: &Market, level: u64, starts: u64, wait: u64, low: u64, row: u64) -> u64 {
+fn chance(
+    market: &Market,
+    level: u64,
+    lean: i128,
+    starts: u64,
+    wait: u64,
+    low: u64,
+    row: u64,
+) -> u64 {
     let kind = kind(starts);
     let spread = deviation(level, path(starts, wait) + busy(starts) * 6 / 10);
-    let lean = lean(market);
     let look = |table: &Table, part: u64, up: bool, gap: u64| {
         let lean = if up { lean } else { -lean };
         let gap = (gap as u128 * 10_000_000 / (spread * part).max(1) as u128) as u64;

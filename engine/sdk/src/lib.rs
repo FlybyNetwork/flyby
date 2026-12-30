@@ -480,7 +480,7 @@ pub struct PriceEvent {
     pub at: TimePoint,
 }
 
-/// A price posted by its keeper as often as every block. A block sees the
+/// A price posted by its keeper up to ten times a second. A block sees the
 /// price of the block before it.
 #[contract(throws = FeedError, emits(PriceEvent))]
 pub trait FlybyFeed {
@@ -925,6 +925,8 @@ pub struct Moment {
     pub high: u64,
     /// Whether the markets it was made from were unusually far apart.
     pub apart: bool,
+    /// When the oldest offer that it was made from was seen, in nanoseconds: never later than it came.
+    pub seen: u64,
 }
 
 /// What a feed still knows of its last few thousand prices.
@@ -937,4 +939,8 @@ pub trait FlybyMoments {
     /// The first price that came at `at` or later, in nanoseconds. None if none did yet, or if `at` is before all that are kept.
     #[contract(effect = "readOnly")]
     fn first(&self, at: u64) -> Option<Moment>;
+
+    /// The first price that was seen at `at` or later, so nothing in it is older than that. None as for `first`.
+    #[contract(effect = "readOnly")]
+    fn seen_since(&self, at: u64) -> Option<Moment>;
 }

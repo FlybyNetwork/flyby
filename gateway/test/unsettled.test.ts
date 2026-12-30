@@ -14,6 +14,7 @@ import { FlybyFeed, FlybyMoments } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { ROWS } from "../../apps/tapline/src/chart.ts";
 import { columnAt, COLUMNS, DOLLAR, LEAD, PAIRS } from "../../apps/tapline/src/market.ts";
+import { BARE } from "../../apps/tapline/src/odds.ts";
 import { Tapline } from "../../apps/tapline/src/tapline.ts";
 import { engineCode } from "../src/artifacts.ts";
 import { calm, canMark, PRICE as UNIT, postPrices, together } from "../src/prices.ts";
@@ -52,7 +53,7 @@ test("while the exchanges are apart a board pays less, and as before once they a
   // Alike but for what they take off while the exchanges are apart.
   const [less, same] = (await Promise.all([10n, 0n].map(async (apart) => {
     const app = await deploy(wallet, engineCode("tapline"), 50n * TOKEN, (at) =>
-      initialize.invocation(at, gas(), { owner: me, token: dollar, feed, row, more: 0n, thin: 0n, soon: 0n, jumpy: 0n, most: 10_000n, wild: 1_000_000n, cut: 0n, wildest: 1_000_000n, apart, lead: BigInt(LEAD), leastStake: DOLLAR / 10n, mostPayout: 50n * DOLLAR }));
+      initialize.invocation(at, gas(), { owner: me, token: dollar, feed, row, share: { ...BARE, apart }, wildest: BARE.wild, lead: BigInt(LEAD), leastStake: DOLLAR / 10n, mostPayout: 50n * DOLLAR }));
     await run(owner, ERC20.v0_1.adjustAllowance.invocation(dollar, gas(), { spender: app, difference: POOL }));
     await run(owner, fill.invocation(app, gas(), { amount: POOL }), fill);
     return app;

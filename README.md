@@ -105,7 +105,7 @@ A counter's trip on 28 December 2026. [Every app has such a transaction](evidenc
 - A stop in Budget is a record of its own. If the session goes silent for good before it sends that back, it stays locked on the hub.
   No money is in it, and the budget itself can still be taken back.
 - An operator sends up to [eight transactions of commits a ledger](evidence/commits.txt), each for another app, and one withdrawal.
-- Tapline's odds [can be beaten](https://tapline.trade/odds/) by someone who sees the exchanges' prices first.
+- Tapline's odds are [tested on recorded prices](https://tapline.trade/odds/) of Bitcoin, and on 12 hours of XLM's. A program that we trained beat them on Bitcoin, so they're for test money. XLM's price is cheaper to push.
 - In Holdfast [a changed page can aim by machine](https://holdfast.flyby.network/about/#cannot).
 - Private sessions, one session across regions and disputes aren't built.
 

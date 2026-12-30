@@ -22,6 +22,7 @@ const __gh_entrypoints = {
     v0_1: {
       first: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("94db0a3152faaf45")),
       pushApart: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("3855bae24b13db13")),
+      seenSince: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("fad19ae155a8e3f5")),
     },
   },
 } as const;
@@ -32,7 +33,7 @@ export namespace flyby_engine {
 
     export type FeedError = 1n | 2n | 3n | 4n;
 
-    export interface Moment { "quote": __gh_codegen.flyby_engine$v0_1$Quote; "low": bigint; "high": bigint; "apart": boolean; }
+    export interface Moment { "quote": __gh_codegen.flyby_engine$v0_1$Quote; "low": bigint; "high": bigint; "apart": boolean; "seen": bigint; }
 
     export interface Quote { "price": bigint; "at": bigint; "since": bigint; "fast": bigint; "slow": bigint; }
 
@@ -99,6 +100,11 @@ export namespace FlybyMoments {
       until: bigint;
     }
     export type PushApartResult = void;
+
+    export interface SeenSinceArgs {
+      at: bigint;
+    }
+    export type SeenSinceResult = __gh_codegen.flyby_engine$v0_1$Moment | null;
 
     export type DeclaredException = never;
     export type Exception = __gh_client_contract.ContractException<DeclaredException>;
@@ -174,6 +180,14 @@ export const spec: __gh_client_contract.ContractSpec = {
           return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
           effect: null,
         },
+        {
+          name: __gh_s("seen_since"),
+          args: [
+            { name: __gh_s("at"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          ],
+          return_type: { v: __gh_contract_spec.ContractTypeKind.Option, option_inner: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("flyby-engine"), major: __gh_s("0.1"), module_path: __gh_s("flyby_engine"), declared: __gh_s("Moment") }, args: [] } } },
+          effect: __gh_client_contract.ContractMethodEffect.EffectReadOnly,
+        },
       ],
     },
   ],
@@ -200,6 +214,7 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("low"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           { name: __gh_s("high"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           { name: __gh_s("apart"), ty: { v: __gh_contract_spec.ContractTypeKind.Bool } },
+          { name: __gh_s("seen"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
         ],
       },
     },
@@ -432,6 +447,30 @@ export const FlybyMoments = {
         },
       ],
       returnType: spec.interfaces[1]!.methods[1]!.return_type,
+      throws: [
+      ],
+      codecs: __gh_codecs,
+    }),
+    /** Declared effect: readOnly. Author declaration; not compiler/runtime enforced. */
+    seenSince: __gh_client_contract.defineContractMethod<
+      FlybyMoments.v0_1.SeenSinceArgs,
+      FlybyMoments.v0_1.SeenSinceResult,
+      FlybyMoments.v0_1.DeclaredException
+    >({
+      interfaceName: "FlybyMoments",
+      interfaceVersion: "0.1.0",
+      abiName: "seen_since",
+      publicName: "seenSince",
+      entrypoint: __gh_entrypoints.FlybyMoments.v0_1.seenSince,
+      effect: spec.interfaces[1]!.methods[2]!.effect,
+      args: [
+        {
+          abiName: "at",
+          publicName: "at",
+          type: spec.interfaces[1]!.methods[2]!.args[0]!.ty,
+        },
+      ],
+      returnType: spec.interfaces[1]!.methods[2]!.return_type,
       throws: [
       ],
       codecs: __gh_codecs,
