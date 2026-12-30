@@ -326,15 +326,21 @@ for (const isLate of [false, true]) test(`what keys that were put aside still ha
   if (!isLate) claim("app", first);
   const { flyby } = session(), key = (n: number) => JSON.stringify({ stellar: Array(32).fill(n), engine: Array(32).fill(n) });
   const mine = keys("app-test-keys").engine[0]!;
-  const held = new Map([[mine, 5n], [101, 7n], [102, 0n], [103, 9n], [104, 11n]]);
+  const held = new Map([[mine, 5n], [101, 7n], [102, 0n], [103, 9n], [104, 11n]]), dollars = new Map([[105, 2n]]);
   const older = { "app-older-guest-0": key(101), [`app-older-${first}-0`]: key(102), [`app-older-${first}-1`]: key(104), [`app-older-${second}-0`]: key(103), "app-older-guest-1": "broken", "app-older-guest-2": key(105) };
   Object.assign(localStorage, older);
-  const sent: [from: number, amount: bigint, to: string][] = [];
-  flyby.status.tokens.pop();
-  flyby.balance = async (_token, of) => held.get(of[0]!) ?? 0n;
+  const sent: [from: number, amount: bigint, to: string][] = [], [xlm, usd] = flyby.status.tokens.map(({ engine }) => engine);
+  let isDown = false;
+  flyby.balance = async (token, of) => (isDown ? assert.fail("no answer") : (toBase58(token) === xlm ? held : dollars).get(of[0]!) ?? 0n);
   flyby.wallet = ((engine: Uint8Array) => ({
     account: { address: address(engine[0]!) },
-    executeAndWait: async ({ invocation }: { invocation: { amount: bigint; receiver: Uint8Array } }) => (engine[0] === 105 ? assert.fail("no session tokens to pay for it") : sent.push([engine[0]!, invocation.amount, toBase58(invocation.receiver as never)]), { receipt: { blockHeight: 1n } }),
+    executeAndWait: async ({ invocation }: { invocation: { amount: bigint; receiver: Uint8Array } }) => {
+      if (engine[0] === 105) assert.fail("no session tokens to pay for it");
+      held.set(engine[0]!, 0n);
+      sent.push([engine[0]!, invocation.amount, toBase58(invocation.receiver as never)]);
+      // It ran all the same.
+      return engine[0] === 104 ? assert.fail("no answer") : { receipt: { blockHeight: 1n } };
+    },
   })) as never;
   mock.method(ERC20.v0_1.transfer, "invocation", (_token: unknown, _gas: unknown, args: object) => args);
   const player = new Signed(flyby, address(1), { name: "app", start: 100n * TOKEN, spends: [] });
@@ -346,9 +352,17 @@ for (const isLate of [false, true]) test(`what keys that were put aside still ha
     assert(claim("app", first));
   }
   await new Promise((done) => setTimeout(done, 20));
+  const behind = () => [...player.behind.values()].filter(({ amount }) => amount !== 0n).map(({ token, amount }) => [token, amount]);
+  assert.deepEqual(behind(), [[xlm, 13n], [usd, 2n]], "one coin that stays doesn't hide the other");
+  // Another tab brings one of them.
+  held.set(105, 0n);
+  await player.askBehind();
+  assert.deepEqual(behind(), [[usd, 2n]]);
+  isDown = true;
+  await player.askBehind();
+  assert(behind().length && behind().every(([, amount]) => amount === undefined), "no answer is no sum");
   mock.restoreAll();
   assert.deepEqual(sent.sort(([a], [b]) => a - b), [[101, 7n, toBase58(player.address)], [104, 11n, toBase58(player.address)]]);
-  assert.deepEqual([...player.behind.values()], [{ token: flyby.status.tokens[0]!.engine, amount: 13n }]);
   for (const place in older) {
     assert(localStorage.getItem(place), "kept all the same");
     localStorage.removeItem(place);

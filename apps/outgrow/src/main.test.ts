@@ -296,6 +296,7 @@ test("what the page thought was owed is asked again before it is collected", asy
   owed = 5n;
   on.out!({ seat: 0, name: ME, why: "left", by: 0, worth: STAKE });
   await new Promise((done) => setTimeout(done, 250));
+  assert.match(signedIn.stays()!, /^\S+ XLM that isn't collected yet$/);
   calls.length = 0;
   owed = 0n;
   await press();

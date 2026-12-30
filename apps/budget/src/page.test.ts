@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { Told } from "../../money.ts";
 import { after, mock, test } from "node:test";
+import { readFileSync } from "node:fs";
 import { register } from "node:module";
 import { setImmediate as turn, setTimeout as wait } from "node:timers/promises";
 import { NoAnswer, NotTaken, toEngine, TOKEN } from "@flyby/sdk";
@@ -11,7 +12,10 @@ import { budget } from "./budget.ts";
 import { Program } from "./program.ts";
 import { PRICE } from "./shop.ts";
 
-const BUTTONS = ["out", "open", "add", "run", "end", "close"];
+/** The buttons that the page has from the start, without the one that logs in, which isn't its own. */
+const BUTTONS = [...readFileSync(new URL("../index.html", import.meta.url), "utf8").matchAll(/<button\b[^>]*\bid="(\w+)"/g)].map(([, id]) => id!).filter((id) => id !== "account");
+/** Those that the page let them press at some time in these tests, and those that it has drawn. */
+const offered = new Set<string>(), drawn = new WeakSet<Element>();
 type Element = { id: string; textContent: string; value: string; hidden: boolean; ariaDisabled: string; className: string; children: Element[]; own: Element[]; into: (all: Element[]) => void; onclick: () => void; click: () => Promise<void> };
 let elements = new Map<string, Element>();
 /** Remembers its text and what is put into it, and calls what was given for a click. */
@@ -41,7 +45,16 @@ const held = new Set<string>();
 Object.assign(globalThis, {
   document: anything({
     hidden: false, activeElement: null, getElementById: part, createElement: () => element(),
-    querySelectorAll: (of: string) => (of.startsWith(".") ? [part(of)] : BUTTONS.map(part)),
+    querySelectorAll: (of: string) => {
+      if (of.startsWith(".")) return [part(of)];
+      return BUTTONS.map((id) => {
+        const button = part(id);
+        // As the last drawing left it.
+        if (drawn.has(button) && works(id)) offered.add(id);
+        drawn.add(button);
+        return button;
+      });
+    },
   }),
   location: { origin: "https://budget.test" }, sessionStorage: new Store(), setInterval: () => 0, matchMedia: () => ({ matches: true }), requestAnimationFrame: () => 0,
 });
@@ -1081,6 +1094,7 @@ test("one budget is signed for several programs, each with its own limit, and th
 
 test("programs can be added up to eight and taken out down to one, and no two have one address", async () => {
   await visit(undefined);
+  assert.ok(works("another"));
   for (let i = 0; i < 5; i++) part("another").onclick();
   await again();
   assert.deepEqual([rows().length, part("another").hidden], [8, true]);
@@ -1177,4 +1191,9 @@ test("a program that nobody confirmed the stop of goes on, and the page says so"
   await part("stop1").click();
   assert.match(text("notice"), /^You didn't approve it, so nothing was sent/);
   assert.ok(!part("each").children[0]!.children[4]!.hidden);
+});
+
+test("the page lets them press each of its buttons at some time", () => {
+  assert.deepEqual(BUTTONS.filter((id) => !offered.has(id)), []);
+  assert.ok(BUTTONS.length >= 7, "they are read from the page");
 });

@@ -45,8 +45,8 @@ const signIn = startSignIn({
   button: $("account"),
   keeps: "Your XLM is kept by this browser. Withdraw before you clear its data.",
   stays: () => {
-    const out = owed + BigInt(game.worthOf(seat()));
-    return out ? `${xlm(out)} XLM in the arena` : undefined;
+    const out = BigInt(game.worthOf(seat()));
+    return [out && `${xlm(out)} XLM in the arena`, owed && `${xlm(owed)} XLM that isn't collected yet`].filter(Boolean).join(" and ") || undefined;
   },
 });
 
