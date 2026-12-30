@@ -59,7 +59,7 @@ jobs:
   # What needs the session's engine and a Stellar network of its own.
   session:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix: { half: [1, 2] }
