@@ -16,7 +16,10 @@
 </section>
 <section id="29-december-2026">
 <h2>29 December 2026</h2>
-<h3>Affects your code</h3>
+<p>For an app from before: a new session has a network hash of its own, and an older SDK can't open it. The templates for budgets, streams, bets, dice and auctions changed, and so did Tapline, Roulette, Coin flip and Exchange. Prices are now in dollars.</p>
+<p>New are sealed random numbers, sessions that let old blocks go, and councils that change while a session runs.</p>
+<details>
+<summary>Affects your code (34)</summary>
 <ul>
 <li>A new session has a <a href="/security/limits/#one-key">network hash of its own</a>, so a call signed for one session no longer runs on another. An older copy of our SDK can't open such a session: get the new one and build your page again. <code>flyby.status.networkHash</code> has the hash, and sessions that already run keep theirs.</li>
 <li>If a new session starts at the same address, calls from a page that's still open fail at once with “Another session runs here now”. Open the session again.</li>
@@ -53,7 +56,9 @@
 <li>The SDK no longer has <code>@flyby/sdk/bindings/stellar/offer</code>, so that <a href="/docs/from-soroban/">the guide</a>'s app can have that name. If you import it, copy it from <a href="https://github.com/FlybyNetwork/flyby/tree/main/sdk/src/bindings/stellar/offer"><code>sdk/src/bindings/stellar/offer</code></a> in our repository.</li>
 <li>In the counter that <code>npm run new</code> copies, a tap in the very block of a <code>commit</code> was left out of it, and of the high score, until the next one. In <code>commit</code>, after <code>let state = count.to_state();</code>, write the count again as <a href="/docs/commits/">the counter does now</a>: <code>delete_exclusive</code>, then <code>add</code>. Then deploy it again.</li>
 </ul>
-<h3>New</h3>
+</details>
+<details>
+<summary>New (17)</summary>
 <ul>
 <li>The price feed answers <a href="/docs/reference/services/#moments"><code>first</code></a>: the first price from a time on, with its averages. It keeps the last 4,096. A session that was opened before has the old feed, so open a new one to use it.</li>
 <li>With <a href="/docs/operator/#old-blocks"><code>--keep-hours</code></a> a session keeps the events and receipts of its last hours only, so its disk doesn't fill up. <code>/status</code> then has <code>oldestBlock</code>, and a question about an older block gets an error. <code>oldestKept</code> of <code>@flyby/sdk</code> reads from that error where to go on.</li>
@@ -73,7 +78,9 @@
 <li><a href="/docs/council/#run">One command</a> runs a council member on a server with Ubuntu, with a disk of its own for the blocks, or in Docker. It needs no address and no open port, as it calls the session itself.</li>
 <li><a href="/docs/reference/http/"><code>GET /council</code></a> and <a href="/status/#councils">the status page</a> show each member: its name, who runs it and where, whether it's on, what it signed last, and whether it refused anything. The <a href="/explorer/">explorer</a> tells who signed a commit.</li>
 </ul>
-<h3>Also changed</h3>
+</details>
+<details>
+<summary>Also changed (7)</summary>
 <ul>
 <li><code>npm start</code> now fetches <a href="/docs/operator/#our-engine">Thruput's engine with our patches</a>, if there's a build for your system, and a session you already have runs on it too. <code>npm start -- --release</code> takes Thruput's own release, as before, and each start says which engine it runs.</li>
 <li>While a session doesn't answer, the SDK's own loops on a page wait together. One question goes out about every second, or every three seconds while the one before has no answer yet, and the first answer lets all of them go on. Before, <code>flyby.watch</code>, <code>flyby.balance</code>, <code>flyby.arrived</code> and the event stream each went on asking, up to 20 times a second together. What you ask yourself goes out at once, as before. If you have a loop of your own, <a href="/docs/reference/typescript/">wait for <code>flyby.turn()</code></a> before each look.</li>
@@ -83,7 +90,9 @@
 <li><code>flyby.onCrowded</code> also tells if the session has no room for another stream. <code>told</code> then gets <code>"session"</code> as its second argument, and otherwise <code>"network"</code>.</li>
 <li>If Stellar's Friendbot fails, <code>flyby.faucet</code> throws <code>NotTaken</code> and says so. Before, it threw <code>NoAnswer</code>, as if the session hadn't answered. It also throws <code>NotTaken</code>, and no longer a plain error, for “The faucet refused: …”.</li>
 </ul>
-<h3>For operators</h3>
+</details>
+<details>
+<summary>For operators (11)</summary>
 <ul>
 <li>On testnet, a session with a <a href="/docs/council/">council</a> and each of its members start only with <a href="/docs/operator/#our-engine">our engine</a>, <code>flyby.2</code> or newer.</li>
 <li>A gateway from before this day can't start a session again whose members were named by their keys.</li>
@@ -97,10 +106,14 @@
 <li>Before you go back to an earlier version, <a href="/docs/operator/#going-back">run a command</a>, as what waits for Stellar is kept elsewhere now.</li>
 <li><code>/status</code> and the gateway's log say when <a href="/docs/operator/#new-keys">other keys were announced</a> to sign for you. In <code>link</code>, <code>read</code> is how many seconds ago the gateway read what the session sends to Stellar.</li>
 </ul>
+</details>
 </section>
 <section id="28-december-2026">
 <h2>28 December 2026</h2>
-<h3>Affects your code</h3>
+<p>The templates for budgets, streams, bets and auctions changed, and so did Exchange, Roulette and Tapline. A contract on Stellar can now refuse a commit.</p>
+<p>New are a way out if an operator goes silent, projects outside our repository, a price guard on Stellar, Coin flip and %CELL%.</p>
+<details>
+<summary>Affects your code (32)</summary>
 <ul>
 <li>The rules for players' names are no longer in the SDK. Instead of <code>@flyby/sdk/names</code>, import <a href="https://github.com/FlybyNetwork/flyby/blob/main/gateway/src/name-rules.ts"><code>gateway/src/name-rules.ts</code></a>.</li>
 <li>In the <a href="/docs/templates/budget/">budget</a> and <a href="/docs/templates/stream/">stream</a> templates, <code>open</code> on Stellar and the record it makes have <code>time</code>, the seconds it runs from the first money on, instead of <code>ends</code>, a Unix time. It's 258,600 at most.</li>
@@ -135,7 +148,9 @@
 <li><code>leave</code> pays a contract on Stellar only if it's the account of one passkey that alone can sign for it, as our apps make them. For any other it throws <code>NotOnePasskeys</code>, as many contracts can't send money on. What the hub holds for that address itself is paid all the same, as it can go nowhere else, and what is the player's own is then in <code>failed</code>. Only an address that needs a memo gets nothing: what the hub holds for it waits until its owner takes the entry <code>config.memo_required</code> away. And less than 1 XLM can't open an account, so it waits until there is one. With <code>waitFor</code>, <code>failed</code> already says what couldn't be paid to that address as it is, also for a missing trustline, so that there's time to add one. <code>passkeyOf</code> tells you the passkey's public key and credential before.</li>
 <li>If your session has a <a href="/docs/council/">council</a>, update the gateway and all its members together. A new member refuses the questions of an older gateway, and an older member those of a new one. A member that has a key no longer starts without its <code>seen.db</code>, which holds what the key signed.</li>
 </ul>
-<h3>New</h3>
+</details>
+<details>
+<summary>New (34)</summary>
 <ul>
 <li>The <a href="/explorer/#callers">explorer</a> shows who calls the session: the operator's own programs, its bots, and everybody else. It goes by <a href="/docs/operator/#accounts">the operator's list</a>, which <a href="/docs/reference/http/#status"><code>/status?accounts</code></a> gives. <a href="/docs/reference/http/#calls"><code>GET /calls</code></a> is new.</li>
 <li>In the <a href="/docs/templates/budget/#web">budget</a> template, a program can pay web addresses that ask for money by x402. Its budget is then a contract account on Stellar, <code>flyby_allowance</code>, that checks the limits at each payment. There's a small shop to go with it.</li>
@@ -172,16 +187,20 @@
 <li>After an update, an app that keeps older contracts no longer holds up the others. The start says which ones do.</li>
 <li>A cash-out that Stellar refused is tried again at once when the same account is owed more. A new account only takes a first payment of 1 XLM or more.</li>
 </ul>
+</details>
 </section>
 <section id="27-december-2026">
 <h2>27 December 2026</h2>
-<h3>Affects your code</h3>
+<details>
+<summary>Affects your code (3)</summary>
 <ul>
 <li><a href="/docs/prices/">XLM/USD</a> is the average of five exchanges. It was Binance's price alone.</li>
 <li><code>fast</code> and <code>slow</code> in a price quote carry more digits, and no longer get stuck for tokens worth a few cents.</li>
 <li>If you write back a value you read, use <code>set_exclusive</code>. A plain <code>set</code> can lose one of <a href="/docs/session/#one-block">two calls in one block</a>.</li>
 </ul>
-<h3>New</h3>
+</details>
+<details>
+<summary>New (6)</summary>
 <ul>
 <li>Players can pick a name, in the menu behind their address. It shows in every app. A gateway keeps them at <a href="/docs/reference/http/#names"><code>/names</code></a>.</li>
 <li><a data-app="roulette">Roulette</a>: one table for everyone, in test dollars.</li>
@@ -190,6 +209,7 @@
 <li>You log in to Tapline with a Stellar wallet, or a passkey made in one tap, before your first bet. Cash-outs go to that account.</li>
 <li>New Tapline markets have taller squares, close a square one second before it starts, and pay a touch at once. They also write their <a href="https://tapline.trade/fair-play/">totals</a> to Stellar within a minute or two of a change. Older ones go on as they were.</li>
 </ul>
+</details>
 </section>
 <section id="26-december-2026">
 <h2>26 December 2026</h2>
@@ -199,7 +219,8 @@
 </section>
 <section id="25-december-2026">
 <h2>25 December 2026</h2>
-<h3>Affects your code</h3>
+<details>
+<summary>Affects your code (9)</summary>
 <ul>
 <li><code>run</code>, <code>deploy</code>, <code>executeAndWait</code>, <code>executeCallsAndWait</code> and <code>deployContractAndWait</code> throw <code>NotTaken</code> if the call never ran, and <code>NoAnswer</code> if it may have.</li>
 <li><code>openFlyby</code> and <code>flyby.faucet</code> throw <code>NotTaken</code> when your address has asked too often.</li>
@@ -209,7 +230,9 @@
 <li>Three templates changed. Copies you've made keep the old rules.</li>
 <li>In <a href="/docs/templates/predict/">Up or down</a>, the next price counts if a round's last second has none. A losing player could cause that to get their stake back.</li><li>In the <a href="/docs/templates/auction/">auction</a>, the tenth taken from a hidden bid stays in the contract. A seller who also ran the session used to gain by it.</li><li>A <a href="/docs/templates/budget/">budget</a> or <a href="/docs/templates/stream/">stream</a> runs for 3 days at most, not 30.</li>
 </ul>
-<h3>New</h3>
+</details>
+<details>
+<summary>New (8)</summary>
 <ul>
 <li><a data-app="holdfast">Holdfast</a>, a shooter for eight players.</li>
 <li><a href="/docs/client/#regions"><code>pickRegion</code></a> finds a player's fastest session.</li>
@@ -220,10 +243,12 @@
 <li><code>deposit</code> never signs for more than the deposit, and isn't sent twice when Stellar can't be read.</li>
 <li>Tapline is played in test dollars, with better odds.</li>
 </ul>
+</details>
 </section>
 <section id="24-december-2026">
 <h2>24 December 2026</h2>
-<h3>Affects your code</h3>
+<details>
+<summary>Affects your code (9)</summary>
 <ul>
 <li><a href="/docs/random/">Random values</a> come with a proof, from a verifiable random function. Your contract needs a new session for this.</li>
 <li><a href="/docs/random/"><code>request</code></a> takes a seed, which <code>randomSeed</code> makes, so not even the operator knows the value before the player asks.</li>
@@ -235,7 +260,9 @@
 <li>The faucet of a public session gives 20 session tokens at a time. It was 200.</li>
 <li>Templates, though not copies of them: <a href="/docs/templates/predict/">Up or down</a> risks only what the other side matches. In <a href="/docs/templates/auction/">the auction</a>, a hidden bid costs a tenth of its deposit if someone buys.</li>
 </ul>
-<h3>New</h3>
+</details>
+<details>
+<summary>New (8)</summary>
 <ul>
 <li><a href="/docs/council/">A council</a>, which runs every block again and signs with the operator.</li>
 <li><a href="/docs/reference/http/#blocks"><code>GET /blocks</code></a> gives every call of a session as it was signed.</li>
@@ -246,6 +273,7 @@
 <li>No cash-out is paid while the hub's books have less than the session owes. <a href="/docs/reference/http/#status"><code>/status</code></a> then says <code>"held": true</code>.</li>
 <li>The SDK waits and tries again when <a href="/docs/troubleshooting/#429">the gateway says 429</a>.</li>
 </ul>
+</details>
 </section>
 <section id="23-december-2026">
 <h2>23 December 2026</h2>

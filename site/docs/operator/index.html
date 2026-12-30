@@ -8,6 +8,9 @@
   <p>Read <a href="/security/">what users trust you with</a> before you invite any.</p>
   <section id="options">
     <h2>Options</h2>
+    <p>For a session that others use, look at <a href="#cap"><code>--cap</code></a>, <a href="#keep-hours"><code>--keep-hours</code></a>, <a href="/docs/council/"><code>--council</code></a>, <code>--url</code> and <code>--behind-proxy</code> first.</p>
+<details>
+<summary>Every option</summary>
     <div class="wide" tabindex="0" role="region" aria-label="Gateway options">
     <table class="plain">
       <thead><tr><th>Option</th><th>Meaning</th></tr></thead>
@@ -32,6 +35,9 @@
       </tbody>
     </table>
     </div>
+</details>
+<details>
+<summary>Join a hub, limits, the faucet, and the accounts that send commits</summary>
     <p>Joining a hub registers an operator with your own signers: you alone, or you and <a href="/docs/council/">a council</a>.</p>
     <pre data-src="stellar/hub/src/lib.rs"><code>pub fn register_operator(
     env: Env,
@@ -44,11 +50,18 @@
     <p>With a small limit one address can empty the faucet: at 36,000 XLM in about half an hour, at 100,000 in an hour and a half. So give it room, or set no limit. Without one, an order brings up to 45,000 XLM in about a minute, as much as an address may take in 90 minutes.</p>
     <p>For each new player of Dice the gateway asks Friendbot to make an account on Stellar. All these requests come from the gateway's address. If Friendbot refuses them, new players of Dice can't start until it takes them again.</p>
     <p>Stellar takes one transaction of an account at a time. So eight accounts of their own send the commits, for eight apps at once, and <code>owner</code> only signs them too. The gateway makes these accounts when it starts and derives their keys from the owner's. If Friendbot makes none of them, the owner's account sends the commits, one at a time and in turn with the faucet's orders. The gateway tries again every ten minutes. After a stop, the first commits wait until what was sent before it has landed or can't any more. That takes a minute at most, or 90 seconds if Stellar's server doesn't answer.</p>
+</details>
   </section>
   <section id="our-engine">
     <h2>The engine</h2>
+    <p>The engine is <a href="https://github.com/thruputchain">Thruput</a>. <code>npm start</code> fetches a build of it with our patches, for Linux on x86-64 with glibc 2.39 or newer, and for a Mac with an Apple chip and macOS 26 or newer. On any other system it goes on with Thruput's release.</p>
+<details>
+<summary>What the patches are for</summary>
     <p>The engine is <a href="https://github.com/thruputchain">Thruput</a>, the work of its developers. A session is one node of it: <code>thruput node</code>, which its own help calls "a local development node". Everything here works on Thruput's release too.</p>
     <p>The public session runs it with our patches. They're for how a session uses it: a block <a href="/docs/concepts/#pace">about every 10&nbsp;ms</a>, many small calls, one machine. Each patch in <a href="https://github.com/FlybyNetwork/flyby/tree/main/engine-patches"><code>engine-patches</code></a> says at its top what it does, and what it means for a power cut where that matters. Nobody outside our team has reviewed them. Two leave less margin than Thruput's release: with over 40,000 calls waiting at once, and when the engine's database fails to write a block. So <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/engine-limits.txt">we tried both</a>. Of 120,000 calls that waited, each ran once. When the disk took no more, the engine stopped. With room again it started with every receipt and block it had told anyone.</p>
+</details>
+<details>
+<summary>The builds, their hashes, and how a server gets one</summary>
     <p><code>npm start</code> fetches <a href="https://github.com/FlybyNetwork/flyby/releases/tag/engine-flyby.3">the build with our patches</a> for your system, and unpacks it only if its SHA-256 is the one in the repository. At every start it checks that no file of it has changed since. If there's none, or it can't be had, it says so and goes on with Thruput's release. These are the builds:</p>
     <ul>
       <li>Linux on x86-64, 28&nbsp;MB, with glibc 2.39 or newer, so Ubuntu 24.04 or Debian 13</li>
@@ -62,19 +75,34 @@ echo "8384e0c671a1f04a547f85fc942993bf84653159b4adf81e697817c9a8956c8a  flyby-en
 mkdir .engine &amp;&amp; tar -xzf flyby-engine-linux-x86-64.tgz -C .engine
 FLYBY_ENGINE=.engine npm start -- --live</code></pre>
     <p>For <a href="https://github.com/FlybyNetwork/flyby/blob/main/live/compose.yaml"><code>live/compose.yaml</code></a> it's <code>FLYBY_ENGINE=/flyby/.engine</code>.</p>
+</details>
+<details>
+<summary>Build it yourself</summary>
     <p>To build the same files yourself:</p>
     <pre data-name="In the repository"><code>docker build --platform linux/amd64 --build-arg JOBS=1 --output type=local,dest=.engine engine-patches</code></pre>
     <p>From an empty cache that took 50 minutes on 4 threads of a PC, 3.7&nbsp;GB of memory and 7.1&nbsp;GB of disk. Have 8&nbsp;GB of memory and 10&nbsp;GB of disk free. On 28 December 2026 two builds of an earlier version, <code>flyby.1</code>, gave the same three files, byte for byte. Their hashes are in <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/engine-build.txt"><code>evidence/engine-build.txt</code></a>, and <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/README.md"><code>evidence/README.md</code></a> has our measurements with Thruput's release and with our build.</p>
     <p>On a Mac, <code>bash engine-patches/mac.sh ../engine-mac</code> builds it into <code>../engine-mac/out</code>, and its first lines say what to install before. On another Mac or another day some bytes can differ, as Homebrew's compiler and libraries change.</p>
+</details>
+<details>
+<summary>Which engine a session runs</summary>
     <p>With our patches a session's <code>/status</code> says <code>"onDemand": true</code>, otherwise it leaves that out. It also hands out its contracts' code, and <code>node evidence/code.mjs https://session.flyby.network</code> compares that with <a href="https://github.com/FlybyNetwork/flyby/tree/main/contracts/engine"><code>contracts/engine</code></a>. Both are the session's own word. Since 30 December 2026 our two public servers have the published files of <code>flyby.3</code>, by <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/engine-build.txt">their hashes</a>. From outside you can't prove which build or code they run.</p>
+</details>
   </section>
   <section id="disk">
     <h2>Disk</h2>
+    <p>A session keeps every block, about 2&nbsp;GB a day with nobody there, and far more in use. With under 10&nbsp;GB free it slows down, and with under 2 it takes only withdrawals. <a href="#room"><code>live/room.sh</code></a> tells how many days are left.</p>
+<details>
+<summary>How much it takes, and which disk</summary>
     <ul>
       <li>Every block is kept, unless you set <a href="#old-blocks"><code>--keep-hours</code></a>: about 2&nbsp;GB a day with nobody there, and far more in use. An open page that shows the block height counts as use, like any on this site.</li>
       <li>Each call adds about 6&nbsp;KB, so 100 a second take 2&nbsp;GB an hour more.</li>
       <li>With under 10&nbsp;GB free the session slows down. With under 2 it takes only withdrawals, as a full disk would stop it for good.</li>
       <li>A block is also two small files, and ext4 can run out of room for files first. Without <code>large_dir</code> it also takes only about 8.4 million blocks in one folder, a day at full speed, and then the engine stops for good. A session started with <a href="#old-blocks"><code>--keep-hours=12</code></a> from its first block on has about 4.5 million at 100 blocks a second, and more if many calls make it faster. For more hours, or to keep all, use a separate XFS disk, made with <code>mkfs.xfs -b size=1024</code>. The usual 4&nbsp;KB units take more than twice the space.</li>
+    </ul>
+</details>
+<details>
+<summary>Watch a session, and renew what runs out</summary>
+    <ul>
       <li id="room"><a href="https://github.com/FlybyNetwork/flyby/blob/main/live/room.sh"><code>live/room.sh</code></a> tells how many days are left until the session slows down, at the pace of the last day. Run it every ten minutes, by cron for example. Its line starts with <code>ok</code>, with <code>soon</code> under 10 days or when some of the council are away, or with <code>now</code> under 5 days or when the session doesn't answer. Little engine memory left counts too, and so does a session that holds its payouts, keeps someone waiting five minutes for one, has ten refused by Stellar for no known reason, has lost its link to Stellar for five minutes, has brought no results there for as long, whose engine is five minutes behind with its index of events, or for whose operator other keys were announced on the hub. A council counts with a member that signs nothing more or with too few at work, and so does a price that is missing for a minute. One app's own trouble isn't in it, such as commits of that app alone that don't land: the log and the status page tell of those. It needs a session disk of its own: what is used and then freed still counts as used, so big files that came and went can set it off for up to a day.</li>
       <li>Name the pages of your apps after its file, and it also says <code>now</code> once a program behind one hasn't done all its jobs for five minutes. That works for each of our apps, and for our own site with the counter and the price oracle. <code>node live/check.ts</code> looks at much more. Run that after each update.</li>
       <li id="renewed"><code>npm start</code> renews each app's contract on Stellar about once a week, from the app's own account, and those that <code>deploy.ts --replace</code> replaced. That line says <code>now</code> too if it hasn't worked for hours. After a week or two without it, one of our contracts can cost a commit more than the 1&nbsp;XLM that you pay at most, and after 30 days Stellar archives it. That app's commits, and its records on their way home, then wait until anybody pays for a call to the contract, which also brings back an archived one. <code>npm start</code> does that as well. Withdrawals go on meanwhile, as they come from the hub. Three cases are yours to <a href="/docs/stellar/#renew">renew</a>: a contract that you replaced by moving its data folder away, the winners of a Holdfast arena that gave way to a new one after an update, and the contract of %CELL% or Holdfast if its program was off for over two weeks while its room was on its way home. That program renews only once the room is open.</li>
@@ -83,10 +111,13 @@ FLYBY_ENGINE=.engine npm start -- --live</code></pre>
         It needs Node, and cron looks in few folders. <code>dirname "$(command -v node)"</code> says which one to put in place of <code>/usr/local/bin</code>.
       </li>
     </ul>
+</details>
   </section>
   <section id="old-blocks">
     <h2>Old blocks</h2>
     <p>With <code>--keep-hours</code> a session can run on for as long as you like. What contracts store is never let go, so nobody loses a balance, a bet or a record.</p>
+<details>
+<summary>What goes, what stays, and what to look out for</summary>
     <ul>
       <li>The engine drops the events and receipts of older blocks. Only hours in which the session runs count, and blocks stay a little longer than asked, never shorter: about 75 minutes with 1, and 25 hours with 24. It always keeps the newest 2,048 blocks, and all that the session itself still has to read.</li>
       <li>The blocks themselves are packed into files in <code>blocks</code>, in the session's folder, so that <a href="/docs/council/#witness">anyone can still run them again</a>. If you move the oldest ones away, <code>/blocks</code> says that they're gone, and a check from the first block is no longer possible.</li>
@@ -96,10 +127,14 @@ FLYBY_ENGINE=.engine npm start -- --live</code></pre>
       <li>From then on only an engine that can let blocks go starts this session: ours from <code>flyby.3</code> on, which <code>thruput --version</code> ends with. The gateway refuses any other. Don't go back to an older version of the gateway either: it doesn't know about this, fails to start, and each try moves the engine's newest record from <code>chain/events/indexer-outbox</code> into the session's folder, with <code>orphan-</code> before its name. If that happened, stop it, move them back without <code>orphan-</code>, and start the newer version.</li>
       <li>Name the option at each start, as it isn't remembered. To keep everything again, leave it out. What went doesn't come back.</li>
     </ul>
+</details>
   </section>
   <section id="memory">
     <h2>Memory</h2>
     <p>What contracts store has to fit in the engine's memory, or the engine stops until you give it more.</p>
+    <p>It gets 2&nbsp;GB. <code>ENGINE_MEMORY=8G</code> gives it 8.</p>
+<details>
+<summary>What happens as it fills up</summary>
     <ul>
       <li>It gets 2&nbsp;GB. Set <code>ENGINE_MEMORY=8G</code> for 8, which lets apps store about 4&nbsp;GB. Up to half the machine's memory is fine. Council members need as much.</li>
       <li>What one address gets from the faucet follows what's free of it: up to 390 storage tokens at once with 2&nbsp;GB, enough for 65 new users, and up to 780 with 4&nbsp;GB, for 130. <a href="/docs/reference/limits/">The rest comes over a day</a>.</li>
@@ -107,30 +142,52 @@ FLYBY_ENGINE=.engine npm start -- --live</code></pre>
       <li>Overwritten data takes up memory until the engine clears it. With our patches that happens for every 10% that fills up. Thruput's release does it at 90%, so restart that one before 35%.</li>
       <li id="ways-out">To let money in an app, such as a bet, out of a full session, list the calls for it in <code>ways-out.json</code> in the session's folder: <code>{"&lt;contract&gt;": ["&lt;call&gt;"]}</code>. A call is <code>toBase58(MyApp.v0_1.cancel.entrypoint)</code>. <code>npm start</code> does this for its apps from <code>waysOut</code> in <code>deploy.ts</code>. For yours, copy <code>app</code> and <code>waysOut</code> from <code>public/app.json</code>.</li>
     </ul>
+</details>
   </section>
   <section id="accounts">
     <h2>Your own accounts</h2>
     <p>The <a href="/explorer/#callers">explorer</a> shows your programs and bots apart from everybody else. It goes by the accounts that your session lists in <a href="/docs/reference/http/#status"><code>/status?accounts</code></a>.</p>
+<details>
+<summary>Which are on the list, and how to add one</summary>
     <ul>
       <li>Programs that call from the gateway's own machine are on the list by themselves, unless they send an <code>Origin</code> as a web page does.</li>
       <li>The bots of our apps are too, if the apps run beside the gateway.</li>
       <li>Add all others in files that end in <code>.json</code>, in the folder <code>accounts</code> in the session's folder: <code>{"ours": ["&lt;account&gt;"], "bots": ["&lt;account&gt;"]}</code>. That includes the account of a page that you try yourself. The gateway reads them every ten seconds.</li>
     </ul>
+</details>
   </section>
   <section id="restarts">
     <h2>Restarts</h2>
+    <p>Restart the gateway whenever you like. No record, deposit or <a href="/docs/commits/">action</a> is lost or repeated. Keep the machine's clock synchronised, and don't leave a session off for a day. If somebody has asked for a sign of life, anyone can <a href="#closed">close it</a> then.</p>
+<details>
+<summary>The start, and one that fails</summary>
+    <ul>
+      <li>Restart the gateway whenever you like. No record, deposit or <a href="/docs/commits/">action</a> is lost or repeated.</li>
+      <li>The engine first looks through every block it still has, which can take many minutes after a long session. With <a href="#old-blocks"><code>--keep-hours</code></a> that stays about the same however old the session is. Without it, start a new session every two days at full speed.</li>
+      <li id="outbox">If the session fails at each start with <code>event outbox does not reconcile</code>, stop it, copy its folder, and move the newest <code>committed-….outbox</code> out of <code>chain/events/indexer-outbox</code>. It's about a block that was never finished. The next start goes on from the last block that was, and nothing else is lost. The gateway does this once by itself. With <a href="#our-engine">our patches</a> the engine saves a block first and that file after it.</li>
+    </ul>
+</details>
+<details>
+<summary>A clock that's wrong</summary>
     <ul>
       <li>Keep the machine's clock synchronised, as most systems do by themselves. If it runs 30 seconds ahead, a commit can be lost for a minute. If it's over a minute behind, no commit or withdrawal reaches Stellar until it's right. A session doesn't start with a clock over a minute ahead of Stellar's, as its blocks would keep that time for good. If the clock goes over a minute wrong while a session runs, the log says so within about two minutes. If it goes ahead while Stellar gives no answer, a transaction that was given up can still land beside the one sent in its place. That costs a fee, but the hub commits and pays nothing twice. The time of a session's blocks never goes back: once a clock that ran ahead is set right, it stands still until the clock gets there, and timers, prices and payouts that need the council wait until then.</li>
       <li>If the clock jumps ahead, as that of a virtual machine can, prices usually stop for about two seconds. The gateway asks five exchanges what time it is, and if fewer than two of them answer, prices can stay away until two do. An exchange whose own clock goes back by more than 0.4 seconds is left out until it's right again.</li>
       <li id="set-back">If the clock is set back, the time in the session's blocks stands still until the clock is there again, and its feeds take no price. So that nobody can play at an old price, the session takes no calls until then and until each feed has a new price, except withdrawals, calls that bring money out of apps, and those of your own programs. If that's a second at most, a call just waits. Otherwise it's refused, with the time that's left. If a price is away or stopped, it goes on two seconds after the clock is there again, as none of our apps takes a bet at one that old. <code>/status</code> has the time left in <code>waits</code>, and the log says it. If the clock was an hour ahead, that takes an hour, also after a restart. So let the clock be corrected slowly, not in one step: with chrony, <code>makestep 1 3</code> steps it only just after chrony starts. Start the session after that.</li>
-      <li>Restart the gateway whenever you like. No record, deposit or <a href="/docs/commits/">action</a> is lost or repeated.</li>
-      <li>The engine first looks through every block it still has, which can take many minutes after a long session. With <a href="#old-blocks"><code>--keep-hours</code></a> that stays about the same however old the session is. Without it, start a new session every two days at full speed.</li>
-      <li id="outbox">If the session fails at each start with <code>event outbox does not reconcile</code>, stop it, copy its folder, and move the newest <code>committed-….outbox</code> out of <code>chain/events/indexer-outbox</code>. It's about a block that was never finished. The next start goes on from the last block that was, and nothing else is lost. The gateway does this once by itself. With <a href="#our-engine">our patches</a> the engine saves a block first and that file after it.</li>
+    </ul>
+</details>
+<details>
+<summary>After a long time off, a reset of testnet, or a close</summary>
+    <ul>
       <li id="long-off">Stellar's servers keep events for about seven days. A session or council member that was off for longer asks the hub what came meanwhile, and goes on from there. An hour after an app asks, it can <a href="/security/#way-out">take its records back</a>, so expect many to be gone. Nobody has tried it after more than 30 days yet. Stellar then puts the hub's entries in its archive. Its servers should read them there too. If yours doesn't, name another with <code>--rpc</code>. If somebody asked for a sign of life more than a day ago, the operator may be <a href="/security/#money">closed</a>, and players can only leave.</li>
       <li>A hub from before this change can't say what came, or what apps took back. The session then doesn't start, and tells you the ledger from which it needs events. Start it once with <a href="#rpc"><code>--rpc</code></a> and a server that still has them. Without such a server the session can't go on.</li>
       <li>If Stellar's test network is reset, the hub and all in it are gone. The log and <a href="/status/">the status page</a> say so, but the session runs on until you stop it. Look the hub up on Stellar yourself before you believe it, then start a new session in another folder. Council members and the witness don't tell a reset from a server that is behind.</li>
       <li id="closed">If nothing comes from your session for about a day after somebody asked for a sign of life, anyone can <a href="/security/#money">close its operator</a> on Stellar. The session is then over, also if you come back: it stops, or doesn't start, and a service that restarts it only gets the same message again. No cash-out is paid any more, not even one that was waiting, and players take out <a href="/leave/">what the hub counts for them</a> by themselves. If the session went on, someone who has left could spend the same money there again. What a contract holds without saying whose it is, such as a game's bank, stays in the hub, unless you pay it out. Without a council, <code>npm run operator -- rest XLM --from &lt;contract&gt;</code> says how much that is by the last results, and <code>--to G…</code> sends it there. Commits no longer land either, so apps take their records back. Start a new session in another folder.</li>
       <li>Don't run a gateway from before version 0.1.0 on a newer hub. It posts no results, so winnings aren't paid, and anyone can <a href="/security/#money">close the operator</a> after a day.</li>
+    </ul>
+</details>
+<details>
+<summary>Stop bets, move an app, or replace its contract</summary>
+    <ul>
       <li id="stop-bets">To take no more bets in Up or down, Roulette or Coin flip, run <code>node deploy.ts --stop</code> in the app's folder, with the <code>--dir</code> and <code>--gateway</code> that it has. It holds over a restart. Bets that are open still end and are paid, and whoever waits for an opponent in Coin flip gets the stake back. The command waits up to two minutes for the session to let go of the app's record, and ends with an error if bets may still be taken. <code>--go-on</code> lets new ones in again.</li>
       <li>To move one of these three to another session of the same hub, run <code>node deploy.ts --keep-stellar</code> with the <code>--gateway</code> of the new session and the same <code>--dir</code>. It takes no more bets on the old session, and moves once players have nothing left there. Until then nobody bets: run it again, or <code>--go-on</code> on the old session to stay there. After the move the old session's setups leave the app and its page alone, as Stellar says which session has it. Run such commands one after the other: on two sessions at once they can wait for each other for ten minutes, and then both stop. If the old session is gone, run the command again after an hour, when the hub lets the app take its record back. Nobody can tell then what players have left there, so add <code>--leave-open</code>. Don't add it before: the page would show the new session while the record is still on the old one, and nobody could bet. Only <code>--keep-stellar</code> brings the app back to a session that it has left. If something in an older contract on that session holds it up, the page may show that one until the other session's next setup.</li>
       <li><code>--replace</code> takes no more bets on the old contract in these three. It then asks what players still have in it, and stops if it's anything or if it can't tell: run it again later, or go on with <code>--go-on</code>. <code>--leave-open</code> replaces it all the same. The old addresses stay in the app's <code>app-….json</code>, under <code>before</code>. Then start the app's program again, as it keeps to the old contract until then.</li>
@@ -141,14 +198,23 @@ FLYBY_ENGINE=.engine npm start -- --live</code></pre>
       <li>If you move <a href="/docs/templates/dice/">Dice</a> while a player's score is on the old session, "Roll" doesn't work on the new page, and it may show somebody else's game. "End game" brings the score home, and then all is well.</li>
       <li>Don't go back to a Flyby from before version 0.1.0 while one of these three is stopped or has moved. It doesn't know about either, and lends the record again, so bets are taken.</li>
       <li>A setup lends the record of these three by itself only once. If it came home later without being replaced here, no bets are taken until you run <code>--go-on</code>, as another session may have had it last.</li>
+    </ul>
+</details>
+<details>
+<summary>Apps that changed with an update</summary>
+    <ul>
       <li>A changed <a href="/docs/templates/budget/">budget</a> contract needs <code>--replace</code>, as its shop and its page can't read the old one. <code>--keep-stellar</code> refuses if the one on Stellar has changed. Let the open budgets end first, or have their owners end them.</li>
       <li>A changed <a href="/docs/templates/auction/">auction</a> contract needs <code>--replace</code>. <code>--keep-stellar</code> refuses if the one on Stellar has changed, as the two only work together. Let the running lots end first, before you update: the new version opens no bids on the old contract. Bids that were never opened there <a href="#old-auction">get their money back by hand</a>.</li>
       <li id="tapline">If an earlier version made your Tapline market, only that one can settle the bets there. So <a href="#close">end the session</a> with it before you update, and open a new one. Otherwise <code>npm start</code> says so and starts nothing: until you go back, no app of that session runs, and nobody can withdraw.</li>
       <li id="outgrow">%CELL% was <code>engulf</code> before 28 December 2026. After the update it starts with new contracts and new keys, and neither its page nor <a href="https://github.com/FlybyNetwork/flyby/blob/main/live/owed.ts"><code>live/owed.ts</code></a> reads the old ones. So have everyone withdraw before, and keep the old data. Then use <code>outgrow</code> after <code>--apps</code>, <code>VITE_OUTGROW</code> instead of <code>VITE_ENGULF</code>, and the folder <code>apps/outgrow/data</code> and volume <code>outgrow</code>, which start empty. The page answers with a 404 until the first start has built it.</li>
     </ul>
+</details>
   </section>
   <section id="old-auction">
     <h2>Refunds on an old auction contract</h2>
+    <p>Some older auction contracts keep the money of a bid that was never opened until somebody asks for it. With these steps you ask for everyone's.</p>
+<details>
+<summary>Which contracts, and the steps</summary>
     <p>These steps are only for a contract whose <code>refund</code> takes <code>auction</code> and <code>bidder</code>. To tell, look for <code>pub fn refund</code> in <a href="https://github.com/FlybyNetwork/flyby/blob/main/apps/auction/contract/src/lib.rs"><code>apps/auction/contract/src/lib.rs</code></a> of the commit that deployed it. Such a contract keeps the money of a bid that was never opened until someone makes that call.</p>
     <p>If <code>refund</code> takes only <code>auction</code>, the contract is older, and these steps fail. There only the bidder can ask, on the old page, and every deposit waits for that. So don't replace it before all its bidders have their money: the new page doesn't know the old contract.</p>
     <p>This version can't read either of them, so use the code that deployed it. Wait until its last lot is over.</p>
@@ -181,6 +247,7 @@ for (const { topics, fields: { bidder } } of bids) {
 }
 process.exit();</code></pre>
     <p>Run <code>owed.ts</code> again: it should owe nothing.</p>
+</details>
   </section>
   <section id="names">
     <h2>Names</h2>
@@ -189,6 +256,9 @@ process.exit();</code></pre>
   </section>
   <section id="backups">
     <h2>Keys and backups</h2>
+    <p>Copy <code>keys.json</code> from the session's folder to one safe place, and keep the folder on a mirrored disk. Without the key nobody can commit or pay out. Only the folder and a council know what each user has.</p>
+<details>
+<summary>Copy a session, and bring it back</summary>
     <ul>
       <li>Copy <code>keys.json</code> from the session's folder to one safe place. It only changes if you <a href="#new-keys">replace your key</a>. Without it nobody can commit or pay out. Anyone who has it can sign as you.</li>
       <li>Anyone can ask on Stellar for a sign of life from you. The gateway answers within minutes. If it, or too many of its council, are off for a day after that, anyone can <a href="/security/#money">close your operator</a> for good.</li>
@@ -199,13 +269,20 @@ process.exit();</code></pre>
       <li id="missing-files">It doesn't start either if <code>numbers.json</code> or <code>payments-….db</code> is missing from the folder, as withdrawals could then be forgotten or paid twice. Nor without <code>journal.db</code>, which has every call's signature: nobody could check the blocks so far, and a council member that is behind could never sign again. The same goes for <code>numbers-commits.json</code>, which has the numbers of the eight accounts that send commits. Bring back the whole folder as it was when the session last stopped. If only <code>journal.db</code> is gone for good, make an empty one, and all but that goes on: <code>sqlite3 journal.db "CREATE TABLE signature (call BLOB NOT NULL, signature BLOB NOT NULL, PRIMARY KEY (call, signature)) WITHOUT ROWID"</code></li>
       <li id="going-back">What waits for Stellar is in <code>payments-….db</code> since 29 December 2026, and versions from before that look for it in <code>session.json</code>. Before you go back to one, stop the gateway and run <code>npm run operator -- before-going-back</code> with the newer version. For a session elsewhere, add <code>--dir</code> or <code>--network</code>. Without it the older one stops at its start with <code>bundles is not iterable</code>, and nothing is lost: run the command then. The command asks Stellar first, and refuses a folder that isn't the session's newest, or that Stellar doesn't confirm within 90 seconds. <code>--rpc</code> names another server. An earlier version can hold at most 400&nbsp;MB of what waits, about 70,000 commits of 4&nbsp;KB. If there is more, the command says so and changes nothing, and the session can only go on with the newer version. The newer version needs nothing to go on again. If hundreds of MB wait, its first save takes some seconds, about 15 for 400&nbsp;MB, and the session answers nobody in that time.</li>
       <li>Don't go back to a copy of a council member's folder. What a member signed isn't on Stellar, so nobody can tell whether the copy is the newest, and an older one could sign twice for the same number. <code>backup</code> refuses it. A member that lost its folder starts with an empty one, and you <a href="#new-keys">put its new key in place of the old</a>. Its <code>key.json</code> alone is no backup, as it signs nothing without <code>seen.db</code>.</li>
+    </ul>
+</details>
+<details>
+<summary>The apps' folders, and a move to another machine</summary>
+    <ul>
       <li>The apps that <code>npm start</code> runs keep their own keys in <code>apps/…/data</code>. Copy those too. With <code>live/compose.yaml</code> they and the session's folder are Docker volumes on that one machine, and nothing copies them for you.</li>
       <li>Tapline notes what its house took in and paid out in <code>apps/tapline/data/income-….json</code>, one file for each session. After a new session begins, the file of the old one stays there, and nothing reads it.</li>
       <li>To move a session, stop it, move the folder and start it there. One that <code>npm start</code> runs has more than one folder: move <code>gateway/data</code>, <code>site/data</code> and every <code>apps/*/data</code> together. Without an app's folder it gets a new contract, and no page finds what users have in the old one.</li>
       <li>If your site serves the SDK, keep a copy of <code>site/data</code>. Every <code>flyby-sdk-….tgz</code> in it is named by projects made with it, and none can be made again later.</li>
       <li>Each build of the site takes them from there. After you go back to a version of Flyby that doesn't, copy them to <code>dist/site</code> by hand.</li>
     </ul>
-    <h3 id="new-keys">Replace a key</h3>
+</details>
+<details id="new-keys">
+<summary>Replace a key</summary>
     <p>You can replace your signing key, and the council's, on the hub. It takes the owner's account and as many of the present keys as a payment does, yours always among them. So do it before a key is stolen, or if one of a council's is. If you sign alone and your key is stolen, it's too late: the thief can take every deposit at once. If you've lost your own key, nobody can replace it. Hubs from before this was added have no <code>change_signers</code>, and keep their keys for good.</p>
     <p>To put a member on the council or take one off, there are <a href="/docs/council/#change">commands</a>. For your own key there are none, and the gateway doesn't notice that change by itself. By hand:</p>
     <ol>
@@ -236,7 +313,9 @@ const accepted = next.map((k, i) => ({ signer: i, signature: k.sign(signersMessa
       <li>Start them again. After a key change, leave out <code>--council</code> and <code>--threshold</code> for good, and <code>COUNCIL</code> in front of <code>live/compose.yaml</code>: the session knows its council. The gateway doesn't start if its keys aren't the hub's. What the old keys signed and nobody sent is signed again, and nothing is paid twice.</li>
     </ol>
     <p>This replaces nothing else in <code>keys.json</code>. If the whole file was stolen, the thief also has the owner's account, the one that pays withdrawals and the engine's key.</p>
-    <h3 id="lost-member">If a council member is lost</h3>
+</details>
+<details id="lost-member">
+<summary>If a council member is lost</summary>
     <p>A member is lost if its machine or folder is gone. With four members three have to sign, so the session goes on without it. But changing the council takes as many signatures as a payment. If a second one is lost before you replace the first, nobody can commit, pay out or change the council again: records can be <a href="/security/#way-out">taken back</a>, and anyone can ask to close the operator, which takes a day. Once it's closed the session is over, and players <a href="/security/#money">leave with what the last results say</a>. So replace the first one the same day:</p>
     <ol>
       <li>Make sure that it's lost, and not only off. One that is off <a href="/docs/council/#when-a-member-is-away">catches up by itself</a>.</li>
@@ -246,7 +325,9 @@ const accepted = next.map((k, i) => ({ signer: i, signature: k.sign(signersMessa
       <li>Then, or within six more days once the new one has caught up, stop the gateway, run <code>finish</code>, and start it again.</li>
     </ol>
     <p>Never have only three members, as all three have to sign and one lost for good ends it. And never two of one session on the same machine.</p>
-    <h3 id="owner">What only the owner can do</h3>
+</details>
+<details id="owner">
+<summary>What only the owner can do</summary>
     <p>Each command below is signed by the owner of the operator and can run beside the gateway. It takes the session from <code>--dir</code> or <code>--network</code>, or from <code>--hub</code> and <code>--operator</code>. The key is the one in the session's <code>keys.json</code>, or in the file you give with <code>--key</code>.</p>
     <pre><code>npm run operator -- show
 npm run operator -- pause 24
@@ -267,7 +348,9 @@ npm run operator -- app-records 1000</code></pre>
     <p>The gateway's account goes on sending the commits. The new owner can name another with <code>sender G…</code>. Commits from any other account are then refused at once, so change the gateway's too. Until both agree, all commits wait and none is lost. From then on only the owner can change <code>cap</code> and <code>url</code>, with the same command. The gateway then can't, and says so.</p>
     <p>The key that random values are checked with stays on the gateway's account, so players go on checking them after a hand-over. If you then name another <code>sender</code> as well, the gateway puts the key on that account when it next starts. Older Roulette rounds then look as if their key came too late, though it didn't. After a hand-over, whoever steals the gateway's account can put another key there. Every check then says that the proof is wrong. No false value passes for it that way, as each request names the session's own key too.</p>
     <p>To <a href="/docs/council/#change">change the council</a> then, run <code>gather</code> on the server until enough have agreed. Copy <code>change.json</code> from the session's folder to an empty folder on the machine with the key, and announce it from there with <code>node gateway/src/change-main.ts gather --dir &lt;that folder&gt; --key owner.json</code>. Then run <code>gather</code> once more on the server.</p>
-    <h3 id="stolen-key">If a key is stolen</h3>
+</details>
+<details id="stolen-key">
+<summary>If a key is stolen</summary>
     <p>If it's the signing key and you still have the owner's:</p>
     <ol>
       <li>Pause at once: <code>npm run operator -- pause 72</code>. Until then the thief can take what the day's limit leaves. Without a limit that's everything.</li>
@@ -283,16 +366,22 @@ npm run operator -- app-records 1000</code></pre>
       <li><b>Bring back what a thief has taken.</b></li>
     </ul>
     <p>A hub from before this was added has none of it. <code>npm run operator -- show</code> says so. If you go back to a gateway from before it, lift every limit first and wait until it counts: that gateway forgets the rest of a cash-out that was paid in part.</p>
-    <h3 id="take-over">If the owner's account was used outside the gateway</h3>
+</details>
+<details id="take-over">
+<summary>If the owner's account was used outside the gateway</summary>
     <p>The gateway then refuses to start. One that runs notices it before the next commit, and commits nothing from then on. Withdrawals go on, from another account. The cause could be a second copy of the folder, and two would pay the same withdrawals. Never run two: before it sends anything, the gateway compares the numbers of all its accounts, but if a copy starts sending in the same ledger as the original, commits of both can land before either stops. Keep the folder, as it says what each user has.</p>
     <ul>
       <li>If another copy runs, or ran since, stop this one and go on with that copy.</li>
       <li>If you know that none did, and someone sent a transaction with the owner's key, start once with <code>--take-over</code> and the number in the message: <code>npm start -- --take-over 1234567</code>. The number counts for that one time only.</li>
       <li>If an account that pays withdrawals or sends commits was used too, another copy may have paid some, so the gateway sends nothing at all any more. No option helps then. Go on with that copy.</li>
     </ul>
+</details>
   </section>
   <section id="fees">
     <h2>Fees and balances</h2>
+    <p>You pay Stellar's fees, from accounts that refill themselves on testnet. If the hub holds less than the session owes, all withdrawals wait.</p>
+<details>
+<summary>What each thing costs, and what holds withdrawals up</summary>
     <ul>
       <li>You pay Stellar's fees, from accounts that refill themselves on testnet. A call that would cost over 1 XLM is refused.</li>
       <li id="new-code">If you change the hub's contract, or start after a reset of the test network, the first call on the new hub costs about 21 XLM there, as it also pays to keep the contract's code on Stellar for 30 days. The SDK signs nothing over 20 XLM for one call, so the start ends with <code>a fee of over 20 XLM, so nothing was signed</code>. Raise <code>MOST_FEE</code> in <a href="https://github.com/FlybyNetwork/flyby/blob/main/sdk/src/stellar.ts">the SDK</a>, then start again.</li>
@@ -302,15 +391,20 @@ npm run operator -- app-records 1000</code></pre>
       <li>The books don't show whether the hub really has the tokens. <a href="https://github.com/FlybyNetwork/flyby/blob/main/live/check.ts"><code>live/check.ts</code></a> compares that too, for all operators of the hub together.</li>
       <li>Stellar refuses a withdrawal to an account that has no trustline, a full one or a frozen one, and one of less than 1 XLM to an account that doesn't exist yet. That's the account's own matter: it's tried again up to every ten minutes and keeps nobody else waiting. If Stellar refuses one and it isn't known to be that, the log warns, again at 10, 100 and so on, and once a day. From ten, the status page's line is red and <code>live/room.sh</code> says <code>now</code>.</li>
     </ul>
+</details>
   </section>
   <section id="close">
     <h2>End a session</h2>
     <p>Whoever still has tokens in a session that has stopped for good needs a day and a saved key to <a href="/security/#money">leave</a>, so give users time to withdraw.</p>
+    <p>Restart it with <code>--closing</code>, have your users withdraw, stop it, and start a new one in another folder.</p>
+<details>
+<summary>Step by step</summary>
     <ol>
       <li>Restart the gateway with <code>--closing</code>. The hub then refuses deposits to this session, also after later starts, until you set a limit again, with <code>--cap</code> or as the owner with <code>npm run operator -- cap</code> and a restart. Each token needs its own <code>--cap</code>, or the hub goes on refusing it. A session that an earlier version closed needs <code>--closing</code> once more. Everything else goes on, and <code>/status</code> says <code>"closing": true</code>. Apps can still lend it records, so ask them to stop.</li>
       <li>Tell your users to withdraw. Money in budgets, streams, bids, bets and offers has to come back first: <code>node live/owed.ts</code> says what each app's contract still owes. With <a href="#old-blocks"><code>--keep-hours</code></a> it finds only what began in the blocks that are left. It ends with an error if a contract holds more than that explains, as it may owe what is over. The faucet's gifts of 1,000 TESTUSD don't count for that in Auction, Budget, Coin flip and Stream, where no player can have dollars. In Roulette, Tapline and the exchange they do, so there it ends with an error once the gifts' own events are gone. So ask your users too. The status page shows what the hub still holds.</li>
       <li>Stop the session once that number stops falling. It won't reach zero, as our apps' own pools and bots leave their test money there.</li>
       <li>Move the folder away and start a new session.</li>
     </ol>
+</details>
   </section>
 </article>

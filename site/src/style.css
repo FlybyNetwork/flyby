@@ -316,11 +316,17 @@ kbd { font-size: 0.78rem; border: 1px solid var(--line); border-radius: 2px; pad
 .search mark { background: none; color: var(--hot); font-weight: 600; }
 .manual h1 { font-size: clamp(1.9rem, 3vw, 2.5rem); }
 .manual section { margin-top: 3.2rem; scroll-margin-top: 6rem; }
-.manual tr[id] { scroll-margin-top: 6rem; }
+.manual :is(tr, p)[id] { scroll-margin-top: 6rem; }
 .manual article h2 { font-size: clamp(1.25rem, 1.8vw, 1.5rem); }
 .manual h3 { margin-top: 1.9rem; }
 .manual article p, .manual article ul:not(.ways), .manual article ol { margin-top: 0.9rem; }
 .manual .lede { margin-top: 1rem; }
+.manual article details { margin-top: 1rem; border-block: 1px solid var(--line); }
+.manual article details + details { margin-top: 0; border-top: 0; }
+.manual article details[id], .manual article details [id] { scroll-margin-top: 6rem; }
+.manual article summary { padding: 0.6rem 0; font-weight: 500; color: var(--ink); cursor: pointer; }
+.manual article details[open] { padding-bottom: 1.1rem; }
+.manual article summary + * { margin-top: 0.2rem; }
 .map img { display: block; width: 100%; height: auto; margin-top: 1.6rem; }
 article ul { padding-left: 1.2rem; }
 article li { max-width: 64ch; margin-top: 0.35rem; }
