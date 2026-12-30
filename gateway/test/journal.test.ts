@@ -361,11 +361,23 @@ test("an engine that was ended keeps its blocks for one more start, and for no o
   const { chains: [first], is, options } = await address(t);
   await first!.make(Date.now() - 3_600_000, 500, 1000);
   let dir = "";
+  /** What its memory says of the starts that failed, after a change of it to `to`. */
+  const failed = (dir: string, to?: object) => {
+    const db = new DatabaseSync(join(dir, "seen.db"));
+    if (to) db.prepare("INSERT OR REPLACE INTO note VALUES ('failed', ?)").run(JSON.stringify(to));
+    const note = db.prepare("SELECT value FROM note WHERE name = 'failed'").get()?.value as string | undefined;
+    db.close();
+    return JSON.parse(note ?? "null");
+  };
   /** Runs a member until it is as far as `until` says. Gives the block that it went on from, and why it ended if its engine got a signal. */
-  const run = async (until: () => boolean, end?: NodeJS.Signals) => {
+  const run = async (until: () => boolean, end?: NodeJS.Signals, isHung = false) => {
     [is.asked, is.from] = [0, 0];
-    let why = "";
-    const member = await startMember({ ...options, dir, host: "127.0.0.1", isWitness: true, tip: () => 500, report: () => {}, onExit: (is) => (why ||= is) });
+    let why = "", noted: unknown;
+    // The program ends right then.
+    const onExit = (is: string) => {
+      if (!why) [why, noted] = [is, failed(dir)];
+    };
+    const member = await startMember({ ...options, dir, host: "127.0.0.1", isWitness: true, tip: () => 500, report: () => {}, onExit });
     const wait = async (isSo: () => unknown) => {
       for (let i = 0; !isSo(); i++) {
         assert(i < 3000, `it asked from ${is.from}`);
@@ -375,8 +387,16 @@ test("an engine that was ended keeps its blocks for one more start, and for no o
     await wait(until);
     if (end) {
       const pids = execFileSync("pgrep", ["-f", "--", `--data-dir ${dir}/engine/chain( |$)`], { encoding: "utf8" });
-      for (const pid of pids.trim().split("\n")) process.kill(Number(pid), end);
+      const tell = (signal: NodeJS.Signals) => pids.trim().split("\n").forEach((pid) => process.kill(Number(pid), signal));
+      if (isHung) {
+        tell("SIGSTOP");
+        // It has them once it asks for the ones after.
+        await wait(() => is.asked > 1);
+        await sleep(500);
+      }
+      tell(end);
       await wait(() => why);
+      assert(noted, `it wasn't noted that it ended: ${why}`);
     }
     await member.stop();
     return { from: is.first, why };
@@ -396,9 +416,19 @@ test("an engine that was ended keeps its blocks for one more start, and for no o
   const { from: had } = await run(() => is.asked > 0, "SIGKILL");
   assert(had > 300, `it goes on from ${had}`);
   assert.equal((await run(() => is.asked > 0)).from, had);
+  // What it was given just before that may have come garbled, and then comes right.
+  is.wrong = had + 5;
+  assert.equal((await run(() => is.asked > 0, "SIGKILL", true)).from, had);
+  [is.wrong, is.lagMs] = [0, 0];
+  // A failed start whose height nobody knew counts no more once a block came right.
+  failed(dir, { times: 1, height: Number.MAX_SAFE_INTEGER });
+  assert.equal((await run(() => is.asked > 4 && !failed(dir))).from, had);
+  is.lagMs = 2000;
+  const { from: last } = await run(() => is.asked > 0);
+  assert(last > 500, `it goes on from ${last}`);
   // And twice in a row.
-  assert.equal((await run(() => is.asked > 0, "SIGKILL")).from, had);
-  assert.equal((await run(() => is.asked > 0, "SIGKILL")).from, had);
+  assert.equal((await run(() => is.asked > 0, "SIGKILL")).from, last);
+  assert.equal((await run(() => is.asked > 0, "SIGKILL")).from, last);
   assert.equal((await run(() => is.asked > 0)).from, 1);
 });
 

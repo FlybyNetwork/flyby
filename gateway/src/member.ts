@@ -375,10 +375,11 @@ export async function startMember(options: MemberOptions) {
   const failed = () => {
     if (hasFailed) return;
     hasFailed = true;
-    const times = (seen.failed?.times ?? 0) + 1;
-    // Then the next one may not get to the height either.
+    seen.drop();
+    const { times, height } = seen.failed ?? { times: 0, height: Number.MAX_SAFE_INTEGER };
+    // Without its own height it can't tell whether blocks came of the one before. The next start can, if it gets that far.
     if (began === undefined && times > 1) seen.spoiled = true;
-    seen.failed = { times, height: began ?? Number.MAX_SAFE_INTEGER };
+    seen.failed = { times: times + 1, height: began ?? height };
   };
   /** The last block it ran and compared, and when the session says it was made. */
   let at: { block: number; time: number } | undefined;
@@ -929,6 +930,7 @@ export async function startMember(options: MemberOptions) {
           }
           at = { block: height, time: millis(some.at(-1)!.time) };
           marks.add(at);
+          if (height > tip && seen.failed) seen.failed = undefined;
           if (differs && height >= differs.block) {
             save(differsFile, { ...kept, isPast: true });
             differs = undefined;
@@ -1120,6 +1122,7 @@ export async function startMember(options: MemberOptions) {
       if (!died(e) || signal.aborted) throw e;
       options.report({ kind: "retrying", why: `Starting from ${state ? "the state it began with" : "the first block"}: ${e}` });
       rmSync(own, { recursive: true, force: true });
+      seen.failed = undefined;
       node = await start();
     }
     if (options.keepHours && !node.forgets) throw new Error(KEEPS_ALL);
@@ -1127,6 +1130,7 @@ export async function startMember(options: MemberOptions) {
     // An engine that hangs from here on ends this member, which is then started again.
     const client = await answered(connect(node.url), ANSWER_MS);
     const tip = Number((await answered(client.getChainTip(), ANSWER_MS)).blockHeight);
+    signal.throwIfAborted();
     const last = seen.failed;
     if (last && tip > last.height) seen.failed = undefined;
     else if (last && last.times > 1) {
@@ -1149,7 +1153,8 @@ export async function startMember(options: MemberOptions) {
       return options.report({ kind: "stuck", why });
     }
     state = "stopped";
-    if (e instanceof Broken) failed();
+    // An engine that ends breaks off a call at times before its end is known here.
+    if (e instanceof Broken || (began !== undefined && e instanceof TypeError)) failed();
     else if (e instanceof Unfit) seen.spoiled = true;
     if (!(e instanceof Disagreement)) return options.onExit(why);
     if (!options.isWitness) try {
@@ -1932,6 +1937,11 @@ export class Seen {
       this.#db.prepare("DELETE FROM past WHERE height <= ?").run(last - KEPT);
     }));
     return past;
+  }
+
+  /** What came after the last block that it compared may have been garbled, so it says nothing against the same blocks given again. */
+  drop() {
+    this.#db.prepare("DELETE FROM past WHERE height > ?").run(this.height);
   }
 
   /** The engine begins again. Only the last blocks up to where we signed did come out right. */
