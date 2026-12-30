@@ -72,11 +72,26 @@ test("money goes only to an account that can send it on, and to a passkey's only
   assert.equal(due.textContent, "This isn't a file that one of our apps saved.");
   assert(go.disabled);
 
+  // Paid, and then no answer: the sum from before doesn't stay, and the button only looks.
+  own = 50_000_000n;
+  await choose(JSON.stringify({ network: sdk.NETWORKS.testnet, hub, operator: 1, tokens: [xlm], key: "07".repeat(32) }));
+  to.value = Keypair.random().publicKey();
+  waits = Promise.resolve().then(() => { slow = Promise.reject(new Error("503")); slow.catch(() => {}); });
+  await press();
+  assert.match(says.textContent, /^5 XLM went to your account\./);
+  assert.deepEqual([/5 XLM/.test(due.textContent), go.textContent], [false, "Try again"]);
+  [waits, slow, to.value] = [undefined, undefined, ""];
+  await press();
+  assert.equal(left.length, 1);
+  left.length = 0;
+
   // The server that the file names is not asked.
   const network = { ...sdk.NETWORKS.testnet, rpcUrl: "https://operator.example" };
   await choose(JSON.stringify({ network, hub, operator: 1, tokens: [xlm], key: "07".repeat(32) }));
   assert.match(due.textContent, /counts nothing for you so far\. Enter your address/);
   assert(go.disabled);
+  await choose(JSON.stringify({ network, hub, operator: 1, tokens: [xlm], key: "07".repeat(32), partial: true }));
+  assert.match(due.textContent, /^The hub counts nothing for you so far\..* The file doesn't name all of that session's tokens, so there may be more\.$/);
   // What Stellar says late of the file before is nothing to the one chosen since.
   let answer = () => {};
   slow = new Promise((done) => (answer = done));

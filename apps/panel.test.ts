@@ -1018,13 +1018,14 @@ test("what the hub still counts from an earlier session has a line with that ses
   stellar.isDown = true;
   const rows = () => dialogs().at(-1)!.all.filter(({ tag }) => tag === "li").map(({ textContent }) => textContent);
   const deaf = first.tab();
-  assert.match(first.stays()!, /^anything that you still have in an earlier session, which Stellar hasn't told us yet,$/);
+  assert.match(first.stays()!, /^whatever you have here, which the session hasn't told us yet, and anything that you still have in an earlier session, which Stellar hasn't told us yet,$/);
   await deaf.open();
   await turns();
   assert.deepEqual(rows(), ["Stellar hasn't said yet what an earlier session still has for you. This page goes on asking. "]);
   leave();
   stellar.isDown = false;
-  await first.tab().open();
+  const { purse: seen, open: opens } = first.tab();
+  await opens();
   await until(() => /^The hub still/.test(rows()[0]!));
   assert.equal(rows().length, 1);
   assert.match(rows()[0]!, /^The hub still counts 50 XLM and \$50\.00 for you from an earlier session, as of its last results\. You can take it out with that session's file\./);
@@ -1032,6 +1033,11 @@ test("what the hub still counts from an earlier session has a line with that ses
   assert.equal(first.stays(), "50 XLM and $50.00 left in an earlier session");
   // They took it out with the file in another tab, and come back to this one.
   stellar.dues = {};
+  // Within two minutes the hub isn't asked for that again.
+  tell("visibilitychange");
+  await turns();
+  assert.deepEqual([rows().length, seen.before[0]!["isAsking"]], [1, false]);
+  seen.before[0]!["counted"]!.at -= 121_000;
   tell("visibilitychange");
   await until(() => !rows().length);
   assert.equal(first.stays(), undefined);
@@ -1053,6 +1059,15 @@ test("what the hub still counts from an earlier session has a line with that ses
   assert.equal(JSON.parse(await files[0]!).key, Buffer.from(aside).toString("hex"));
   assert.equal(later.purse.before[0]!.hasFile, false, "that isn't the file for what is open there");
   localStorage.removeItem("app-older-guest-0");
+  // Of a session without the note only XLM is known, so the log-out can't say that this is all.
+  stellar.dues = {};
+  localStorage.removeItem(later.purse.before[0]!["lists"]);
+  localStorage.setItem(later.purse.before[0]!["file"].replace("-file-", "-given-"), "yes");
+  leave();
+  const { purse } = first.tab();
+  first.stays();
+  await until(() => !!purse.before[0]?.due);
+  assert.equal(first.stays(), "whatever an earlier session still has for you in tokens that this browser doesn't know");
 });
 
 test("so is what an earlier session still owes, until it's paid or taken off the list", async (t) => {
@@ -1581,9 +1596,10 @@ test("what an earlier session owes stays in the list until its own file is saved
   await again.open();
   await until(() => inLast(SAVE).length === 1);
   assert.equal(inLast("Remove").length, 0);
-  assert.match(lines().find((text) => /7 XLM/.test(text))!, /won't be paid by itself any more\. If you took your money out with that session's file, which you can save from the list/);
-  assert.deepEqual(lines().map((text) => ["The hub still counts 40 XLM", "7 XLM", "6 XLM left for your account", "5 XLM to", "You approved 20 XLM"].findIndex((sum) => text.includes(sum))).sort(), [0, 1, 2, 3, 4]);
-  assert.match(lines()[0]!, /^The hub still counts 40 XLM/, "what is open there comes under its sum");
+  assert.match(lines().find((text) => /: .*7 XLM|7 XLM to/.test(text))!, /won't be paid by itself any more\. If you took your money out with that session's file, which you can save from the list/);
+  assert.deepEqual(lines().map((text) => ["The hub still counts 40 XLM", "7 XLM to", "6 XLM left for your account", "5 XLM to", "You approved 20 XLM"].findIndex((sum) => text.includes(sum))).sort(), [0, 1, 2, 3, 4]);
+  assert.match(lines()[0]!, /^The hub still counts 40 XLM and \$40\.00 for you from an earlier session, as of its last results\. Of that, 6 XLM is a withdrawal that isn't paid yet and 5 XLM is a withdrawal that has no answer yet and 7 XLM is a withdrawal that isn't paid yet and 20 XLM may be what you approved from Stellar\./);
+  assert.equal(first.stays(), "40 XLM and $40.00 left in an earlier session (of that, 6 XLM is a withdrawal that isn't paid yet and 5 XLM is a withdrawal that has no answer yet and 7 XLM is a withdrawal that isn't paid yet and 20 XLM may be what you approved from Stellar)");
   inLast(SAVE)[0]!.press();
   await turns();
   const [{ name, text }] = files as [(typeof files)[0]], saved = JSON.parse(await text);

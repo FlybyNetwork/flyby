@@ -263,13 +263,21 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     } }, "Save that session's file"), " ", link("https://flyby.network/leave/", "How to use it"),
     ...(old.isWhole ? [] : [" This browser doesn't know all of that session's tokens. The file doesn't name them all, and there may be more for you."]),
   ];
+  /** Whether what the hub counts has it in it, so that the two are never read as one beside the other. */
+  const isIn = (old: Purse, { symbol }: { symbol: string }) => !!old.due?.some((one) => one.symbol === symbol);
+  const isOwed = (out: Out) => isUnknown(out) || !!out.isOver || (!!purse.from(out) && !hasEnd(out));
+  const waitsFor = (out: Out) => (isUnknown(out) ? "has no answer yet" : "isn't paid yet");
+  const inIt = (old: Purse) => [...old.outs.filter((out) => isOwed(out) && isIn(old, out)).map((out) => `${sumOf(out)} is a withdrawal that ${waitsFor(out)}`),
+    ...purse.lost.filter((one) => one.old === old && isIn(old, one)).map(({ symbol, sum }) => `${amountOf(sum, symbol)} may be what you approved from Stellar`)].join(" and ");
   /** What an earlier session still has for them, over the lines of what is open there. */
   function linesOf(old: Purse) {
     const { due, older } = old, counts = (text: string) => `The hub ${text} for you from an earlier session, as of its last results. `;
     if (!due) return [el("li", {}, "Stellar hasn't said yet what an earlier session still has for you. This page goes on asking. ", ...(old.canLeave ? file(old) : []))];
     if (!old.canLeave) return [];
     return [
-      ...(due.length ? [el("li", {}, counts(`still counts ${sumsOf(due)}`), "You can take it out with that session's file. ", ...file(old))] : old.listed || !old.isWhole ? [el("li", {}, counts("counts nothing more"), ...file(old))] : []),
+      ...(due.length ? [el("li", {}, counts(`still counts ${sumsOf(due)}`), inIt(old) && `Of that, ${inIt(old)}. `, "You can take it out with that session's file. ", ...file(old))]
+        // Only XLM is known of one that has more.
+        : old.listed || !old.isWhole ? [el("li", {}, counts(old.isWhole ? "counts nothing more" : "counts no XLM"), ...file(old))] : []),
       ...older.map(({ seed, sums }) => el("li", {}, counts(`still counts ${sumsOf(sums)}`), "You had that under keys from before, so it has a file of its own. ", ...file(old, seed))),
     ];
   }
@@ -637,19 +645,26 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
   document.addEventListener("visibilitychange", () => {
     purse.tellEnds();
     // They may have taken it out on the page for that.
-    if (dialog.open && !document.hidden) purse.lookBefore(true);
+    if (dialog.open && !document.hidden) purse.lookBefore("back");
     catchUp();
   });
   // After a turn, as what it calls may come further down in the app's page.
   setTimeout(follow);
-  signIn.alsoStays(() => (purse.lookBefore(), [
-    ...purse.coins.map((one) => [one, purse.coming(one)] as const).filter(([, sum]) => sum).map(([{ symbol }, sum]) => `${amountOf(sum, symbol)} on its way`),
-    ...purse.lost.map(({ symbol, sum }) => `${amountOf(sum, symbol)} that you approved in an earlier session`),
-    ...purse.before.flatMap(({ due = [], older }) => [due, ...older.map(({ sums }) => sums)]).filter(({ length }) => length).map((sums) => `${sumsOf(sums)} left in an earlier session`),
-    ...(purse.before.some(({ due }) => !due) ? ["anything that you still have in an earlier session, which Stellar hasn't told us yet,"] : []),
-    // What only this account's key gets out. The rest Stellar pays whoever is logged in.
-    ...purse.all.filter((out) => isUnknown(out) || out.isOver || (purse.from(out) && !hasEnd(out))).map((out) => `a withdrawal of ${sumOf(out)} that ${isUnknown(out) ? "has no answer yet" : "isn't paid yet"}`),
-  ].join(" and ") || undefined));
+  signIn.alsoStays(() => {
+    purse.lookBefore();
+    const isTold = purse.coins.every((one) => here.has(one));
+    if (!isTold) void readHere();
+    return [
+      ...(isTold ? [] : ["whatever you have here, which the session hasn't told us yet,"]),
+      ...purse.coins.map((one) => [one, purse.coming(one)] as const).filter(([, sum]) => sum).map(([{ symbol }, sum]) => `${amountOf(sum, symbol)} on its way`),
+      ...purse.lost.filter((one) => !isIn(one.old, one)).map(({ symbol, sum }) => `${amountOf(sum, symbol)} that you approved in an earlier session`),
+      ...purse.before.flatMap((old) => [...(old.due?.length ? [`${sumsOf(old.due)} left in an earlier session${inIt(old) && ` (of that, ${inIt(old)})`}`] : []), ...old.older.map(({ sums }) => `${sumsOf(sums)} left in an earlier session`)]),
+      ...(purse.before.some(({ due }) => !due) ? ["anything that you still have in an earlier session, which Stellar hasn't told us yet,"] : []),
+      ...(purse.before.some((old) => old.canLeave && !old.isWhole) ? ["whatever an earlier session still has for you in tokens that this browser doesn't know"] : []),
+      // What only this account's key gets out. The rest Stellar pays whoever is logged in.
+      ...purse.all.filter((out) => isOwed(out) && !(purse.from(out) && isIn(purse.from(out)!, out))).map((out) => `a withdrawal of ${sumOf(out)} that ${waitsFor(out)}`),
+    ].join(" and ") || undefined;
+  });
 
   async function open(to: Way = "Withdraw") {
     try {
@@ -671,7 +686,7 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     isMissed = false;
     // What ends from here on is said in the panel, beside what was missed.
     dialog.showModal();
-    purse.lookBefore(true);
+    purse.lookBefore("opened");
     follow();
     draw();
     title.focus();

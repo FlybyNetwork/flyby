@@ -452,9 +452,10 @@ test("a guest whose account is another's game here hears after the page started 
 
 test("the menu says how to have the money back while there is some, and nothing in an app without money", async () => {
   localStorage.setItem("flyby-signed-in", JSON.stringify(wallet(address)));
-  let left: string | undefined = "$12.00";
+  let left: string | undefined = "$12.00", isThere = true;
   const line = async (more: Partial<SignInOptions>) => {
-    await open(undefined, undefined, { stays: () => left, ...more });
+    const { signIn } = await open(undefined, undefined, { stays: () => left, ...more });
+    if (isThere) signIn.alsoStays(() => undefined);
     const menu = body.all.findLast(({ id }) => id === "sign-menu")!;
     (menu.onbeforetoggle as (e: object) => void)({ newState: "open" });
     const { hidden, textContent } = menu.all.find(({ className }) => className === "sign-keep")!;
@@ -465,6 +466,13 @@ test("the menu says how to have the money back while there is some, and nothing 
   assert.equal(await line({}), undefined);
   left = undefined;
   assert.equal(await line({ keeps }), undefined);
+  // Before the app's session has answered nobody knows, and the log-out says so.
+  isThere = false;
+  assert.ok(await line({ keeps }));
+  const menu = body.all.findLast(({ id }) => id === "sign-menu")!;
+  menu.all.find(({ textContent, tag }) => tag === "button" && textContent === "Log out")!.press();
+  assert.ok(menu.all.some(({ tag, textContent }) => tag === "p" && textContent.startsWith("whatever you have here, which the session hasn't told us yet, will stay with this account")));
+  assert.equal(await line({}), undefined);
 });
 
 test("a guest whose keys went to another account while the tab slept is not told that they wait here", async () => {
