@@ -229,6 +229,16 @@ export const waysOf = (listed: Record<string, string[]>, { app, waysOut }: { app
   (old && listed[app]) || waysOut || [];
 
 const appIn = (file: string) => (JSON.parse(readFileSync(file, "utf8")) as { app?: string }).app;
+/** Those of the files whose app is another than when they were last asked for. */
+export function newApps(folder: string, files: string[]) {
+  const known = new Map<string, string | undefined>();
+  return () => files.filter((name) => {
+    const file = join(folder, name);
+    if (!existsSync(file) || known.get(name) === appIn(file)) return false;
+    known.set(name, appIn(file));
+    return true;
+  });
+}
 /** Gives a page that is up what the setup says now, such as that its contracts are old: `live/check.ts` goes by it. One that was made for
  * another contract would call this one wrongly, so it's left alone, and the answer is false. `isNew` if it was just made for this one. */
 export function tell(served: string, file: string, isNew = false) {

@@ -52,7 +52,7 @@ const REST_MS = 10_000;
 /** How many times at once the faucet is asked. */
 const MOST_ASKS = 8;
 /** The faucet may wait a minute or more for Stellar before it has dollars again. `start.ts` gives an app on a server an hour. */
-const FILL_MS = 3_300_000;
+const FILL_MS = 2_700_000;
 
 interface Saved {
   engine: string;
@@ -616,12 +616,14 @@ async function setUp(
     store();
   }
   // A stop right after funding leaves it done but not written down.
-  if (!saved.funded && !(await free())) {
-    await collect(flyby, me, pool, report);
-    report({ kind: "stocked", pool: Number(pool / DOLLAR) });
-    await flyby.approve(wallet, coin, app, pool);
-    await run(wallet, Tapline.v0_1.fund.invocation(app, gas(), { amount: pool }));
-    await lasting(flyby);
+  if (!saved.funded) {
+    if (!(await free())) {
+      await collect(flyby, me, pool, report);
+      report({ kind: "stocked", pool: Number(pool / DOLLAR) });
+      await flyby.approve(wallet, coin, app, pool);
+      await run(wallet, Tapline.v0_1.fund.invocation(app, gas(), { amount: pool }));
+      await lasting(flyby);
+    }
     saved.funded = true;
     store();
   }

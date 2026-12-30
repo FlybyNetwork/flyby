@@ -592,7 +592,7 @@ test("the pool is stocked from the faucet, and a keeper stopped halfway asks onl
     balance: async (token: ContractAddress) => (toBase58(token) === toBase58(address(8)) ? held : 0n),
     faucet: async () => {
       if (broken && gifts === 2) {
-        now += 55 * 60_000;
+        now += 45 * 60_000;
         throw new NoAnswer("the gateway stopped");
       }
       gifts++;
@@ -613,6 +613,10 @@ test("the pool is stocked from the faucet, and a keeper stopped halfway asks onl
   assert.equal(JSON.parse(readFileSync(file, "utf8")).funded, true);
   await (await start()).stop();
   assert.equal(gifts, 6, "a pool that is there is not filled twice");
+  const { funded: _, ...unsaid } = JSON.parse(readFileSync(file, "utf8"));
+  writeFileSync(file, JSON.stringify(unsaid));
+  await (await start()).stop();
+  assert.deepEqual([gifts, JSON.parse(readFileSync(file, "utf8")).funded], [6, true], "nor if that was not written down, which it is then");
 });
 
 test("a market that is ending opens nothing, and is done once its last bet is settled, also with a feed that can't tell when a price was seen", async (t) => {

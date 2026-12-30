@@ -15,7 +15,7 @@ const KEPT = 200;
 export type Board = keyof typeof PAIRS;
 /** What the pool kept of every $100 in our tests, below zero if it lost: see `evidence/odds-bitcoin-testnet.txt` and `odds-xlm-testnet.txt`,
  * and for the tighter odds `odds-bitcoin-replay.txt` and `odds-xlm-replay.txt`. */
-export const TESTED = { testnet: { btc: -2, xlm: -3 }, tighter: { btc: 20, xlm: 20 } };
+export const TESTED = { testnet: { btc: -2.3, xlm: -3.5 }, tighter: { btc: 19.6, xlm: 20.1 } };
 
 /** A market's totals since it was made, in the token's smallest unit. */
 export interface Count {

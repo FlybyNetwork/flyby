@@ -14,7 +14,7 @@ import { createServer } from "node:net";
 import { basename, delimiter, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
-import { bringFirst, bringUp, ended, few, holder, NotHere, ranBy, tell, untilDone, untilReady, waysOf } from "./apps/bring.ts";
+import { bringFirst, bringUp, ended, few, holder, newApps, NotHere, ranBy, tell, untilDone, untilReady, waysOf } from "./apps/bring.ts";
 import { ORPHANED } from "./apps/orphaned.ts";
 import { olderMarket } from "./apps/tapline/keeper/older.ts";
 import { hasBuild, ourBuild } from "./gateway/src/build.ts";
@@ -495,10 +495,11 @@ const parts = {
   // So large that a good hour of the players seldom stops the board. It takes minutes to fill.
   tapline: () => start("tapline", "apps/tapline", ["keeper/main.ts", ...at, ...(live ? ["--pool", "2000000", "--served", "../../dist/tapline"] : [])], '"kind":"ready"', live)
     .then((old) => {
-      const out = () => ["market", "market-xlm"].forEach((name) => letOut(`apps/tapline/public/${name}.json`, old));
+      const added = newApps(root, ["market", "market-xlm"].map((name) => `apps/tapline/public/${name}.json`));
+      const out = () => added().forEach((file) => letOut(file, old));
       out();
       // A board whose pool takes longer to fill opens later.
-      setInterval(out, 600_000).unref();
+      setInterval(out, 10_000).unref();
       return page("tapline", "apps/tapline", ports.tapline, old);
     }),
   outgrow: () => start("outgrow", "apps/outgrow", ["host/main.ts", ...at], '"kind":"ready"', live)

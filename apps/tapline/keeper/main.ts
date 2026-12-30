@@ -38,9 +38,9 @@ if (why) {
 /** Of Bitcoin's market the files are older than there were others. */
 const fileOf = (name: string) => join(values.dir, `market-${name === "btc" ? "" : `${name}-`}${flyby.status.port}.json`);
 /** A file is there from before its contract is. */
-const savedIn = (name: string): { app?: string; funded?: boolean } => (existsSync(fileOf(name)) ? JSON.parse(readFileSync(fileOf(name), "utf8")) : {});
-/** How long the page waits for the others once one board is open. */
-const OTHERS_MS = 300_000;
+const isMade = (file: string) => existsSync(file) && !!JSON.parse(readFileSync(file, "utf8")).app;
+/** The page waits for the other boards until the program has run for so long. At home `start.ts` gives it ten minutes in all. */
+const PAGE_S = 480;
 
 const page = new URL("../public/", import.meta.url);
 const sign = signs(log);
@@ -48,8 +48,6 @@ setInterval(sign.alive, 10_000);
 mkdirSync(page, { recursive: true });
 const keepers: Awaited<ReturnType<typeof startKeeper>>[] = [];
 const markets: { name: Board; app: (typeof keepers)[number]["app"] }[] = [];
-let isOneOpen = () => {};
-const oneOpen = new Promise<void>((done) => { isOneOpen = done; });
 const rest = watchRest(values.gateway, () => keepers.some((keeper) => keeper.openTaps() > 0));
 /** Whether the page that is up stays, as Bitcoin's market is older than this code. */
 let isOld = false;
@@ -70,32 +68,36 @@ async function open(name: string, pair: Pair) {
       // The contract is there from its first try on, also if the market never gets to it.
       if (event.kind === "kept" || event.job === "tell Stellar") tell();
       log({ ...event, market: name });
+      // `start.ts` ends one that isn't ready in time, and gives the last line here as the reason.
+      if (event.kind === "filling the pool" && event.why) console.error(`${pair.name}'s pool has ${event.has} of ${event.of} test dollars: ${event.why}`);
     },
   });
   keepers.push(keeper);
   markets.push({ name: name as Board, app: keeper.app });
   tell();
-  isOneOpen();
 }
 const { btc, ...others } = PAIRS;
-const first = open("btc", btc);
-const all = Promise.all([first, ...Object.entries(others).map(async ([name, pair]) => {
-  // All pools are filled from one faucet, Bitcoin's first. A board whose pool is full waits for nobody.
-  if (!savedIn(name).funded) await first;
+await open("btc", btc);
+// One after the other, as all pools come from the same faucet. Bitcoin's bets are settled meanwhile.
+const tried: Promise<void>[] = [];
+const all = Promise.all(Object.entries(others).map(async ([name, pair]) => {
   // Nobody could reach one that the page does not know, and it would take a pool all the same.
-  if (isOld && !savedIn(name).app) return;
-  // Each try goes on where the last one stopped. One call that fails must not cost the market.
+  if (isOld && !isMade(fileOf(name))) return;
+  let enough = () => {};
+  tried.push(new Promise((done) => { enough = done; }));
+  // Each try goes on where the last one stopped. What keeps failing doesn't hold up the page.
   for (let tries = 1; ; tries++) {
     try {
-      return await open(name, pair);
+      await open(name, pair);
+      return enough();
     } catch (e) {
       log({ kind: "warning", why: `No market for ${pair.name} yet: ${e}` });
-      if (tries === 2) return;
-      await new Promise((done) => setTimeout(done, 5000));
+      if (tries === 2) enough();
+      await new Promise((done) => setTimeout(done, tries === 1 ? 5000 : 180_000));
     }
   }
-})]);
-await Promise.race([all, oneOpen.then(() => new Promise((done) => setTimeout(done, OTHERS_MS)))]);
+}));
+await Promise.race([Promise.all(tried), new Promise((done) => setTimeout(done, Math.max(0, PAGE_S - process.uptime()) * 1000))]);
 const noteAll = () => startIncome(flyby, {
   file: fileFor(values.dir, flyby.status.port),
   markets: [...markets],
@@ -103,7 +105,7 @@ const noteAll = () => startIncome(flyby, {
   report: log,
 });
 // A file of an earlier session would send players nowhere.
-for (const [name, pair] of Object.entries(PAIRS)) if (!markets.some((market) => market.name === name)) rmSync(new URL(pair.file, page), { force: true });
+for (const [name, pair] of Object.entries(others)) if (!markets.some((market) => market.name === name)) rmSync(new URL(pair.file, page), { force: true });
 let known = markets.length;
 let income = await noteAll();
 log({ kind: "ready", apps: keepers.map(({ app }) => toBase58(app)) });

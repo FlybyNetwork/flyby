@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test, type TestContext } from "node:test";
-import { bringFirst, bringUp, ended, few, holder, publish, ranBy, tell, NotHere, untilDone, untilReady, waysOf } from "./bring.ts";
+import { bringFirst, bringUp, ended, few, holder, newApps, publish, ranBy, tell, NotHere, untilDone, untilReady, waysOf } from "./bring.ts";
 
 const children: ChildProcess[] = [];
 after(() => children.forEach((child) => child.kill()));
@@ -286,4 +286,18 @@ test("a setup that leaves an app where it is isn't tried again, whatever runs it
   const leaves = { spawn: () => (runs++, spawn(process.execPath, ["-e", "process.exit(3)"], { stdio: ["ignore", "pipe", "pipe"] })), isStopping: () => false };
   for (const again of [() => true, () => false]) await assert.rejects(untilDone("dice setup", { ...leaves, again, stop: () => assert.fail("stopped") }), NotHere);
   assert.equal(runs, 2);
+});
+
+test("an app is new once: when its file comes, or has another one", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "bring-"));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const write = (name: string, its: object) => writeFileSync(join(dir, name), JSON.stringify(its));
+  const added = newApps(dir, ["a.json", "b.json"]);
+  write("a.json", { app: "A" });
+  assert.deepEqual([added(), added()], [["a.json"], []]);
+  write("a.json", { app: "A", home: "H" });
+  write("b.json", { app: "B" });
+  assert.deepEqual([added(), added()], [["b.json"], []]);
+  write("a.json", { app: "C" });
+  assert.deepEqual(added(), ["a.json"]);
 });

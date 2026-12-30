@@ -188,9 +188,10 @@ test("what a pool was given has the stakes of open taps, and what was taken out 
 
 test("the share of our tests is the one in the evidence", () => {
   const evidence = (file: string) => readFileSync(new URL(`../../../evidence/${file}`, import.meta.url), "utf8");
-  const kept = (file: string) => Math.round(100 - Number(/^all +(.*)$/m.exec(evidence(file))![1]!.match(/[\d.]+(?= ±)/g)![3]));
-  assert.deepEqual({ btc: kept("odds-bitcoin-testnet.txt"), xlm: kept("odds-xlm-testnet.txt") }, TESTED.testnet);
-  assert.deepEqual({ btc: kept("odds-bitcoin-replay.txt"), xlm: kept("odds-xlm-replay.txt") }, TESTED.tighter);
+  const back = (file: string) => /^all +(.*)$/m.exec(evidence(file))![1]!.match(/[\d.]+(?= ±)/g)![3];
+  const said = ({ btc, xlm }: Record<Board, number>) => [btc, xlm].map((kept) => (100 - kept).toFixed(1));
+  assert.deepEqual(said(TESTED.testnet), [back("odds-bitcoin-testnet.txt"), back("odds-xlm-testnet.txt")]);
+  assert.deepEqual(said(TESTED.tighter), [back("odds-bitcoin-replay.txt"), back("odds-xlm-replay.txt")]);
   // New settings need a new recording.
   const played = (file: string) => Object.fromEntries([.../^Settings: (.*)$/m.exec(evidence(file))![1]!.matchAll(/(\w+) (\d+)/g)].map(([, key, value]) => [key, BigInt(value!)]));
   for (const [coin, of] of [["btc", "odds-bitcoin"], ["xlm", "odds-xlm"]] as const) {
