@@ -888,21 +888,35 @@ const grown = (t: TestContext) => {
 };
 const FULL = /^This browser's storage is full, so the site can't keep your key and you can't log in\. Free some space on this device, then try again\.$/;
 
-test("nobody logs in while the browser has no room for keys, whatever way they choose and whatever it keeps already, and no device is asked", async (t) => {
-  const cookies = atOurs(t);
-  for (const [theirs, guests] of [[false, false], [false, true], [true, false], [true, true]]) {
-    if (theirs) localStorage.setItem(`app-keys-${PASSKEY.address}`, "theirs");
-    if (guests) localStorage.setItem("app-test-keys", "keys of the guest");
-    const { startSignIn } = await parts();
-    const signIn = startSignIn({ app: "app", name: "App", line: "", network: async () => TESTNET, button: new Element() as never, arrival: () => new Promise(() => {}) });
+for (const has of ["nothing", "keys of a guest", "their keys", "their keys and those of a guest"]) test(`without room for more, a browser with ${has} lets in whoever has keys there and nobody else, and no device makes a passkey`, async (t) => {
+  const cookies = atOurs(t), isIn = has.startsWith("their");
+  makes = async () => PASSKEY;
+  for (const [way, wallet] of [["Create New Passkey Wallet"], ["Log In With Existing Passkey Wallet"], ["Connect Wallet", "xBull"]] as const) {
+    for (const key of Object.keys(localStorage)) localStorage.removeItem(key);
+    cookies.clear();
+    [page.reloads, prompts] = [0, 0];
+    const who = wallet ? address : PASSKEY.address;
+    if (isIn) localStorage.setItem(`app-keys-${who}`, "theirs");
+    if (has.includes("guest")) localStorage.setItem("app-test-keys", "keys of the guest");
+    const { account, startSignIn } = await parts();
+    const signIn = startSignIn({ app: "app", name: "App", line: "", network: async () => TESTNET, button: new Element() as never });
+    if (has.includes("guest")) account.playerKeys("app-test-keys", () => "keys of nobody");
     const full = grown(t), before = stored();
     signIn.need().catch(() => {});
-    for (const [way, more] of [["Create New Passkey Wallet"], ["Log In With Existing Passkey Wallet"], ["Connect Wallet", "xBull"]] as const) {
-      await press(way);
-      if (more) await press(more);
+    await press(way);
+    if (wallet) await press(wallet);
+    const isNew = way.startsWith("Create");
+    assert.equal(prompts, isNew || wallet ? 0 : 1);
+    if (isIn && !isNew) {
+      assert.ok(cookies.has("flyby-signed-in"), way);
+      // Its own keys take the place of the guest's with a new start.
+      if (has.includes("guest")) assert.equal(page.reloads, 1);
+      else assert.deepEqual([signIn.who?.address, account.playerKeys("app-test-keys", () => "keys of nobody")], [who, "theirs"]);
+    } else {
       assert.ok(says(FULL), way);
+      assert.deepEqual([signIn.who, cookies.size, page.reloads], [undefined, 0, 0]);
     }
-    assert.deepEqual([signIn.who, stored(), cookies.size, prompts, page.reloads], [undefined, before, 0, 0, 0]);
+    assert.deepEqual(stored(), before);
     full.mock.restore();
     leave();
   }
@@ -984,7 +998,7 @@ test("the dialog names the storage when that keeps nothing, and asks no device f
   }
 });
 
-for (const has of ["nothing", "keys of a guest", "a sign-in that waits"]) test(`a page that waits for room, and so not for the session, says that in the dialog too, and has ${has}`, async (t) => {
+for (const has of ["nothing", "keys of a guest", "a sign-in that waits"]) test(`without an answer from the session, the dialog names a full storage only if the page waits for room, and has ${has}`, async (t) => {
   mock.timers.enable({ apis: ["setTimeout"] });
   const own = window.setTimeout;
   window.setTimeout = setTimeout as never;
@@ -996,11 +1010,17 @@ for (const has of ["nothing", "keys of a guest", "a sign-in that waits"]) test(`
   const signIn = startSignIn({ app: "app", name: "App", line: "", network: () => new Promise(() => {}), button: new Element() as never });
   assert.equal(signIn.who, undefined);
   signIn.need().catch(() => {});
-  for (const why of [FULL, /^The session isn't answering\./]) {
-    await press("Create New Passkey Wallet");
+  const silent = /^The session isn't answering\./;
+  const waits = async () => {
+    await press("Log In With Existing Passkey Wallet");
     mock.timers.tick(10_000);
     await turns();
-    assert.ok(says(why), String(why));
-    full.mock.restore();
-  }
+  };
+  await waits();
+  assert.ok(says(has === "keys of a guest" ? silent : FULL));
+  full.mock.restore();
+  await waits();
+  // With room, the one that waited is in.
+  if (has === "a sign-in that waits") assert.deepEqual([signIn.who!.address, dialog()], [PASSKEY.address, undefined]);
+  else assert.ok(says(silent));
 });

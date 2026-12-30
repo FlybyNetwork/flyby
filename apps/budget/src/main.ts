@@ -54,7 +54,7 @@ let without!: (net: StellarNetwork) => void;
 const away = new Promise<StellarNetwork>((done) => { without = done; });
 const joined = join(({ network }) => {
   without(network);
-  // This throws where nobody can log in.
+  // This throws where only an account that has keys here can.
   tryRoom();
   return "You can still log in, and open and end budgets for shops on the web below.";
 });

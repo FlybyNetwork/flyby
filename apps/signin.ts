@@ -3,7 +3,7 @@
 
 import { type ContractSigner, needsMemo, NotTaken, type StellarNetwork, type StellarSigner } from "@flyby/sdk";
 import { StrKey } from "@stellar/stellar-sdk";
-import { claim, claimLater, hasKeys, isOutdated, saveKeys } from "./account.ts";
+import { claim, claimLater, hasKeys, isOutdated, roomForKeys, saveKeys } from "./account.ts";
 import { type Arrival, type Onlooker, type Places, scene, small } from "./arrival.ts";
 import { pressBeside } from "./beside.ts";
 import { noKey } from "./closing.ts";
@@ -135,6 +135,14 @@ function whyNoPasskey(net?: StellarNetwork) {
 }
 
 const whyNoRoom = (e: unknown) => noKey(e, "log in", "then try again");
+/** That the browser keeps no more, if `tries` fails by that. */
+function whyFull(tries: () => void) {
+  try {
+    tries();
+  } catch (e) {
+    return whyNoRoom(e);
+  }
+}
 
 function whyNot(e: unknown, way: Way) {
   if (e instanceof NoAccount) return "That passkey has no Stellar account yet. Log in with it once more to make one.";
@@ -145,7 +153,8 @@ function whyNot(e: unknown, way: Way) {
     if (way === "wallet") return "Your wallet gave no account. Unlock it and try again.";
     return way === "new" ? "Your device didn't confirm it, so nothing was made. Try again." : "No passkey was used. Try again, or create a new one.";
   }
-  if (e instanceof NoSession) return "The session isn't answering. Try again in a moment.";
+  // A page that waits for room hasn't asked the session yet.
+  if (e instanceof NoSession) return whyFull(roomForKeys) ?? "The session isn't answering. Try again in a moment.";
   const why = whyNoRoom(e);
   if (why) return why;
   return way === "wallet" ? "The wallets didn't load. Check your connection and try again." : "That didn't work. Check your connection and try again.";
@@ -267,8 +276,8 @@ function ask(options: SignInOptions, done: (who: Who) => string | undefined, clo
     busy(way);
     let why: string | undefined;
     try {
-      // Whoever is in needs keys, which come later on some pages. Before the device makes a passkey that nobody could use.
-      tryRoom();
+      // Or the device would make a passkey that nobody can use here.
+      if (way === "new") tryRoom();
       const who = await sign(until);
       if (until.aborted) return;
       why = done(who);
@@ -543,6 +552,9 @@ export function startSignIn(options: SignInOptions): SignIn {
 
   /** Somebody signed in with the dialog. Gives why that does not work here, if so. */
   function here(kept: Who) {
+    // Some pages make the account's keys only later, and would then be stuck.
+    const none = hasKeys(app, kept.address) ? undefined : whyFull(tryRoom);
+    if (none) return none;
     const now = asking!, earlier = whoIs();
     isKept = signedIn(kept);
     let isEntered: boolean;
@@ -559,7 +571,7 @@ export function startSignIn(options: SignInOptions): SignIn {
     know(app, kept.address);
     if (!isEntered) {
       // Started over, the page would know nothing of this, and ask again.
-      if (!isKept) return "This browser doesn't let the page remember you, which this account needs. Allow cookies and site data, then try again.";
+      if (!isKept) return whyFull(tryRoom) ?? "This browser doesn't let the page remember you, which this account needs. Allow cookies and site data, then try again.";
       try {
         if (options.arrival) sessionStorage.setItem(arriving, String(Date.now()));
         if (now.wanted !== undefined) sessionStorage.setItem(later, JSON.stringify({ wanted: now.wanted, at: Date.now() }));

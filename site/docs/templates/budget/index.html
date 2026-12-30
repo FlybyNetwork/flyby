@@ -140,6 +140,7 @@ node apps/budget/web/buy.ts &lt;the budget's address&gt; http://127.0.0.1:8402/p
       <li>A budget is on the session for 3 days at most, as operators replace sessions now and then. End it before the session closes.</li>
       <li>Its time starts with the first money. It has to come within ten minutes. More can follow up to <code>total</code>.</li>
       <li>Stellar holds the tokens, and what's left at the end needs the operator's signature to come back. If it goes silent, the owner can take the record back on Stellar, and <a href="/security/#money">what's left of the money</a> about a day after asking.</li>
+      <li>What the page says after you press a button doesn't name the budget. If another tab opens a newer one meanwhile, the page can show that one beside a message about the one before.</li>
     </ul>
   </section>
 </article>
