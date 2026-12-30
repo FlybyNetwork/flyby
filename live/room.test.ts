@@ -113,6 +113,11 @@ test("the alarm goes by the pace of the last day, and by what is left", async (t
   assert.match(await says(100, [], 0, url, file, ...pages), /^ok: .* in use$/);
   files["/coin/alive.json"] = { at: Date.now() - 310_000 };
   assert.match(await says(100, [], 0, url, file, ...pages), /^now: .* in use, the program of \S+\/coin hasn't done all its jobs for five minutes$/);
+  // A clock that was ahead. A few minutes are only two clocks that differ.
+  files["/coin/alive.json"] = { at: Date.now() + 200_000 };
+  assert.match(await says(100, [], 0, url, file, ...pages), /^ok: .* in use$/);
+  files["/coin/alive.json"] = { at: Date.now() + 86_400_000 };
+  assert.match(await says(100, [], 0, url, file, ...pages), /^now: .* in use, a time that \S+\/coin tells is later than now, [^,]*$/);
   // In whatever order its values stand.
   files["/coin/alive.json"] = { at: Date.now() - 200_000, was: { at: 5 } };
   assert.match(await says(100, [], 0, url, file, ...pages), /^ok: .* in use$/);
@@ -125,6 +130,8 @@ test("the alarm goes by the pace of the last day, and by what is left", async (t
   const [now, old] = [Date.now(), Date.now() - 10_900_000];
   files = { "/shop/shop.json": { at: now }, "/shop/app-kept.json": { at: now - 10_000_000, alone: false } };
   assert.match(await says(100, [], 0, url, file, pages[1]!), /^ok: .* in use$/);
+  files["/shop/app-kept.json"] = { at: now + 86_400_000, alone: false };
+  assert.match(await says(100, [], 0, url, file, pages[1]!), /^now: .* in use, a time that \S+\/shop tells is later than now, /);
   files["/shop/app-kept.json"] = { at: old, alone: false };
   assert.match(await says(100, [], 0, url, file, pages[1]!), /^now: .* in use, the contracts of \S+\/shop on Stellar were not renewed for three hours, which stops their commits in a week or two$/);
   files = { "/shop/app-kept.json": { at: now, alone: false } };

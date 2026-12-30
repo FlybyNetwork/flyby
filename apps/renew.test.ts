@@ -174,4 +174,9 @@ test("a setup notes when that last went well, beside each file of the page that 
   assert.deepEqual([note(), said.mock.callCount()], [{ at: 5, alone: true }, 2]);
   await renewed(async () => {}, [file, none], false);
   assert.deepEqual(note(), { at: 6, alone: false });
+  // A clock that was ahead noted that it went well, and is set right.
+  now = 1_000_000;
+  await renewed(async () => {}, [file, none], false);
+  for (now = 7; now < 9; now++) await renewed(async () => { throw new Error("Stellar is away"); }, [file, none], false);
+  assert.deepEqual(note(), { at: 7, alone: false });
 });

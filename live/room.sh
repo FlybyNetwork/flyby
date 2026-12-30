@@ -27,6 +27,8 @@ SLOW=300
 RENEW=10800
 number() { of "$1" | grep . || echo 0; }
 late() { [ "$(number "$1")" -ge "$SLOW" ]; }
+# A time in milliseconds that is later than now, by more than two clocks may differ: it would look fresh for as long as it is ahead.
+ahead() { [ $((${1:-0} / 1000 - now)) -ge "$SLOW" ]; }
 stuck=
 [ "$(of cashOuts.held)" != true ] || stuck="$stuck, payouts are held as the hub's books have less than the session owes"
 # Refused for a reason that is not known, so many are hardly each account's own fault: site/src/refused.ts.
@@ -52,15 +54,18 @@ for page; do
   # A page that runs from its sources answers with itself for a file that isn't there.
   at=
   for of in alive shop; do [ -n "$at" ] || at=$(curl -fsS -m 20 "$page/$of.json" 2>/dev/null | flat | sed -n 's/^at=\([0-9]*\)$/\1/p'); done
-  kept= alone=
+  kept= alone= wrong=
   for of in app counter oracle; do
     note=$(curl -fsS -m 20 "$page/$of-kept.json" 2>/dev/null | flat) one=
     one=$(printf '%s\n' "$note" | sed -n 's/^at=\([0-9]*\)$/\1/p')
     [ -n "$one" ] || continue
+    ! ahead "$one" || wrong=yes
     [ "${kept:-$one}" -lt "$one" ] || kept=$one
     case $note in *alone=true*) alone=yes;; esac
   done
   [ -z "$kept" ] || [ $((now - kept / 1000)) -lt "$RENEW" ] || stuck="$stuck, the contracts of $page on Stellar were not renewed for three hours, which stops their commits in a week or two"
+  ! ahead "$at" || wrong=yes
+  [ -z "$wrong" ] || stuck="$stuck, a time that $page tells is later than now, so a clock is or was wrong and nobody knows whether its program does its jobs"
   [ -z "$alone" ] || [ -n "$at" ] || continue
   # It's in milliseconds.
   [ $((now - ${at:-0} / 1000)) -lt "$SLOW" ] || stuck="$stuck, the program of $page hasn't done all its jobs for five minutes"
