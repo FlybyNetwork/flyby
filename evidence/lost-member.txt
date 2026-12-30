@@ -1,0 +1,102 @@
+2026-12-30T21:37:56.891Z  A local Stellar network. Apple M1 Max, one machine for the session and all its members
+Engine: thruput 0.49.1 (commit e68283df) with hog-devnode 0.1.38-rc.2
+The hub is contracts/stellar/flyby_hub.wasm with one number changed: a day of it has 420 ledgers and not 17,280
+A ledger takes 1.0 s here. The commands reckon with five, as on Stellar's public networks
+It wants 4 signatures: the operator's, and those of any 3 of members 1 to 4
+Ann deposits 100 XLM
+Ann takes out 5 XLM. Paid after 32.6 s, signed by the operator, member 1, member 2, member 3
+
+One of the four is gone for good
+21:38:58  member 4 is killed, and its folder with its key is deleted
+Ann takes out 5 XLM. Paid after 34.6 s, signed by the operator, member 1, member 2, member 3
+Somebody asks for a sign of life, with Ann's file
+$ node examples/leave.ts ann.json --to GBQSUCKUFS3TXS7UUVUTJ2HMXMADF6UOAOSNDTUQ5NOYL3VL27AZZG2A
+  The operator has until ledger 1883 to answer, in about 1 hour. Run this again then.
+
+The operator puts a new member in its place
+$ node gateway/src/change-main.ts propose --add GDHTLKX7DOOVA4QLIJGVN5RYDO4BO7YNANQOHZCO7QJAW2MBSRNBOEQR --drop GCWLNYI3HY4N6AITXCN6JNZOLFSCXKK2VPM462X4A3GBGYKJYLYGO33Q --network local --dir session
+    joins   GDHTLKX7DOOVA4QLIJGVN5RYDO4BO7YNANQOHZCO7QJAW2MBSRNBOEQR
+    leaves  member 4 (GCWLNYI3HY4N6AITXCN6JNZOLFSCXKK2VPM462X4A3GBGYKJYLYGO33Q)
+    Then 4 of 5 have to sign, the operator among them. Now it's 4 of 5
+  Tell each of them yourself what this is about, and have them run, in the folder where they start their member:
+    npm run member -- --approve eyJodWIi…
+  Or with Docker:
+    docker exec -it flyby-member node gateway/src/member-main.ts --dir /data --approve eyJodWIi…
+  To announce it, 3 more of these have to agree:
+    GB5RP2QR244MBEGYCJZCQEOUAH3M54CAVUYNAFWWVINFYB5NYGCEJX56
+    GDIDMUHTYOB5GMMACEQKVFRRZLPZFZEJDEWDRAVMNFZU4XAI3XDCNZBW
+    GARSTUAAHPFSRNEH5ILGWY4JOYKR2WWEX7P4XK2O7TVWXXCPPOJVC7XV
+    GCWLNYI3HY4N6AITXCN6JNZOLFSCXKK2VPM462X4A3GBGYKJYLYGO33Q
+  Before the new keys take over, all of these have to agree:
+    GB5RP2QR244MBEGYCJZCQEOUAH3M54CAVUYNAFWWVINFYB5NYGCEJX56
+    GDIDMUHTYOB5GMMACEQKVFRRZLPZFZEJDEWDRAVMNFZU4XAI3XDCNZBW
+    GARSTUAAHPFSRNEH5ILGWY4JOYKR2WWEX7P4XK2O7TVWXXCPPOJVC7XV
+    GDHTLKX7DOOVA4QLIJGVN5RYDO4BO7YNANQOHZCO7QJAW2MBSRNBOEQR
+$ node gateway/src/member-main.ts --dir member-1 --approve eyJodWIi… --yes
+$ node gateway/src/member-main.ts --dir member-2 --approve eyJodWIi… --yes
+$ node gateway/src/member-main.ts --dir member-3 --approve eyJodWIi… --yes
+$ node gateway/src/member-main.ts --dir member-5 --approve eyJodWIi… --yes
+$ node gateway/src/change-main.ts gather eyJrZXki… eyJrZXki… eyJrZXki… eyJrZXki… --network local --dir session
+  The hub has announced it. The new keys can take over from ledger 1895, about 2026-12-30 22:14 UTC, for six days. Then stop the gateway, run finish, and start it again
+Ann takes out 5 XLM. Paid after 22.6 s, signed by the operator, member 1, member 2, member 3
+
+The new one is lost too, before its key counts, so another takes its place
+21:40:17  member 5 is killed, and its folder with its key is deleted
+$ node gateway/src/change-main.ts propose --add GDJSAGXBRJMORCURJX4SRAWNWXXLABJDPJ274GA3DVSZXXXTSWGLEDJM --drop GCWLNYI3HY4N6AITXCN6JNZOLFSCXKK2VPM462X4A3GBGYKJYLYGO33Q --network local --dir session
+  Error: The hub has announced another change already. Go on with gather and finish, or add --instead to begin again: then everybody has to agree again, and the day starts over. With --instead alone the council stays as it is, and the announced change is cancelled
+$ node gateway/src/change-main.ts propose --add GDJSAGXBRJMORCURJX4SRAWNWXXLABJDPJ274GA3DVSZXXXTSWGLEDJM --drop GCWLNYI3HY4N6AITXCN6JNZOLFSCXKK2VPM462X4A3GBGYKJYLYGO33Q --instead --network local --dir session
+    joins   GDJSAGXBRJMORCURJX4SRAWNWXXLABJDPJ274GA3DVSZXXXTSWGLEDJM
+    leaves  member 4 (GCWLNYI3HY4N6AITXCN6JNZOLFSCXKK2VPM462X4A3GBGYKJYLYGO33Q)
+    Then 4 of 5 have to sign, the operator among them. Now it's 4 of 5
+  Tell each of them yourself what this is about, and have them run, in the folder where they start their member:
+    npm run member -- --approve eyJodWIi…
+  Or with Docker:
+    docker exec -it flyby-member node gateway/src/member-main.ts --dir /data --approve eyJodWIi…
+  To announce it, 3 more of these have to agree:
+    GB5RP2QR244MBEGYCJZCQEOUAH3M54CAVUYNAFWWVINFYB5NYGCEJX56
+    GDIDMUHTYOB5GMMACEQKVFRRZLPZFZEJDEWDRAVMNFZU4XAI3XDCNZBW
+    GARSTUAAHPFSRNEH5ILGWY4JOYKR2WWEX7P4XK2O7TVWXXCPPOJVC7XV
+    GCWLNYI3HY4N6AITXCN6JNZOLFSCXKK2VPM462X4A3GBGYKJYLYGO33Q
+  Before the new keys take over, all of these have to agree:
+    GB5RP2QR244MBEGYCJZCQEOUAH3M54CAVUYNAFWWVINFYB5NYGCEJX56
+    GDIDMUHTYOB5GMMACEQKVFRRZLPZFZEJDEWDRAVMNFZU4XAI3XDCNZBW
+    GARSTUAAHPFSRNEH5ILGWY4JOYKR2WWEX7P4XK2O7TVWXXCPPOJVC7XV
+    GDJSAGXBRJMORCURJX4SRAWNWXXLABJDPJ274GA3DVSZXXXTSWGLEDJM
+$ node gateway/src/member-main.ts --dir member-1 --approve eyJodWIi… --yes
+$ node gateway/src/member-main.ts --dir member-2 --approve eyJodWIi… --yes
+$ node gateway/src/member-main.ts --dir member-3 --approve eyJodWIi… --yes
+$ node gateway/src/member-main.ts --dir member-6 --approve eyJodWIi… --yes
+$ node gateway/src/change-main.ts gather eyJrZXki… eyJrZXki… eyJrZXki… eyJrZXki… --network local --dir session
+  The hub has announced it. The new keys can take over from ledger 1937, about 2026-12-30 22:15 UTC, for six days. Then stop the gateway, run finish, and start it again
+Ann takes out 5 XLM. Paid after 18.5 s, signed by the operator, member 1, member 2, member 3
+The operator gave the sign of life 177.2 s after it was asked
+Ledger 1937, 7.2 minutes later. member 6 has run every block since the session began
+$ node gateway/src/change-main.ts finish --network local --dir session
+  The new keys sign now. Start the gateway again
+The session was away for 9.0 s. It goes on with members 1, 2, 3 and 6, and the hub still wants 4 signatures
+Ann takes out 5 XLM. Paid after 2.2 s, signed by the operator, member 1, member 2, member 3
+
+Another is gone for good. Now nobody can do without the new one
+21:48:32  member 1 is killed, and its folder with its key is deleted
+Ann takes out 5 XLM. Paid after 2.2 s, signed by the operator, member 2, member 3, member 6
+
+A second one is gone before the first is replaced
+21:48:42  member 2 is killed, and its folder with its key is deleted
+Ann asks for 5 XLM more. A minute later nothing is paid. The gateway's log: Only 3 of 4 signatures; GB5RP2QR244MBEGYCJZCQEOUAH3M54CAVUYNAFWWVINFYB5NYGCEJX56: is away; GDIDMUHTYOB5GMMACEQKVFRRZLPZFZEJDEWDRAVMNFZU4XAI3XDCNZBW: The operation was aborted due to timeout
+$ node gateway/src/change-main.ts propose --add GDMNEUWJ2VE5LLDD7YXZLFBL3XPBUMUQ5YNJ7A6K25JEQK5I6Y5RFJHS --drop GB5RP2QR244MBEGYCJZCQEOUAH3M54CAVUYNAFWWVINFYB5NYGCEJX56 --network local --dir session
+$ node gateway/src/member-main.ts --dir member-3 --approve eyJodWIi… --yes
+$ node gateway/src/member-main.ts --dir member-6 --approve eyJodWIi… --yes
+$ node gateway/src/member-main.ts --dir member-7 --approve eyJodWIi… --yes
+$ node gateway/src/change-main.ts gather eyJrZXki… eyJrZXki… eyJrZXki… --network local --dir session
+  To announce it, 1 more of these have to agree:
+    GB5RP2QR244MBEGYCJZCQEOUAH3M54CAVUYNAFWWVINFYB5NYGCEJX56
+    GDIDMUHTYOB5GMMACEQKVFRRZLPZFZEJDEWDRAVMNFZU4XAI3XDCNZBW
+  Before the new keys take over, all of these have to agree:
+    GDIDMUHTYOB5GMMACEQKVFRRZLPZFZEJDEWDRAVMNFZU4XAI3XDCNZBW
+
+The operator can't give a sign of life either, so everybody leaves
+$ node examples/leave.ts ann.json --to GBQSUCKUFS3TXS7UUVUTJ2HMXMADF6UOAOSNDTUQ5NOYL3VL27AZZG2A
+  The operator has until ledger 2513 to answer, in about 1 hour. Run this again then.
+$ node examples/leave.ts ann.json --to GBQSUCKUFS3TXS7UUVUTJ2HMXMADF6UOAOSNDTUQ5NOYL3VL27AZZG2A
+  70 of CDMLFMKMMD7MWZP3FKUBZPVHTUEDLSX4BYGYKH4GCESXYHS3IHQ4EIG4 went to GBQSUCKUFS3TXS7UUVUTJ2HMXMADF6UOAOSNDTUQ5NOYL3VL27AZZG2A
+Ann has got 30 XLM from the session and 70 from the hub: all 100, with those that the session couldn't pay any more
