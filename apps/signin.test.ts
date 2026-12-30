@@ -888,7 +888,7 @@ const grown = (t: TestContext) => {
 };
 const FULL = /^This browser's storage is full, so the site can't keep your key and you can't log in\. Free some space on this device, then try again\.$/;
 
-for (const has of ["nothing", "keys of a guest", "their keys", "their keys and those of a guest"]) test(`without room for more, a browser with ${has} lets in whoever has keys there and nobody else, and no device makes a passkey`, async (t) => {
+for (const has of ["nothing", "keys of a guest", "their keys", "their keys and those of a guest"]) test(`without room for more, a page that knows its network lets in whoever has keys there and nobody else, with ${has} in the browser, and no device makes a passkey`, async (t) => {
   const cookies = atOurs(t), isIn = has.startsWith("their");
   makes = async () => PASSKEY;
   for (const [way, wallet] of [["Create New Passkey Wallet"], ["Log In With Existing Passkey Wallet"], ["Connect Wallet", "xBull"]] as const) {
@@ -956,6 +956,22 @@ test("a guest whose login the storage had no room for still has their own keys a
   next.signIn.need().catch(() => {});
   await press("Create New Passkey Wallet");
   assert.deepEqual([next.signIn.who!.address, next.again(), cookies.has("flyby-signed-in")], [PASSKEY.address, first.keys, true]);
+});
+
+test("a tab that refused a login for want of room still hears of a log-out in another tab later", async (t) => {
+  localStorage.setItem(`app-keys-${PASSKEY.address}`, "theirs");
+  const { signIn } = await open();
+  const full = grown(t);
+  signIn.need().catch(() => {});
+  await press("Log In With Existing Passkey Wallet");
+  assert.ok(says(FULL));
+  full.mock.restore();
+  signedIn(wallet(another));
+  await look();
+  assert.deepEqual([signIn.who?.address, page.reloads], [another, 0]);
+  signedIn();
+  await look();
+  assert.equal(page.reloads, 1);
 });
 
 test("a dialog that is open when a sign-in that waited for room gets it closes", async (t) => {

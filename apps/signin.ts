@@ -571,7 +571,10 @@ export function startSignIn(options: SignInOptions): SignIn {
     know(app, kept.address);
     if (!isEntered) {
       // Started over, the page would know nothing of this, and ask again.
-      if (!isKept) return whyFull(tryRoom) ?? "This browser doesn't let the page remember you, which this account needs. Allow cookies and site data, then try again.";
+      if (!isKept) {
+        isKept = true;
+        return whyFull(tryRoom) ?? "This browser doesn't let the page remember you, which this account needs. Allow cookies and site data, then try again.";
+      }
       try {
         if (options.arrival) sessionStorage.setItem(arriving, String(Date.now()));
         if (now.wanted !== undefined) sessionStorage.setItem(later, JSON.stringify({ wanted: now.wanted, at: Date.now() }));
