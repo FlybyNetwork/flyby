@@ -456,6 +456,7 @@ async function setUp<Home, More>(given: App<Home, More>, keep: (free: () => void
     const { lent: lentOnes, xlm } = saved.home ? await leftBy({ network, hub, operator, home: saved.home }, stays ? undefined : [operator, ...sessionsOf(saved.home)]) : {};
     const isKept = !!lentOnes && !leaves && (!takes || !!onPage);
     if (isKept && !owes) {
+      store();
       if (values.replace && saved.app && told(values.out).app !== saved.app) tell(true, false);
       fail(`${lentOnes}, ${bringHomeFirst}. ${keeps && !onPage ? anyway() : anew}${values.replace ? ". This is its page." : ""}`, takes ? 1 : NOT_HERE);
     }
@@ -476,6 +477,7 @@ async function setUp<Home, More>(given: App<Home, More>, keep: (free: () => void
       const isInside = !!has || isKept;
       has = [has, lentOnes].filter(Boolean).join(". ");
       if (isInside && !leaves) {
+        store();
         // Otherwise Stellar still names the other session.
         if (!hasMoved || lends) tell(true, !!lends && !left);
         const next = left ? "" : ` ${lends ? "It takes no new bets now. Run this again once those have ended, or with --go-on instead of --replace to let new ones in again" : "Wait until nothing is left"}.`;

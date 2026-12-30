@@ -652,3 +652,15 @@ test("a move back that the session's own old contract holds up leaves the page w
     assert.deepEqual([page().operator, page().app, saved(1).moved], [1, saved(1).app, undefined]);
   }
 });
+
+test("a contract that the page leaves is written down, also if this session's own old one then holds the setup up", async (t) => {
+  const { run, saved, page, change } = world(t, 18, ...KINDS.budget);
+  await run(1);
+  assert(await run(2, "--replace", "--leave-open"));
+  bets.set(saved(1).app, [now + 1e9]);
+  sessions[2]!.runs = false;
+  change(1);
+  assert.equal(await run(1, "--replace"), false);
+  assert.equal(page().app, saved(1).app);
+  assert.deepEqual(saved(1).before, [{ home: saved(2).home, app: saved(2).app, operator: 2 }]);
+});

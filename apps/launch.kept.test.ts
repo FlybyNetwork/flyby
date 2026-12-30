@@ -432,7 +432,7 @@ test("what is known to be left is told and written down, also if something else 
   assert(said.some((line) => line.startsWith(`Nobody can tell what ${HOME} on Stellar holds. 3 records of ${HOME} are still on session 7. That stays there.`)));
   assert.deepEqual(saved.before, [{ home: HOME, app: PAGE.app, operator: 7 }]);
   // Nor the contract itself.
-  isDown = true;
+  [there, isDown] = [undefined, true];
   t.after(() => { isDown = false; });
   Object.assign(saved, { home: undefined, app: undefined, before: undefined });
   await set(saved, { deploy, page }, "--replace", "--leave-open");
