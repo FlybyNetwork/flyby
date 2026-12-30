@@ -132,6 +132,7 @@ export class Purse {
   private bringing = new Set<string>();
   private isSettling = false;
   private isAsking = false;
+  private asked?: Promise<void>;
   /** Has its end told by its own press. */
   private sending?: string;
   /** What this tab's player sees, whatever another one has said since: those that they know the end of, and those that nobody could tell yet.
@@ -268,19 +269,23 @@ export class Purse {
   get older() {
     return this.due ? this.counted!.older : [];
   }
-  /** Asks the hubs of the sessions before what the player still has there, where that isn't known, and once more as the player opens the panel or comes back to it. */
-  lookBefore(why?: "opened" | "back") {
-    for (const old of this.before) {
+  /** Asks the hubs of the sessions before what the player still has there, where that isn't known, and once more as the player opens the panel or comes back to it.
+   * As they log out, what was known is forgotten first. Done once all have answered. */
+  async lookBefore(why?: "opened" | "back" | "out") {
+    await Promise.all(this.before.map((old) => {
       if (why) old.wake();
       const [at = 0, ms = 0] = (localStorage.getItem(old.empty) ?? "").split(" ").map(Number), age = Date.now() - at;
       // What a hub had since counts for more.
-      if (!old.listed && (old.counted?.at ?? 0) <= at && age >= 0 && age < (why === "opened" ? RECENT_MS : ms)) old.counted = { at, listed: "", sums: [], older: [] };
-      else if (!old.due || why === "opened" || (why && Math.abs(Date.now() - old.counted!.at) > RECENT_MS)) void old.asksHub();
-    }
+      if (!old.listed && (old.counted?.at ?? 0) <= at && age >= 0 && age < (why === "opened" || why === "out" ? RECENT_MS : ms)) return void (old.counted = { at, listed: "", sums: [], older: [] });
+      if (why === "out") old.counted = undefined;
+      if (!old.due || why === "opened" || (why && Math.abs(Date.now() - old.counted!.at) > RECENT_MS)) return old.asksHub();
+    }));
   }
-  private async asksHub() {
+  private asksHub() {
+    return this.isAsking ? this.asked : (this.asked = this.asks());
+  }
+  private async asks() {
     const { network, hub, operator } = this.flyby.status;
-    if (this.isAsking) return;
     this.isAsking = true;
     for (let wait = AGAIN_MS; this.isAsking; ) {
       const { listed } = this;

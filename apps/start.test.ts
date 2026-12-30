@@ -589,3 +589,13 @@ test("an app that its setup leaves on another session is left out at once, also 
     assert.equal(await over, 0);
   }
 });
+
+test("the site comes up without its counter while another session has that", { timeout: 60_000 }, async () => {
+  const dir = await folder({ "apps/starter/deploy.ts": 'console.error("Another session has the counter now"); process.exit(3);' });
+  const { child, over, until, said } = run(dir, "--apps", "site,budget");
+  await until("Ctrl-C stops everything");
+  assert.match(said(), /Another session has the counter now[^]*The counter on the site is left out: site setup left the app where it is, for the reason above/);
+  assert.match(said(), /\nFlyby +http.*\nBudget +http/);
+  child.kill("SIGTERM");
+  assert.equal(await over, 0);
+});

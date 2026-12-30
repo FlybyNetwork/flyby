@@ -589,7 +589,11 @@ test("the money panel says what a withdrawal leaves behind: open bets, old stake
   await wait(20);
   await again();
   assert.equal(await says({}), "5 XLM are in bets and stay here.");
+  assert.equal(stays(), "5 XLM in bets");
   assert.equal(await says({ left: 10n * TOKEN }), "5 XLM are in bets and stay here. 10 XLM are still on earlier rounds. If you clear this browser's data, they are lost.");
+  assert.equal(stays(), "5 XLM in bets and 10 XLM on earlier rounds");
+  await says({ left: 10n * TOKEN, isFailed: true });
+  assert.equal(stays(), "5 XLM in bets and 10 XLM on earlier rounds and what else you may have on earlier rounds, which couldn't be read,");
 });
 
 test("money that moved shows at once, and the way to it stays also with nothing here", async () => {
