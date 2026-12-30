@@ -281,12 +281,14 @@ test("old blocks that went can still be checked, from the first one or from a st
       (e) => Number(oldestKept(e)) > gone,
     );
   }
-  for (const recent of [false, true]) {
+  // The session goes on meanwhile and writes down newer states, so the check that begins with the newest comes first.
+  for (const recent of [true, false]) {
+    const { block } = await (await fetch(`${URL}/status`)).json();
     const folder = mkdtempSync(join(tmpdir(), "flyby-witness-"));
     t.after(() => rmSync(folder, { recursive: true, force: true }));
     let done: Compared | undefined;
     const began = Date.now();
-    await witness({ session: `${URL}/`, dir: folder, port: 9642, stellar: net, upTo: recent ? tip - 1 : Math.min(tip - 1, 20_000), recent, say: (text) => t.diagnostic(text), onCompared: (now) => (done = now) }, AbortSignal.timeout(3_600_000));
+    await witness({ session: `${URL}/`, dir: folder, port: 9642, stellar: net, upTo: recent ? block - 1 : Math.min(tip - 1, 20_000), recent, say: (text) => t.diagnostic(text), onCompared: (now) => (done = now) }, AbortSignal.timeout(3_600_000));
     t.diagnostic(`${Math.round((Date.now() - began) / 1000)} s: ${verdict(done).text}`);
     assert.equal(verdict(done).code, ENDS.right);
     assert.equal(!!done!.from, recent);
