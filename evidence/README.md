@@ -161,7 +161,8 @@ key. No session runs, as only the signature reaches Stellar. The false ones are 
 transactions: a count that goes down, alone, with an action and as the last state, a score, a count of coins, a roulette table and
 standings that go back, a budget of two programs that spent too
 much, alone or together, too fast or on somebody else, and an Exchange market that lost a trade, or owes its open offers more than it holds.
-The hub also refused results in which one player won 6 XLM and the other lost 5. The contracts are the built files in `contracts/stellar`, as of 30 December.
+For Exchange that was tried with XLM, not with dollars, and its rules about time weren't tried. The hub also refused results in which one
+player won 6 XLM and the other lost 5. The contracts are the built files in `contracts/stellar`, as of 30 December.
 [rules.txt](rules.txt) has the links.
 
 Stellar checks only the rules that the app and the hub wrote down, and the amounts are the operator's word. In dry runs it took a count of
