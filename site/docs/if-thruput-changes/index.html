@@ -19,7 +19,7 @@
 <thead><tr><th></th><th>While the session runs</th><th>If it has stopped</th></tr></thead>
 <tbody>
 <tr><td>Records</td><td>Your contract asks for its release, and the record is back a few ledgers later with its latest state</td><td>Your contract asks too, and after 720 ledgers, about an hour, takes it back at its last committed state</td></tr>
-<tr><td>Tokens</td><td><code>flyby.withdraw</code>, to any Stellar address</td><td>Anyone <a href="/leave/">asks for a sign of life</a>. After 17,280 ledgers without one, about a day, the hub pays each player what it counts for them, if they sign with the session key that your page keeps</td></tr>
+<tr><td>Tokens</td><td><code>flyby.withdraw</code>, to any Stellar account that can receive the token</td><td>Anyone <a href="/leave/">asks for a sign of life</a>. After 17,280 ledgers without one, about a day, the hub pays each player what it counts for them, if they sign with the session key that your page keeps</td></tr>
 <tr><td>Tokens in a session contract, such as a stake</td><td>First out of that contract, by its own functions, then the same</td><td>The same, if the contract says whose they are with <a href="/docs/tokens/#in-your-contract"><code>hold_for</code></a>. The rest stays in the hub</td></tr>
 </tbody>
 </table></div>

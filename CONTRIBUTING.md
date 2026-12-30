@@ -24,6 +24,17 @@ npm run test:quick
 
 The last one takes about six minutes and needs no engine, no Docker and no keys. `npm start` runs all of it on your computer. [What that needs](README.md#how-to-run)
 
+### What `npm ls` complains about
+
+`npm ls --all` ends with an error, as some packages ask for other versions than we have. These are meant to be so. Anything else it calls `invalid` or `missing` is new, so look into it.
+
+| Package | Who asks for another | Why it stays |
+|---|---|---|
+| `@reown/appkit`, `@walletconnect/sign-client`, `@hot-wallet/sdk` | Stellar Wallets Kit | We offer none of these wallets, so an [empty package](SECURITY.md#packages-we-leave-out) stands in for each |
+| `semver` | Freighter's package, 7.7.1 | 7.8.6 has a fix that 7.7.1 lacks |
+| `axios` | Stellar's SDK, 1.20.0 | `npm audit` warns about that one, and not about 1.23.0 |
+| `typescript` | Twind, in Stellar Wallets Kit, 4.8 | It asks for it only for its types, and we check our code with 7.1.2 |
+
 ## Where things are, and what to test
 
 Run the lines for what you changed. GitHub runs all of them on your pull request.

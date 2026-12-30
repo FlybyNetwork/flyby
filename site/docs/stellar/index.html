@@ -100,7 +100,7 @@ pub trait Check {
 <li>The choice is made when the record is locked, and holds until it's released or <a href="#if-the-operator-goes-quiet">taken back</a>. A take-back isn't checked, as it returns a state that passed.</li>
 <li>Every honest state has to pass, the last one too, or the record can only come home by a take-back. Write that as a test. If your contract has no <code>rollback</code>, don't use a check without one.</li>
 <li>For a rule about time, read <code>env.ledger().timestamp()</code> and leave some room. The session's clock is another one, and a commit can land late.</li>
-<li>It runs in the operator's transaction, so keep it small. One that needs more than Stellar allows, or costs over 1 XLM, stops the commits of your app only. So <a href="/docs/commits/#renew">never renew storage</a> in it.</li>
+<li>It runs in the operator's transaction, so keep it small. One that needs more than Stellar allows, or brings the resources of that transaction to over 1 XLM, stops the commits of your app only. So <a href="/docs/commits/#renew">never renew storage</a> in it.</li>
 </ul>
 </section>
 <section id="take-it-back">
