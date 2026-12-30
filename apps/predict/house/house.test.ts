@@ -35,6 +35,8 @@ interface World {
   isDeaf?: boolean;
   /** Stellar never answers to a deposit. */
   isStuck?: boolean;
+  /** A deposit that Stellar took doesn't arrive. */
+  isLost?: boolean;
   /** What becomes of the call that fills the bank. */
   fundFails?: Error;
   /** Friendbot or the faucet gives nothing. */
@@ -127,7 +129,7 @@ async function house(t: TestContext, left: object, world: World) {
   const stop = await startHouse(flyby, APP, file, (event) => reports.push(event as (typeof reports)[number]), signs);
   t.after(stop);
   const turns = async () => { for (let i = 0; i < 100; i++) await new Promise(setImmediate); };
-  await (world.isStuck ? turns() : stop.opened);
+  await (world.isStuck || world.isLost ? turns() : stop.opened);
   /** Its next looks. */
   const looks = async (times: number) => {
     for (let i = 0; i < times; i++) {
@@ -331,6 +333,22 @@ test("a clock that was a day ahead and is set right holds up no bet that is over
   assert.deepEqual(calls.slice(3), ["settle 1"]);
   await looks(1);
   assert.deepEqual(calls.slice(4), ["fund 1000"]);
+});
+
+test("a clock that is set right a day back neither lengthens the wait for a deposit nor keeps the house from noting how far it read", async (t) => {
+  const set = clock(t);
+  set(86_400_000);
+  const owner = Keypair.fromRawEd25519Seed(Buffer.from("11".repeat(32), "hex"));
+  const world: World = { banked: 0n, held: 0n, isLost: true, events: [{ block: 1n, bet: [1n, -86_400_000] }, { block: 2n, settled: 1n }] };
+  const { reports, looks, kept } = await house(t, { deposit: depositOf(owner.publicKey(), PURSE) }, world);
+  assert.equal(kept().since.block, "2");
+  world.events!.push({ block: 9n, settled: 1n });
+  set(0);
+  await looks(13);
+  assert.equal(kept().since.block, "9");
+  assert.equal(reports.length, 0);
+  await looks(6);
+  assert.match(String(reports[0]?.why), /did not arrive/);
 });
 
 test("a clock that is ahead or behind has no bet settled twice within a minute, and none before it is overdue by that clock", async (t) => {

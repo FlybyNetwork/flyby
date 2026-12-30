@@ -78,8 +78,8 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
         store();
       },
     });
-    for (const end = Date.now() + 90_000; (await flyby.balance(coin, me)) < PURSE; await new Promise((done) => setTimeout(done, 500))) {
-      if (Date.now() > end) throw new Error("The deposit did not arrive");
+    for (const end = performance.now() + 90_000; (await flyby.balance(coin, me)) < PURSE; await new Promise((done) => setTimeout(done, 500))) {
+      if (performance.now() > end) throw new Error("The deposit did not arrive");
     }
     await lasting(flyby);
     saved.deposit = undefined;
@@ -159,7 +159,7 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
 
   /** The open bets by id, with the block each is from, when it is overdue, when it's tried next and whether that failed before, and up to where the market's events were read. */
   const open = new Map<bigint, { block: bigint; due: number; next: number; isStuck?: boolean }>();
-  let read = saved.since?.app === app ? BigInt(saved.since.block) - 1n : -1n, wroteAt = 0;
+  let read = saved.since?.app === app ? BigInt(saved.since.block) - 1n : -1n, wroteAt = -Infinity;
   /** When it last read all there was. */
   let looked = saved.since?.at ?? 0;
 
@@ -180,8 +180,8 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     if (news[0] && news[0].block > read) read = news[0].block;
     looked = now;
     // An older one only makes the next start read more.
-    if (read < 0n || Date.now() - wroteAt < AGAIN_MS) return;
-    wroteAt = Date.now();
+    if (read < 0n || performance.now() - wroteAt < AGAIN_MS) return;
+    wroteAt = performance.now();
     // With a bet open, the next start has to read more than what came since.
     saved.since = { app, block: String([...open.values()].reduce((first, one) => (one.block < first ? one.block : first), read)), at: open.size ? undefined : looked };
     store();

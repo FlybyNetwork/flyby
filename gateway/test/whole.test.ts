@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isTorn, VIEW_MS, VIEW_TRIES, whole } from "../src/whole.ts";
+import { isFailed, isTorn, VIEW_MS, VIEW_TRIES, whole } from "../src/whole.ts";
 
 test("a read that new blocks break off goes on past its tries for five seconds, and any other error ends it", async (t) => {
   let [now, step, tries] = [0, 0, 0];
@@ -27,6 +27,10 @@ test("an answer is broken off if the engine's error says so, whatever its caller
   assert(isTorn(answer({ error: { code: -32602, message: "invalid params: simulation refused: SyscallErrorCode::kSyscallErrorCodeInvalidSyscallInput", data: { kind: "invalidParams" } } })));
   assert(isTorn(answer({ error: { code: -32050, message: "backend unavailable: hogd-dev ViewGateway: blocks committed during the view and its retry; retry the view", data: { kind: "backendUnavailable" } } })));
   assert(isTorn(answer({ error: { code: -32602, message: "invalid params: simulation batch exceeds backend limits", data: { kind: "invalidParams" } } })));
+  const failed = { error: { code: -32050, message: "backend unavailable: simulation batch failed", data: { kind: "backendUnavailable" } } };
+  assert(isTorn(answer(failed)) && isFailed(answer(failed)));
+  assert(!isFailed(answer({ error: { code: -32050, message: "retry the view" } })));
+  assert(!isFailed(answer({ error: { code: -32602, message: "no such contract" } }, "simulation batch failed")));
   assert(!isTorn(answer({ result: "read" }, "retry the view")));
   assert(!isTorn(answer({ error: { code: -32602, message: "no such contract" } }, "retry the view")));
   // The engine repeats what it doesn't know.

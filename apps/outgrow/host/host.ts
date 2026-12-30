@@ -110,8 +110,8 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
         },
       });
       // Not all of it: after a restart it may have come before, and been spent in part.
-      for (const end = Date.now() + 90_000; (await flyby.balance(coin, purse.account.address)) < LOW; await new Promise((done) => setTimeout(done, 500))) {
-        if (Date.now() > end) throw new Error("The deposit did not arrive");
+      for (const end = performance.now() + 90_000; (await flyby.balance(coin, purse.account.address)) < LOW; await new Promise((done) => setTimeout(done, 500))) {
+        if (performance.now() > end) throw new Error("The deposit did not arrive");
       }
       await lasting(flyby);
       saved.deposit = undefined;
@@ -160,7 +160,7 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
   /** What is lying about is told by the contract, so a round that began rich gets less. */
   async function fill(round: number) {
     // While a deposit is on its way nothing is given, so that the purse shows when it is there.
-    if (filled === round || Date.now() < fillsAt || saved.deposit) return;
+    if (filled === round || performance.now() < fillsAt || saved.deposit) return;
     filled = round;
     try {
       const { value } = await Outgrow.v0_1.books.view({ client: flyby.client, address: at, args: undefined });
@@ -173,7 +173,7 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
       report({ kind: "given", round, amount: Number(amount) / Number(TOKEN) });
     } catch (e) {
       signs.went("fill", false);
-      [filled, fillsAt] = [0, Date.now() + 10_000];
+      [filled, fillsAt] = [0, performance.now() + 10_000];
       report({ kind: "retrying", job: "fill", why: e instanceof Error ? e.message : String(e) });
     }
   }
@@ -205,15 +205,15 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
     if (isShut) return;
     const left = game.round.ends - game.now();
     const people = game.sitters.filter((s) => s && !names.includes(s.name)).length;
-    if (people) personAt = Date.now();
+    if (people) personAt = performance.now();
     else signs.over("fill");
     if (people && !game.round.isOver && left > 60_000) void fill(game.round.number);
-    const now = Date.now();
+    const now = performance.now();
     for (const [i, s] of game.sitters.entries()) if (s && !names.includes(s.name) && s.isIn && !came.has(lifeOf(s, i))) came.set(lifeOf(s, i), now);
     for (const [life, since] of came) if (now - since > 600_000) came.delete(life);
-    const spared = new Set(game.sitters.flatMap((s, i) => (s && now - (came.get(lifeOf(s, i)) ?? 0) < SPARED_MS ? [i] : [])));
+    const spared = new Set(game.sitters.flatMap((s, i) => (s && now - (came.get(lifeOf(s, i)) ?? -Infinity) < SPARED_MS ? [i] : [])));
     const safe = new Set([...(game.frames.at(-1)?.players ?? [])].flatMap(([seat, p]) => (p.safe ? [seat] : [])));
-    const wanted = Date.now() - personAt < STAYS_MS ? COMPANY - people : 0;
+    const wanted = now - personAt < STAYS_MS ? COMPANY - people : 0;
     const frame = game.frames.at(-1);
     for (const [n, bot] of bots.entries()) {
       if (bot.isBusy || performance.now() < bot.next) continue;
