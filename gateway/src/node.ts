@@ -105,12 +105,15 @@ export async function startNode(given: NodeOptions) {
       }
     }
   }
-  if (strayed(why)) dropOrphan(dir);
+  let isRepaired = strayed(why);
+  if (isRepaired) dropOrphan(dir);
   // The index is made from the engine's records, so a damaged one is no loss.
   const aside = join(dir, INDEX_ASIDE);
   rmSync(aside, { recursive: true, force: true });
   if (existsSync(index)) renameSync(index, aside);
-  for (const from of existsSync(before) ? [before, undefined] : [undefined]) {
+  const tries = existsSync(before) ? [before, undefined] : [undefined];
+  for (let i = 0; i < tries.length; i++) {
+    const from = tries[i];
     try {
       rmSync(index, { recursive: true, force: true });
       if (from) await copyIndex(from, index);
@@ -123,6 +126,14 @@ export async function startNode(given: NodeOptions) {
       if (from) console.warn("The engine does not start with the copy of its index either:", e);
       else console.warn("Nor does it without one:", e);
       if (wasLate(e)) break;
+      // Only now did the engine get past a damaged index to the record. The copy may have failed for the record alone.
+      if (strayed(e) && !isRepaired) {
+        isRepaired = true;
+        // Gone first, or a start after a kill here would go on with this one, and not with the copy.
+        rmSync(index, { recursive: true, force: true });
+        dropOrphan(dir);
+        i = -1;
+      }
     }
   }
   // Something else is wrong, and the index may be good.
