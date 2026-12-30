@@ -76,7 +76,8 @@ One operator runs the session and posts the prices. Read
 - **The odds are about even, on purpose, as this is testnet.** Blind taps got back 102.3 of every 100 staked on
   [26 days of Bitcoin's prices](../../evidence/odds-bitcoin-testnet.txt), and 96.8 on 369 days of one exchange's.
 - **Bitcoin's odds can be beaten.** A program that we trained on past prices got back 107.3 for every 100 staked on the 36 of 100 squares it
-  picked, over [369 days](../../evidence/odds-bitcoin-program-testnet.txt). With the tighter odds, `TIGHTER` in `src/market.ts`, it was as
+  picked, over [369 days](../../evidence/odds-bitcoin-program-testnet.txt), counted with squares above 100x, which the board doesn't
+  sell. With the tighter odds, `TIGHTER` in `src/market.ts`, it was as
   much on [5 of 100](../../evidence/odds-bitcoin-program.txt). Those kept about 20 of every 100 from blind taps on
   [the 26 days](../../evidence/odds-bitcoin-replay.txt). Real money needs tighter limits for each player too, and a brake that lasts a day.
 - **XLM's odds are for test money.** Blind taps got back 103.5 of every 100, give or take 4, on the [12 hours of its
