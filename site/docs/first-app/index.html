@@ -75,6 +75,7 @@ fn doubling_stops_at_a_thousand() {
     assert_eq!(refused.assert_abort_as::&lt;CounterError>(), CounterError::TooBig);
 }</code></pre>
 <pre data-name="In the engine folder"><code>cargo test -p garden</code></pre>
+<p>On a Mac with an Intel chip this test doesn't build, as there's no engine library for it. Run it on Linux, for example in Docker or in your CI.</p>
 </section>
 
 <section id="on-stellar">

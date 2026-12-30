@@ -142,8 +142,7 @@ function own(out: string) {
   change("../gateway.ts", ['"http://127.0.0.1:8787"', `"${SESSION}"`]);
   const { type, engines, overrides, devDependencies } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
   const scripts = {
-    // The same as `unfit` of gateway/src/install.ts says, as none of our code is there yet.
-    setup: `if [ "$(uname)" = Darwin ] && [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" != 1 ]; then echo "The compiler doesn't run on a Mac with an Intel chip. Work on Linux there, for example in Docker." >&2; exit 1; fi; command -v cargo >/dev/null || { echo "This needs Rust, from https://rustup.rs. Then open a new terminal and run it again." >&2; exit 1; }; cargo install thruput --version ${THRUPUT} --locked $(.tools/bin/thruput --version >/dev/null 2>&1 || echo --force) --root .tools && echo Done, and your PATH can stay as it is. Next: npm run contracts`,
+    setup: `command -v cargo >/dev/null || { echo "This needs Rust, from https://rustup.rs. Then open a new terminal and run it again." >&2; exit 1; }; cargo install thruput --version ${THRUPUT} --locked $(.tools/bin/thruput --version >/dev/null 2>&1 || echo --force) --root .tools && echo Done, and your PATH can stay as it is. Next: npm run contracts`,
     contracts: "sh contracts/build.sh",
     new: "flyby new",
     dev: `npm run dev -w @flyby/${name}`,
