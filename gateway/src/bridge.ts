@@ -7,6 +7,8 @@
 // What the engine sent and Stellar has not taken yet waits in `Progress`, saved
 // together with how far the engine was read. Each app has its own queue there.
 // Cash-outs wait in `Payments`.
+//
+// What goes at once, what waits, and what follows a refusal, a lost answer or a restart: https://flyby.network/docs/project/#bridge
 
 import type { rpc } from "@stellar/stellar-sdk";
 import { type ContractAddress, type Invocation, toBase58 } from "@thruputchain/client";
