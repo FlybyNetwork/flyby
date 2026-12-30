@@ -556,6 +556,116 @@ test("the pool is stocked from the faucet, and a keeper stopped halfway asks onl
   assert.equal(gifts, 7, "a pool that is there is not filled twice");
 });
 
+test("what the pool lost is put back from the faucet: once, up to a quarter of the pool a day, and not while the market ends", async (t) => {
+  let now = Date.UTC(2030, 0, 1, 12);
+  t.mock.method(Date, "now", () => now);
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const dir = mkdtempSync(join(tmpdir(), "keeper-"));
+  const file = join(dir, "market.json");
+  t.after(() => rmSync(dir, { recursive: true }));
+  writeFileSync(file, JSON.stringify({ engine: "22".repeat(32), app: toBase58(address(1)), funded: true }));
+  const pool = 100_000n;
+  /** What the market has, what its owner has, and what the faucet gave, in dollars. */
+  const has = { market: pool, owner: 0n, given: 0n };
+  /** What went into the market each time. */
+  const came: bigint[] = [];
+  let [allowed, asking, atOnce] = [0n, 0, 0];
+  /** What goes wrong with the next call: it is lost, or only its answer is. */
+  let fails: "faucet" | "call" | "answer" | undefined;
+  t.mock.method(Tapline.v0_1.totals, "view", (async () => ({ value: { held: has.market * DOLLAR } })) as never);
+  t.mock.method(Tapline.v0_1.fund, "invocation", ((_app: unknown, _gas: unknown, { amount }: { amount: bigint }) => ({ amount: amount / DOLLAR })) as never);
+  const flyby = {
+    status: { feeds: [{ name: "BTC/USD", engine: toBase58(address(9)) }], tokens: [{ symbol: "TESTUSD", engine: toBase58(address(8)) }] },
+    wallet: () => ({
+      account: { address: address(7) },
+      executeAndWait: async ({ invocation: { amount } }: { invocation: { amount?: bigint } }) => {
+        if (amount !== undefined) {
+          if (fails === "call") throw new NoAnswer("it never came");
+          assert.ok(amount <= allowed && amount <= has.owner);
+          came.push(amount);
+          [has.market, has.owner, allowed] = [has.market + amount, has.owner - amount, allowed - amount];
+          if (fails === "answer") throw new NoAnswer("nobody heard");
+        }
+        return { receipt: { blockHeight: 1n } };
+      },
+    }),
+    balance: async () => has.owner * DOLLAR,
+    faucet: async () => {
+      if (fails === "faucet") throw new NoAnswer("the gateway stopped");
+      atOnce = Math.max(atOnce, ++asking);
+      await Promise.resolve();
+      asking--;
+      [has.owner, has.given] = [has.owner + 1000n, has.given + 1000n];
+    },
+    approve: async (_wallet: unknown, _coin: unknown, _app: unknown, amount: bigint) => void (allowed += amount / DOLLAR),
+    client: { getChainTip: async () => ({ blockHeight: 1n }) },
+    follow: () => () => {},
+  } as unknown as Flyby;
+  const said: string[] = [];
+  const start = async (ending = false) => {
+    const keeper = await startKeeper(flyby, {
+      file, pair: PAIRS.btc, pool: pool * DOLLAR, leastStake: 1n, ending,
+      report: ({ kind, job, why }) => void ((kind === "refilled" || job === "fill the pool" || String(why).startsWith("The pool is")) && said.push(String(kind))),
+    });
+    t.after(keeper.stop);
+    return keeper;
+  };
+  /** What the market has at the next look, once players won so much more. */
+  const plays = async (won = 0n) => {
+    has.market -= won;
+    t.mock.timers.tick(600_000);
+    await new Promise((done) => setTimeout(done, 30));
+    return has.market;
+  };
+  const heard = () => said.splice(0);
+  let keeper = await start();
+  const again = async (ending = false) => {
+    await keeper.stop();
+    keeper = await start(ending);
+  };
+
+  assert.equal(await plays(4999n), 95_001n, "a little may come back by itself");
+  assert.equal(await plays(1n), pool);
+  assert.deepEqual([came, heard()], [[5000n], ["refilled"]]);
+
+  // The call arrives and nobody hears of it, neither the same keeper nor the next one.
+  fails = "answer";
+  assert.equal(await plays(6000n), pool);
+  fails = undefined;
+  assert.equal(await plays(), pool);
+  await again();
+  assert.equal(await plays(), pool);
+  assert.deepEqual([came, heard()], [[5000n, 6000n], ["retrying"]]);
+
+  // What the faucet gave for a call that never came is what the next try uses, after a restart too.
+  fails = "call";
+  assert.equal(await plays(5000n), 95_000n);
+  const { given } = has;
+  fails = undefined;
+  await again();
+  assert.equal(await plays(), pool);
+  assert.deepEqual([came.at(-1), has.given, heard()], [5000n, given, ["retrying", "refilled"]]);
+  fails = "faucet";
+  assert.equal(await plays(5000n), 95_000n);
+  fails = undefined;
+
+  // 21,000 of the day's 25,000 are used, as one that may have come counts too.
+  assert.equal(await plays(5000n), 94_000n);
+  assert.deepEqual([came.at(-1), heard()], [4000n, ["retrying", "refilled"]]);
+  assert.equal(await plays(), 94_000n);
+  assert.equal(await plays(), 94_000n);
+  assert.deepEqual(heard(), ["warning"], "said once a day");
+  await again();
+  assert.equal(await plays(), 94_000n, "a restart begins no new day");
+  now += 86_400_000;
+  assert.equal(await plays(12_000n), pool);
+  assert.equal(atOnce, 8);
+  assert.equal(await plays(-30_000n), 130_000n, "it keeps what it won");
+  assert.ok(has.owner < 1000n, "the faucet gave no more than was needed");
+  await again(true);
+  assert.equal(await plays(100_000n), 30_000n);
+});
+
 test("a market that is ending opens nothing, and is done once its last bet is settled, also with a feed that can't tell when a price was seen", async (t) => {
   const clock = Date.now;
   const ahead = 600_000 - (clock() % 3_600_000);

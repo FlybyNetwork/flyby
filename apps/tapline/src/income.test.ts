@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { type Board, type Count, DAY, days, flow, HOUR, lastDay, type Note, pool, readNotes, sinceStart, TESTED, trim } from "./income.ts";
 import { barsOf, dollars, named, notedOn, partOf, saysOf, scaleOf, tableOf, testedOf } from "./income-page.ts";
-import { DOLLAR, PAIRS } from "./market.ts";
+import { DOLLAR, PAIRS, TIGHTER } from "./market.ts";
 
 const MIDNIGHT = Date.UTC(2026, 11, 28), MADE = MIDNIGHT - 10 * HOUR;
 const both: Board[] = ["btc", "xlm"];
@@ -185,16 +185,21 @@ test("what a pool was given has the stakes of open taps, and what was taken out 
   assert.equal(pool([at(0, open)], "xlm"), undefined);
 });
 
-test("the share of our tests is the one in the evidence", () => {
+test("the share of our tests is the one in the evidence", (t) => {
   const evidence = (file: string) => readFileSync(new URL(`../../../evidence/${file}`, import.meta.url), "utf8");
   const kept = (file: string) => Math.round(100 - Number(/^all +(.*)$/m.exec(evidence(file))![1]!.match(/[\d.]+(?= ±)/g)![3]));
-  assert.deepEqual({ btc: kept("odds-bitcoin-replay.txt"), xlm: kept("odds-xlm-replay.txt") }, published);
+  assert.deepEqual({ btc: kept("odds-bitcoin-testnet.txt"), xlm: kept("odds-xlm-testnet.txt") }, published);
   // New settings need a new recording.
   const played = (file: string) => Object.fromEntries([.../^Settings: (.*)$/m.exec(evidence(file))![1]!.matchAll(/(\w+) (\d+)/g)].map(([, key, value]) => [key, BigInt(value!)]));
-  for (const [coin, file] of [["btc", "odds-bitcoin-replay.txt"], ["xlm", "odds-xlm-replay.txt"]] as const) {
+  for (const [coin, of] of [["btc", "odds-bitcoin"], ["xlm", "odds-xlm"]] as const) {
     const { feed, name, mostLost, digits, file: _, ...asked } = PAIRS[coin];
-    assert.deepEqual(played(file), asked, `${name}'s odds aren't those of the evidence`);
+    assert.deepEqual(played(`${of}-testnet.txt`), asked, `${name}'s odds aren't those of the evidence`);
+    assert.deepEqual(played(`${of}-replay.txt`), { ...asked, ...TIGHTER[coin] }, `${name}'s tighter odds aren't those of the evidence`);
   }
+  assert.deepEqual([testedOf(["btc"]), testedOf(["xlm"])], ["$4.00", "$13.00"]);
+  Object.assign(TESTED, { btc: -3, xlm: 0 });
+  t.after(() => void Object.assign(TESTED, { btc: 4, xlm: 13 }));
+  assert.deepEqual([testedOf(["btc"]), testedOf(["xlm"])], ["−$3.00", "$0.00"]);
 });
 
 test("a market that takes the place of another goes on from its sums, and leaves the other board alone", () => {

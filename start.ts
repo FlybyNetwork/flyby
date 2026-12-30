@@ -492,8 +492,8 @@ const parts = {
     if (!(e instanceof NotHere)) throw e;
     say(`The counter on the site is left out: ${e.message}`);
   }), live ? keepOracle() : void keepOracle()]).then(() => page("flyby", "site", ports.site, isOld(`site/${COUNTER[1]}`), ...COUNTER)),
-  // A larger pool lasts longer, but takes minutes to fill on a small machine.
-  tapline: () => start("tapline", "apps/tapline", ["keeper/main.ts", ...at, ...(live ? ["--pool", "400000", "--served", "../../dist/tapline"] : [])], '"kind":"ready"', live)
+  // So large that a good hour of the players seldom stops the board. It takes minutes to fill.
+  tapline: () => start("tapline", "apps/tapline", ["keeper/main.ts", ...at, ...(live ? ["--pool", "2000000", "--served", "../../dist/tapline"] : [])], '"kind":"ready"', live)
     .then((old) => (["market", "market-xlm"].forEach((name) => letOut(`apps/tapline/public/${name}.json`, old)), page("tapline", "apps/tapline", ports.tapline, old))),
   outgrow: () => start("outgrow", "apps/outgrow", ["host/main.ts", ...at], '"kind":"ready"', live)
     .then((old) => (letOut("apps/outgrow/public/game.json", old), page("outgrow", "apps/outgrow", ports.outgrow, old))),

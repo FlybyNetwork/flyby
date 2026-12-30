@@ -32,8 +32,8 @@ function spanOf({ from, until }: Flow) {
 
 /** What the pools kept of every $100 in our tests: for more than one board by what was staked on each in the same time. */
 export function testedOf(names: Board[], flow?: Flow) {
-  const share = names.length === 1 ? TESTED[names[0]!] : flow?.staked && flow.stakes.reduce((sum, its, i) => sum + (its && its * (TESTED[names[i]!] ?? NaN)), 0) / flow.staked;
-  return share ? dollars(share) : "–";
+  const share = names.length === 1 ? TESTED[names[0]!] : flow?.staked ? flow.stakes.reduce((sum, its, i) => sum + (its && its * (TESTED[names[i]!] ?? NaN)), 0) / flow.staked : undefined;
+  return share === undefined || Number.isNaN(share) ? "–" : dollars(share);
 }
 
 /** Not a number if one of them is not known. */
