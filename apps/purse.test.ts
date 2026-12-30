@@ -25,15 +25,21 @@ const XLM = StrKey.encodeContract(Buffer.alloc(32, 8)), DOLLARS = StrKey.encodeC
 const stellar = { paid: 0n, offered: 0n, asked: [] as number[], tokens: [] as string[], isDown: false, there: 990n * TOKEN, more: undefined as object | undefined,
   /** Whether the operator is closed for good, and what the hub still counts for the player. */
   closed: false, due: 0n,
+  /** The same for one player alone, by their address in hex. */
+  dues: {} as Record<string, bigint>,
   /** Whether its hub can be left, and how often an account there was looked at. */
-  canLeave: false, looks: 0 };
-mock.module("@flyby/sdk", { namedExports: { ...sdk, openHub: () => ({ paid: async ({ operator, token }: { operator: number; token: string }) => {
+  canLeave: false, lacks: "HostError: Error(WasmVm, MissingValue)", looks: 0 };
+const openHub = () => ({ paid: async ({ operator, token }: { operator: number; token: string }) => {
   stellar.asked.push(operator);
   stellar.tokens.push(token);
   if (stellar.isDown) throw new Error("no answer");
   return { result: stellar.paid };
-}, standing: async () => ({ simulation: stellar.canLeave ? {} : { error: "HostError" }, result: { closed: stellar.closed } }),
-account: async () => (stellar.looks++, { result: { deposited: 90n * TOKEN + stellar.due, result: -80n * TOKEN, paid: 10n * TOKEN } }) }) } });
+}, standing: async () => { if (stellar.isDown) throw new Error("no answer"); return { simulation: stellar.canLeave ? {} : { error: stellar.lacks }, result: { closed: stellar.closed } }; },
+account: async ({ player }: { player: Uint8Array }) => (stellar.looks++, { result: { deposited: 90n * TOKEN + (stellar.dues[Buffer.from(player).toString("hex")] ?? stellar.due), result: -80n * TOKEN, paid: 10n * TOKEN } }) });
+/** What leaving counts, over the same hub. */
+mock.module("../sdk/src/stellar.ts", { namedExports: { ...await import("../sdk/src/stellar.ts"), openHub } });
+const { dueTo } = await import(`../sdk/src/leave.ts${"?here"}`) as typeof sdk;
+mock.module("@flyby/sdk", { namedExports: { ...sdk, openHub, dueTo } });
 const { inTime, tied } = await import("./trust.ts");
 mock.module("./trust.ts", { namedExports: {
   inTime, tied,
@@ -48,7 +54,7 @@ mock.module("./trust.ts", { namedExports: {
 // It would ask for names for as long as the test runs.
 mock.module("./names.ts", { namedExports: { ...await import("./names.ts"), playAs() {} } });
 const { isOld, isUnknown, NoWord, Purse } = await import("./purse.ts");
-const { Account, inTurn } = await import("./account.ts");
+const { Account, inTurn, keys } = await import("./account.ts");
 
 const [me, friend] = [Keypair.random().publicKey(), Keypair.random().publicKey()];
 const who: SignedIn = { address: me, how: "wallet", signer: async () => signer(me) };
@@ -117,7 +123,7 @@ const settled = async (is: () => boolean) => {
 };
 
 beforeEach(() => {
-  Object.assign(stellar, { paid: 0n, isDown: false, there: 990n * TOKEN, more: undefined, canLeave: false, looks: 0, due: 0n });
+  Object.assign(stellar, { paid: 0n, isDown: false, there: 990n * TOKEN, more: undefined, canLeave: false, looks: 0, due: 0n, dues: {} });
   mock.method(rpc.Server.prototype, "getTransaction", async () => ({ status: "SUCCESS", returnValue: nativeToScVal(5n, { type: "u64" }) }));
   mock.method(rpc.Server.prototype, "getHealth", async () => ({ oldestLedger: 1, latestLedger: 1000 }));
   mock.method(rpc.Server.prototype, "getEvents", async () => ({ events: [] }));
@@ -1725,31 +1731,86 @@ test("what ended in an earlier session goes after a week once it was said, and n
   assert.deepEqual(it.open().all.map(({ id }) => id).sort(), ["asked", "lately", "not said", "on its way"]);
 });
 
-test("money left in a session that was replaced is found by the note of its tokens, and asked about once", async () => {
+/** The player's address on the session, as the keys that this browser keeps for the app have it. */
+const mine = (seed = keys("app-test-keys").engine) => Buffer.from(sdk.engineAddress(sdk.playerOf(Keypair.fromRawEd25519Seed(seed).rawPublicKey())) as Uint8Array).toString("hex");
+
+test("money left in a session that was replaced is found by the note of its tokens, whoever of theirs the hub counts it for", async () => {
   const { open, flyby } = playing(), { hub, operator } = flyby.status, note = (n: number) => localStorage.setItem(`app-tokens-${hub}-${n + operator}`, `${XLM} ${DOLLARS}`);
-  // One whose hub can't be left has no count either.
   for (const n of [0, 1000]) note(n);
   const old = open();
   void old.resume(who);
-  await settled(() => old.before[0]!.canLeave === false);
-  assert.deepEqual([old.before.length, old.left, stellar.looks], [1, [], 0]);
-  Object.assign(stellar, { canLeave: true, due: 7n });
-  const purse = open();
-  void purse.resume(who);
-  await settled(() => purse.left.length === 1);
-  const [then] = purse.left;
-  assert.deepEqual([then!.session.status.operator, then!.due], [1000 + operator, [{ symbol: "XLM", sum: 7n }, { symbol: "TESTUSD", sum: 7n }]]);
-  // What is open there has a line of its own, with the file.
-  keep(then!, { id: "a", symbol: "XLM", to: friend, amount: "5", total: "5", calls: called(), at: Date.now() });
-  assert.deepEqual(purse.left, []);
-  purse.dismiss("a");
-  assert.equal(purse.left.length, 1);
-  Object.assign(stellar, { due: 0n, looks: 0 });
-  const next = open();
-  void next.resume(who);
-  await settled(() => stellar.looks === 2);
-  await rest(60);
-  assert.deepEqual([next.left, stellar.looks], [[], 2]);
+  await rest(30);
+  assert.deepEqual([old.before.length, old.before[0]!.due], [1, undefined], "nobody is asked before somebody looks");
+  old.lookBefore(true);
+  await settled(() => !!old.before[0]!.due);
+  assert.deepEqual([old.before[0]!.canLeave, old.before[0]!.due, stellar.looks], [false, [], 0]);
+  localStorage.removeItem(old.before[0]!["empty"]);
+  // A contract of the session holds it for their account, their keys have some, and so have keys that were put aside. One of those can't be read.
+  const aside = new Uint8Array(32).fill(5);
+  localStorage.setItem("app-older-guest-0", JSON.stringify({ engine: [...aside] }));
+  localStorage.setItem("app-older-guest-1", "{");
+  Object.assign(stellar, { canLeave: true, dues: { [Buffer.from(sdk.standIn(me) as Uint8Array).toString("hex")]: 90n, [mine()]: 7n, [mine(aside)]: 3n } });
+  const purse = open(), [then] = purse.before, both = (sum: bigint) => [{ symbol: "XLM", sum }, { symbol: "TESTUSD", sum }];
+  purse.lookBefore(true);
+  await settled(() => !!then!.due);
+  assert.deepEqual([then!.session.status.operator, then!.due, then!.older], [1000 + operator, both(97n), [{ seed: aside, sums: both(3n) }]]);
+  // Once something of it has arrived, or is taken off the list, what was counted before is old.
+  for (const ends of [() => then!["note"](then!.outs[0]!, { isPaid: true }), () => purse.dismiss("a")]) {
+    stellar.dues = { [mine()]: 7n };
+    keep(then!, { id: "a", symbol: "XLM", to: friend, amount: "5", total: "5", calls: called(), at: Date.now() });
+    purse.lookBefore();
+    await settled(() => !!then!.due);
+    assert.deepEqual(then!.due, both(7n));
+    stellar.dues = {};
+    ends();
+    assert.equal(then!.due, undefined);
+    stellar.looks = 0;
+    purse.lookBefore();
+    await settled(() => !!then!.due);
+    assert.deepEqual([then!.due, stellar.looks], [[], 6]);
+    // One with nothing left isn't asked again by the next opening, nor by the next page.
+    for (const one of [purse, open()]) one.lookBefore(true);
+    await rest(30);
+    assert.equal(stellar.looks, 6);
+    localStorage.removeItem(then!["empty"]);
+  }
+  localStorage.removeItem("app-older-guest-0");
+  localStorage.removeItem("app-older-guest-1");
+});
+
+test("only a hub without the call has no way out, and any other word of Stellar is asked for again", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const { open, flyby } = playing(), { hub, operator } = flyby.status, { lacks } = stellar;
+  localStorage.setItem(`app-tokens-${hub}-${1000 + operator}`, `${XLM} ${DOLLARS}`);
+  const purse = open(), [then] = purse.before;
+  for (const trouble of [{ isDown: true }, { isDown: false, lacks: "HostError: Error(Budget, ExceededLimit)" }]) {
+    Object.assign(stellar, trouble);
+    purse.lookBefore(true);
+    await rest(30);
+    assert.deepEqual([then!.canLeave, then!.due], [undefined, undefined]);
+  }
+  stellar.lacks = lacks;
+  await settled(() => !!then!.due);
+  assert.equal(then!.canLeave, false);
+});
+
+test("a session is known by the mark of its test money, and still is once its last withdrawal is dropped", () => {
+  const it = playing(), { status } = it.flyby, now = status.operator, player = toBase58(it.account.address);
+  localStorage.setItem(`app-given-${status.hub}-${3000 + now}-${player}`, "yes");
+  localStorage.setItem(`app-given-${status.hub}-${4000 + now}-${toBase58(address(3))}`, "yes");
+  status.operator = 1000 + now;
+  const then = it.open();
+  keep(then, { id: "a", symbol: "XLM", to: me, amount: "5", total: "5", isPaid: true, isSaid: true, calls: called(), at: Date.now() - 8 * 86_400_000 });
+  status.operator = now;
+  // Without room for a note it stays.
+  const { setItem } = localStorage;
+  localStorage.setItem = () => { throw new Error("QuotaExceededError"); };
+  const known = () => { const { before } = it.open(); return [before.map(({ session }) => session.status.operator - now).sort(), before.flatMap(({ outs }) => outs).length]; };
+  assert.deepEqual(known(), [[1000, 3000], 1]);
+  localStorage.setItem = setItem;
+  for (const _ of [1, 2]) assert.deepEqual(known(), [[1000, 3000], 0]);
+  // XLM is all that this browser knows of them, and the note doesn't make that more.
+  assert.deepEqual(it.open().before.map(({ isWhole }) => isWhole), [false, false]);
 });
 
 test("Stellar isn't asked any more about a withdrawal that the player took off the list", async () => {
