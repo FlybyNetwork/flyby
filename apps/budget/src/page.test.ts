@@ -1081,7 +1081,7 @@ test("one budget is signed for several programs, each with its own limit, and th
 test("programs can be added up to eight and taken out down to one, and no two have one address", async () => {
   await visit(undefined);
   assert.ok(works("another"));
-  for (let i = 0; i < 5; i++) part("another").onclick();
+  for (let i = 0; i < 6; i++) part("another").onclick();
   await again();
   assert.deepEqual([rows().length, part("another").hidden], [8, true]);
   rows()[1]!.away.onclick();
