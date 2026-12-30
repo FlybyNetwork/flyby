@@ -70,15 +70,18 @@ test("each player has a stream of their own, and one from before there was a sig
   const account = Keypair.random().publicKey();
   const who: SignedIn = { address: account, how: "wallet", signer: async () => signer(account) };
   assert.deepEqual(me.place, { id: 1n, session: 2n, payer: undefined });
-  await assert.rejects(me.end(who), /far enough/);
+  const first = me.place!;
+  await assert.rejects(me.end(who, first), /far enough/);
   localStorage.setItem(`${place}-${toBase58(address(2))}`, JSON.stringify({ id: "3", session: "4", payer: account }));
   // A passkey that this app has no proof of yet signs one first, and the page says so before.
   let isAsked = false;
   const asks = () => { isAsked = true; };
   who.signer = async (asks) => (asks?.(), signer(account));
-  await assert.rejects(me.end(who, asks), /far enough/);
+  await assert.rejects(me.end(who, me.place!, asks), /far enough/);
   assert(isAsked);
-  assert.deepEqual(asked.map(({ args }) => args), [[asked[0]!.source, 1n], [account, 3n]]);
+  // The one that is named, though another was opened since.
+  await assert.rejects(me.end(who, first), /far enough/);
+  assert.deepEqual(asked.map(({ args }) => args), [[asked[0]!.source, 1n], [account, 3n], [asked[0]!.source, 1n]]);
   assert.notEqual(asked[0]!.source, account);
   assert.equal(asked[1]!.source, account);
   assert.equal(localStorage.getItem(place), null);

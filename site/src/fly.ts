@@ -1,7 +1,7 @@
 import "./shell.ts";
 import { engineAddress, type Flyby, NotTaken, openFlyby, refusal, type StellarSigner } from "@flyby/sdk";
 import { able } from "../../apps/buttons.ts";
-import { whenMoved } from "../../apps/moved.ts";
+import { startOver } from "../../apps/moved.ts";
 import { Told } from "../../apps/money.ts";
 import { connect as connectWallet, WalletError } from "../../apps/wallet.ts";
 import { whyNot } from "../../apps/why.ts";
@@ -490,6 +490,7 @@ async function start() {
   const expect = await ownContracts().catch(() => {
     throw new Error(NO_COUNTER);
   });
+  startOver("/counter.json", expect.app);
   // A session in the place of the one that this page was made for has no such counter.
   const flyby = await openFlyby(GATEWAY, { expect });
   quiet = await openFlyby(GATEWAY, { background: true, expect });
@@ -536,7 +537,6 @@ $("still").onclick = () => {
   hero.paused = !hero.paused;
   $("still").textContent = hero.paused ? "Play" : "Pause";
 };
-whenMoved("/counter.json", () => location.reload());
 onBlock((block) => ($("block").textContent = block), () => hero.paused || matchMedia("(prefers-reduced-motion: reduce)").matches);
 onSession((s, crowded) => {
   $("pace").textContent = !s

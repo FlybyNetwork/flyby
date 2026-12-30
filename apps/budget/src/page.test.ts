@@ -159,8 +159,8 @@ modules.module("./owner.ts", { namedExports: { START: 100, isWaiting, Owner: cla
   prepare = async () => {};
   look = async (id: bigint) => (String(id) in others ? others[String(id)] : now);
   open = async (_who: unknown, terms: Terms) => (opens?.(terms), await does.open(), place ?? mine);
-  check = async () => { if (isOfAnother) throw new Told("Stellar gave your budget to another session"); };
-  fund = (_: bigint, amount: bigint) => does.fund(amount);
+  check = async ({ session }: Place) => { checks.push(session); if (isOfAnother) throw new Told("Stellar gave your budget to another session"); };
+  fund = (id: bigint, amount: bigint) => (funds.push([id, amount]), does.fund(amount));
   find = async () => {
     await does.find();
     return !!place && !(await this.look(place.session))?.over;
@@ -196,6 +196,8 @@ let isSeen: boolean | "too old" = true;
 let isOfAnother = false;
 /** Whether Stellar says that more was spent than was signed. */
 let isBroken = false;
+/** The budgets that it was asked to put money into, and how much, and those whose session was looked at before that. */
+const funds: [bigint, bigint][] = [], checks: bigint[] = [];
 /** The budgets that it was asked about. */
 const compared: bigint[] = [];
 /** The programs that it was asked to stop, and those that the contract refuses since, by their place in the budget. */
@@ -648,6 +650,71 @@ test("while a tab's program spends a budget the tab shows, stops and ends that o
   // Then the newest of this browser.
   await until(() => text("until") === "Closes in");
   assert.deepEqual([text("run"), text("pace"), works("end")], ["Start the program", "", true]);
+});
+
+test("each press goes to the budget on the page with its own terms, also if another tab opened one since", async () => {
+  const shown = { ...running(), total: 9n * TOKEN, programs: [one(), one({ agent: address(2) })] };
+  /** Shows the one, has another tab open the other, and presses before the page has read that. */
+  const press = async (id: string, budget = shown) => {
+    await visit(budget, mine);
+    others = { 7: budget, 8: { ...running(), total: 6n * TOKEN, programs: [one({ agent: address(2) })] } };
+    place = { ...mine, id: 1n, session: 8n, keys: [new Uint8Array(32).fill(1)] };
+    does.end = async () => { others[7] = over(); };
+    for (const all of [funds, checks, ended, closes, stops]) all.length = 0;
+    await part(id).click();
+  };
+  await press("add");
+  assert.deepEqual([funds, checks], [[[7n, 4n * TOKEN]], [7n]]);
+  await press("end");
+  assert.deepEqual(ended, [7n]);
+  await press("stop1");
+  assert.deepEqual(stops, [[7n, address(1)]]);
+  await press("close", { ...shown, ends: at(-60) });
+  assert.deepEqual(closes, [7n]);
+  await press("run");
+  await until(() => spending === 1);
+  assert.deepEqual(programs, [7n]);
+  await part("run").click();
+  await until(() => spending === 0);
+});
+
+test("a program that starts is not held up by a later budget that the page was just reading", async () => {
+  await visit(running(), mine);
+  others = { 7: running(), 8: { ...running(), left: 3n * TOKEN } };
+  place = { ...mine, id: 1n, session: 8n };
+  const late = await watch.read();
+  await part("run").click();
+  await until(() => spending === 1);
+  watch.show(late);
+  assert.equal(await mayPay(), true);
+  await part("run").click();
+  await until(() => spending === 0);
+});
+
+test("a budget that they open starts its program, also if the page shows another tab's later one by then", async () => {
+  await visit(undefined);
+  only("1");
+  does.open = async () => { [now, place] = [waiting(), mine]; };
+  does.fund = async () => {
+    others = { 7: running(), 8: { ...running(), left: 3n * TOKEN } };
+    place = { ...mine, id: 1n, session: 8n };
+  };
+  await part("open").click();
+  await until(() => spending === 1);
+  await wait(20);
+  assert.equal(await mayPay(), true);
+  await part("run").click();
+  await until(() => spending === 0);
+});
+
+test("money that is added is said to be in the budget it went to, also if the page shows a later one since", async () => {
+  await visit(waiting(), mine, { fund: async () => {
+    others = { 7: running(), 8: running() };
+    place = { ...mine, id: 1n, session: 8n, keys: [new Uint8Array(32).fill(1)] };
+    await again();
+  } });
+  await part("add").click();
+  assert.equal(text("notice"), "The money is in the budget that you added it to. This page now shows one that another tab opened since.");
 });
 
 test("after a reload the program goes on, also if the clock here is fast", async () => {

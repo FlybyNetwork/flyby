@@ -608,6 +608,14 @@ export function playerKeys(free: string, fresh: () => string) {
   return text;
 }
 
+/** Throws if the player of this page has no keys yet and the browser no room to keep any. An app has a browser's storage to itself. */
+export function roomForKeys() {
+  const isTheirs = (place: string) => (claimed ? place === placeOf(claimed.app, claimed.account) : FREE.some((end) => place.endsWith(end)));
+  if (Object.keys(localStorage).some(isTheirs)) return;
+  localStorage.setItem("room", "0".repeat(500));
+  localStorage.removeItem("room");
+}
+
 const isTaken = (app: string, text: string) => Object.keys(localStorage).some((key) => key.startsWith(placeOf(app, "")) && localStorage.getItem(key) === text);
 
 /** The session keys that were put aside for whoever plays now. */

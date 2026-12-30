@@ -16,6 +16,11 @@ test("a quote leaves out the player's own offers", () => {
 test("an order goes no further past the offers shown than the page says", () => {
   assert.equal(limit(true, 5000), 5010);
   assert.equal(limit(false, 5000), 4990);
+  for (let worst = 1; worst <= 20_000; worst++) {
+    const [most, least] = [limit(true, worst), limit(false, worst)];
+    assert(most >= worst && (most - worst) * 1000 <= worst * 2, `a buy at ${worst} may reach ${most}`);
+    assert(least <= worst && (worst - least) * 1000 <= worst * 2, `a sale at ${worst} may reach ${least}`);
+  }
   assert.match(readFileSync(new URL("../index.html", import.meta.url), "utf8"), /worst price includes 0\.2%/);
 });
 

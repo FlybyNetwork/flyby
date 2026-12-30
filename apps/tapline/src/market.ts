@@ -192,7 +192,7 @@ export function columnAt(ms: number) {
 /** The market that a file beside the page names, or nothing if this session has none. Other failures say nothing of
  * that, so they are thrown, and whoever asks tries again. */
 export async function marketIn(file: string) {
-  const answer = await fetch(`/${file}`);
+  const answer = await fetch(`/${file}`, { cache: "no-store" });
   if (!answer.ok && answer.status !== 404) throw new Error(`/${file} answered ${answer.status}`);
   const text = await answer.text();
   try {

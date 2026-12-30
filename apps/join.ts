@@ -1,8 +1,9 @@
 import { type Flyby, openFlyby } from "@flyby/sdk";
+import { roomForKeys } from "./account.ts";
 import { $ } from "./buttons.ts";
-import { silent, whenClosing } from "./closing.ts";
+import { noKey, silent, whenClosing } from "./closing.ts";
 import { GATEWAY } from "./gateway.ts";
-import { whenMoved } from "./moved.ts";
+import { startOver } from "./moved.ts";
 
 type Contracts = Pick<Flyby["status"], "network" | "hub" | "operator"> & { home: string; app: string };
 
@@ -11,11 +12,12 @@ type Contracts = Pick<Flyby["status"], "network" | "hub" | "operator"> & { home:
  * says what to add to the notice. */
 export async function join(without?: (contracts: Contracts) => string) {
   const looking = $("notice").textContent;
-  // From the start: a page from before a new session must not go on with it.
-  whenMoved("/app.json", () => location.reload());
   for (let contracts: Contracts | undefined;;) {
     try {
       contracts = await (await fetch("/app.json", { cache: "no-store" })).json() as Contracts;
+      startOver("/app.json", contracts.app);
+      // The page makes the player's keys right after this, and wouldn't get past that.
+      roomForKeys();
       // Deposits go to the hub this page was made for, whatever answers at the gateway's address.
       const flyby = await openFlyby(GATEWAY, { expect: contracts });
       whenClosing(flyby);
@@ -23,7 +25,14 @@ export async function join(without?: (contracts: Contracts) => string) {
       return { flyby, contracts };
     } catch (e) {
       console.warn(e);
-      $("notice").textContent = [silent(e, "Can't reach the session"), contracts && without?.(contracts)].filter(Boolean).join(" ");
+      let more: string | undefined;
+      try {
+        more = contracts && without?.(contracts);
+      } catch (e) {
+        // It may need the key too, and must not end this.
+        console.warn(e);
+      }
+      $("notice").textContent = [noKey(e, "start") ?? silent(e, "Can't reach the session"), more].filter(Boolean).join(" ");
       await new Promise((done) => setTimeout(done, 3000));
     }
   }

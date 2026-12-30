@@ -19,7 +19,7 @@ import { NotSignedIn, pageOf, type SignedIn, startSignIn, txPage } from "../../s
 import { CONFIRM, payable } from "../../trust.ts";
 import { brief, isRefused } from "../../who.ts";
 import { type Links, linksOf } from "./links.ts";
-import { earned, LEAST, LONGEST, Payer, START } from "./payer.ts";
+import { earned, LEAST, LONGEST, Payer, type Place, START } from "./payer.ts";
 import { stream } from "./stream.ts";
 
 const SHOWN = 6;
@@ -29,6 +29,8 @@ let balance = 0n;
 /** The deposit and the approval are both done: a reload can come between them. */
 let ready = false;
 let now: Awaited<ReturnType<typeof read>>["found"];
+/** Where the payer has the one on the page. Another tab may have opened a later one since. */
+let shown: Place | undefined;
 
 /** The lines from one to the other, each with a coin on its way while the pay runs. */
 const LINES = 23;
@@ -240,7 +242,7 @@ function show({ mine, approved, found, place }: Awaited<ReturnType<typeof read>>
     took = "";
     [links, proving, sent] = [{}, "", undefined];
   }
-  [balance, ready, now, isRead] = [mine, approved && mine >= TOKEN, found, true];
+  [balance, ready, now, shown, isRead] = [mine, approved && mine >= TOKEN, found, place, true];
   if (now && !now.over && put !== all()) {
     put = all();
     if (!watched) me.put = put;
@@ -315,7 +317,7 @@ async function follow() {
 
 /** Streams that paid more than was signed, as Stellar says, and those it was asked about. */
 const broken = new Set<bigint>(), checked = new Set<bigint>();
-async function compare(place: NonNullable<typeof me.place>) {
+async function compare(place: Place) {
   checked.add(place.session);
   if (!(await me.broke(place))) return;
   broken.add(place.session);
@@ -493,12 +495,13 @@ async function isNew(address: string) {
   return !(await openRpc(network).getLedgerEntries(xdr.LedgerKey.account(account))).entries.length;
 }
 on("fund", "Adding the money", async () => {
+  const { id } = now!;
   // What is left of it goes to this account.
   await signIn.who?.seenLately?.(() => say(`${CONFIRM}.`));
-  await me.fund(now!.id, clock.now());
+  await me.fund(id, clock.now());
   await again();
   say("");
-  return "";
+  return now?.id === id ? "" : "The money is in the stream that you added it to. This page now shows one that another tab opened since.";
 });
 /** Whoever only has the link never needed anything of the session before, and one that is nearly full gives them nothing. */
 const prepared = (whatElse: string) => patient(() => me.prepare(), say).catch((e) => {
@@ -569,13 +572,13 @@ function hold(id: bigint) {
   });
 }
 on("end", "Asking Stellar to end it", async () => {
-  const { id, paused } = now!;
+  const { id, paused } = now!, place = shown!;
   const who = await signIn.need();
   // Beside the request, as the device asks for a passkey only soon after the press.
   const goOn = isMine() && left() > 0 && all() > 0n && (!paused || held === id) ? hold(id) : undefined;
   say(`${goOn && !paused ? "The pay stops now. " : ""}Asking Stellar to end it: ${confirm(who)}`);
   try {
-    await me.end(who, () => say(`${CONFIRM}.`));
+    await me.end(who, place, () => say(`${CONFIRM}.`));
     asked = id;
   } catch (e) {
     // Without an answer it may end all the same, and then nothing more is to be earned. Else the page doesn't wait for the session.

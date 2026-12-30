@@ -25,13 +25,14 @@ test("the explorer starts anew for another operator on the same hub, and names c
   mocked("./draws.ts", { showDraws: async () => {} });
   mocked("./readings.ts", { showReadings() {} });
   mocked("./signers.ts", { markChanges: async () => false, watchChange() {} });
-  mocked("../../apps/moved.ts", { whenMoved() {} });
+  const watched: (string | undefined)[][] = [];
+  mocked("../../apps/moved.ts", { whenMoved: (...what: string[]) => watched.push(what), startOver: (...what: string[]) => watched.push(what) });
   t.mock.method(console, "warn", () => {});
   let now = 0;
   t.mock.method(performance, "now", () => now);
   const at = (letter: string) => `C${letter.repeat(55)}`;
   const on = (operator: number, home: string) => () => Response.json({ hub: "HUB", operator, home: at(home) });
-  const files: Record<string, () => Response> = { "https://dice/app.json": on(0, "A"), "https://tapline/market.json": on(1, "T") };
+  const files: Record<string, () => Response> = { "https://dice/app.json": on(0, "A"), "https://tapline/market.json": on(1, "T"), "/counter.json": () => Response.json({ home: at("C"), app: "APP" }) };
   t.mock.method(globalThis, "fetch", async (url: string) => {
     if (url.startsWith("https:")) asked.push(url);
     return files[url]?.() ?? new Response("", { status: 404 });
@@ -43,6 +44,8 @@ test("the explorer starts anew for another operator on the same hub, and names c
   await hears({ status });
   await hears({ status: { ...status } });
   assert.deepEqual([reloads, named.length], [0, 1]);
+  await new Promise((done) => setImmediate(done));
+  assert.deepEqual(watched, [["/counter.json", "APP"]], "it starts over once there is another than the one it loaded");
 
   let sequence = 0;
   /** Which files are asked for as a ledger closes at this time. */

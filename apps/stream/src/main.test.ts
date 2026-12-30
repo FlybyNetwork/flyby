@@ -150,8 +150,10 @@ mock.module("./payer.ts", { namedExports: {
       stream = { ...stream, over: true };
     };
     broke = async ({ session }: { session: bigint }) => (compared.push(session), isBroken);
-    end = async () => {
+    fund = async (id: bigint) => void did.push(`fund ${id}`);
+    end = async (_who: object, one: typeof place) => {
       did.push("end");
+      ends.push(one);
       if (answers) return answers.end();
       if (endFails) throw endFails;
     };
@@ -177,6 +179,8 @@ mock.module("./payer.ts", { namedExports: {
     };
   },
 } });
+/** The streams that it was asked to end. */
+const ends: (typeof place)[] = [];
 /** What the page looked for: up to which total, and whether of an end. */
 const sought: [bigint | undefined, boolean][] = [];
 mock.module("./links.ts", { namedExports: { linksOf: async (_status: object, _contracts: object, { over }: { over: boolean }, total?: bigint) => (sought.push([total, over]), links) } });
@@ -500,6 +504,32 @@ test("a stream that this account opened in another browser is there after the si
   for (const tell of told) tell();
   await settled();
   assert.deepEqual([part("end").hidden, part("open").hidden, part("link").href], [false, true, "https://stream.test/?stream=1-7-CHOMEOFS"]);
+});
+
+test("each press goes to the stream on the page with its own terms, also if another tab opened one since", async () => {
+  const before = [stream, place, there] as const;
+  const shown = { id: 3n, session: 30n, payer }, since = { id: 4n, session: 31n, payer: worker };
+  /** Shows the one, has another tab open the other, and presses before the page has read that. */
+  const press = async (id: string, one: Partial<typeof stream> = {}) => {
+    [stream, place] = [{ ...running(), paused: null, ...one }, shown];
+    await look();
+    [place, did.length, ends.length] = [since, 0, 0];
+    part(id).press();
+    await settled();
+    return did;
+  };
+  assert.deepEqual(await press("end"), ["pause 30", "end"]);
+  assert.deepEqual(ends, [shown]);
+  assert.deepEqual(await press("pause"), ["pause 30"]);
+  assert.deepEqual(await press("collect", { since: at(-10) }), ["collect 30"]);
+  assert.deepEqual(await press("close", { ends: at(-60) }), ["close 30"]);
+  // The page can show the other one while their account is asked who else signs for it.
+  seenLately = () => look();
+  assert.deepEqual(await press("fund", { left: 0n, paid: 0n }), ["fund 30"]);
+  assert.equal(part("notice").textContent, "The money is in the stream that you added it to. This page now shows one that another tab opened since.");
+  seenLately = undefined;
+  [stream, place, there] = before;
+  await look();
 });
 
 /** Presses "Start paying" for three seconds of 1 XLM each. */

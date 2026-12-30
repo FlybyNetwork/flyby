@@ -19,6 +19,11 @@ export const isKey = (file: string) => KEYS.some((name) => new RegExp(`^${name.r
 /** What a project's git leaves out. */
 export const IGNORED = ["node_modules/", "dist/", "target/", "test_snapshots/", ".tools/", ".env", ".env.*", "# Keys", "data/", "apps/*/public/app.json", "apps/*/public/alive.json", "apps/*/public/app-kept.json"];
 
+/** Stays to tidy up when somebody stops it while npm runs, which gets the signal too. */
+export function outlast() {
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, () => {});
+}
+
 /** Words of Rust, its own crates, folders that cargo builds in or contracts/sources.sh leaves out, and commands of ours. */
 const WORDS = `abstract as async await become box break const continue crate do dyn else enum extern false final fn for gen if impl in let loop
 macro match mod move mut override priv pub ref return self static struct super trait true try type typeof union unsafe unsized use virtual

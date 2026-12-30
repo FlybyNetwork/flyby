@@ -35,6 +35,8 @@ let ready = false;
 let now: Awaited<ReturnType<Owner["look"]>>;
 /** Its number on the session. */
 let session: bigint | undefined;
+/** Where its owner has it. Another tab may have opened a later one since. */
+let shown: Place | undefined;
 /** Whether it is known if a budget of theirs runs, wherever they opened it. If that takes a while, why. */
 let isKnown = false;
 let stuck = "";
@@ -220,10 +222,10 @@ function missing() { return isOpen() ? now!.total - now!.left - now!.spent : 0n;
 const canAny = () => now!.programs.some(({ per_minute }) => per_minute);
 /** Whether this tab's program spends it now. */
 function isOn() { return !!running && running.session === session; }
-/** The budget that this page shows, also if another tab opened one since: what its program spends, or else the last one here. */
-const shown = () => running ?? me.place;
+/** The budget to show next, also if another tab opened one since: what its program spends, or else the last one here. */
+const toShow = () => running ?? me.place;
 /** Whether the program that spends it runs in this browser. */
-const isOurs = () => !!shown()?.keys?.length;
+const isOurs = () => !!shown?.keys?.length;
 /** Whether it pays another shop than this page's, whose answers are not here. */
 const isElsewhere = () => !!now && !!sign && now.programs.some(({ to }) => toBase58(to) !== sign!.address);
 const isShopOpen = () => !!sign && life.isOpen(clock.now());
@@ -250,7 +252,7 @@ const otherTab = () => `The ${many() ? "programs run" : "program runs"} in anoth
 const lockOf = (id: bigint) => `budget-${contracts.app}-${id}`;
 /** Whether another tab spends what this page shows. A browser without locks doesn't tell. */
 async function findTab() {
-  const id = shown()?.session;
+  const id = toShow()?.session;
   const { held: all = [] } = (await navigator.locks?.query?.()) ?? {};
   isTaken = id !== undefined && !held.has(id) && all.some(({ name }) => name === lockOf(id));
 }
@@ -367,7 +369,7 @@ function each(secs: number) {
 /** Has Stellar tell the session that one program may spend nothing more. What's left stays for the others. */
 async function stopOne(i: number) {
   isOfBudget = true;
-  const place = shown()!, { session } = place, { agent } = now!.programs[i]!;
+  const place = shown!, { session } = place, { agent } = now!.programs[i]!;
   const who = await signIn.need();
   say(`Stopping program ${i + 1} on Stellar: ${confirm(who)}`);
   const { arrival, isNew } = await sure(me.stop(who, place, agent));
@@ -425,7 +427,7 @@ function board(all: bigint, spent: bigint[], can: number) {
 
 async function read() {
   if (!signIn.who) return { mine: 0n, approved: false, found: undefined, place: undefined, before: made };
-  const place = shown(), before = made;
+  const place = toShow(), before = made;
   readAt = performance.now();
   const [mine, approved, found] = await Promise.all([
     me.balance(),
@@ -437,12 +439,14 @@ async function read() {
 }
 
 function show({ mine, approved, found, place, before }: Awaited<ReturnType<typeof read>>) {
+  // It was read before the program here started, and another tab has opened a later one.
+  if (running && place?.session !== running.session) return void again();
   const ran = isOpen(), was = session, its = place?.session;
   // Money came from elsewhere, so it isn't spent any more.
   if (found && now && its === was && found.left > now.left) stopped = undefined;
   if (its !== was) [sold] = [undefined, $("orders").replaceChildren()];
   if (its !== was || found?.spent !== now?.spent) news = performance.now();
-  [balance, ready, now, session, seen] = [mine, approved && mine >= TOKEN, found, its, before];
+  [balance, ready, now, session, shown, seen] = [mine, approved && mine >= TOKEN, found, its, place, before];
   // Theirs is open, here or on another device, so none is being opened any more.
   if (isOpen()) keepOpening(false);
   if (isOpen() && isAsking) {
@@ -465,6 +469,8 @@ function start(place: Place) {
   stopped = undefined;
   sessionStorage.setItem(GOES_ON, String(place.session));
   say("");
+  // Another tab may have opened a later one, which the page shows by now.
+  if (session !== place.session) void again();
   void work(place.session);
   return "";
 }
@@ -652,7 +658,7 @@ on("add", "Adding to the budget", async () => {
   isOfBudget = true;
   const amount = missing();
   if (amount > balance) throw new Told(`You have ${xlm(balance)} XLM, and signed for ${exact(amount)} more. End this budget, and open a smaller one.`);
-  const place = shown()!;
+  const place = shown!;
   // What is left of it goes to this account.
   await signIn.who?.seenLately?.(() => say(`${CONFIRM}.`));
   await me.check(place);
@@ -661,11 +667,12 @@ on("add", "Adding to the budget", async () => {
   stopped = undefined;
   // What it changed is read while the next button works again.
   void again();
+  if (session !== place.session) return "The money is in the budget that you added it to. This page now shows one that another tab opened since.";
   return isOn() || !isOurs() || isTaken ? `The ${many() ? "programs have" : "program has"} more to spend now.` : `The money is in. Start the ${programs()} to go on.`;
 });
 on("run", "", async () => {
   isOfBudget = true;
-  if (!isOn()) return start(shown()!);
+  if (!isOn()) return start(shown!);
   stop();
   // One payment may still be on its way.
   say(`Stopping the ${programs()}`);
@@ -674,14 +681,14 @@ on("run", "", async () => {
 });
 on("close", "Taking back what's left", async () => {
   isOfBudget = true;
-  await sure(me.close(shown()!.session));
+  await sure(me.close(session!));
   await again();
   say("");
   return "";
 });
 on("end", "Asking Stellar to end it", async () => {
   isOfBudget = true;
-  const place = shown()!, { session } = place;
+  const place = shown!, { session } = place;
   const who = await signIn.need();
   say(`Asking Stellar to end it: ${confirm(who)}`);
   await sure(me.end(who, place, () => say(`${CONFIRM}.`)));
@@ -825,8 +832,8 @@ if (wanted !== undefined) {
 void lookFor().then(async () => {
   // Before that, a clock that is fast says the time is up.
   await clock.told();
-  const { place } = me, goesOn = () => !!place?.keys?.length && sessionStorage.getItem(GOES_ON) === String(place.session);
+  const goesOn = () => isOurs() && sessionStorage.getItem(GOES_ON) === String(session);
   // Its first money may still be on its way.
   for (let i = 0; i < 60 && goesOn() && now && isWaiting(now); i++) await new Promise((done) => setTimeout(done, 500));
-  if (goesOn() && running === undefined && now && left() > 0 && !isWaiting(now) && !isElsewhere()) start(place!);
+  if (goesOn() && running === undefined && now && left() > 0 && !isWaiting(now) && !isElsewhere()) start(shown!);
 });

@@ -207,14 +207,22 @@ test("prices that were lent through another hub come home on the page of this on
   offer = { seller: seller.publicKey(), sell_price: 1000, buy_price: 500 };
 });
 
-test("a browser that keeps no keys lends nothing, and says why", async (t) => {
-  t.mock.method(localStorage as Pick<typeof localStorage, "setItem">, "setItem", () => { throw new Error("QuotaExceededError"); });
+test("a browser that keeps no keys lends nothing, and says why, until it does keep them", async (t) => {
   for (const app of ["offer", "starter"]) {
+    const full = t.mock.method(localStorage as Pick<typeof localStorage, "setItem">, "setItem", () => { throw new Error("Not now"); });
     parts.clear();
+    calls = [];
     localStorage.removeItem(`test-keys ${HOME}`);
-    await assert.rejects(import(`./${app}/src/main.ts?${opened++}`), /doesn't keep the page's keys/);
-    assert.deepEqual(free(), []);
-    assert.match(says(), /^This browser doesn't keep the page's keys/);
+    const page = import(`./${app}/src/main.ts?${opened++}`);
+    await hears(/^This browser doesn't keep the page's keys/);
+    // It has tried again by then.
+    await new Promise((done) => wait(done, 100));
+    assert.ok(full.mock.callCount() > 1);
+    assert.deepEqual([free(), calls, says()], [[], [], "This browser doesn't keep the page's keys, and what you lend couldn't come home without them. Let the page store data, then reload it."]);
+    full.mock.restore();
+    await page;
+    assert.ok(localStorage.getItem(`test-keys ${HOME}`));
+    assert.doesNotMatch(says(), /This browser doesn't/);
   }
 });
 
