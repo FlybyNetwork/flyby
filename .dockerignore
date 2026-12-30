@@ -16,6 +16,7 @@
 **/*.crt
 **/.env*
 **/*.log
+**/*.new
 # What programs write here names the contracts of this machine's session.
 apps/tapline/public/market.json
 apps/tapline/public/market-xlm.json
