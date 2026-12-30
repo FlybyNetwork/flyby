@@ -152,7 +152,9 @@ const { on, say, draw } = buttons(() => [
   ...(!watched && now && !now.over ? ["end"] : []),
   "copy",
   ...(late() ? ["close"] : []),
-], () => {
+], (busy) => {
+  // What is signed is what they pressed, so it can't be changed until that has ended.
+  for (const part of document.querySelectorAll<HTMLElement>(".plan")) part.inert = busy;
   const isOpen = !!now && !now.over, isDry = left() > 0 && all() === 0n, isPaused = left() > 0 && !!now!.paused;
   $("balance").hidden = !signIn.who || !!watched;
   countUp($("has"), balance, TOKEN, xlm);
@@ -189,7 +191,7 @@ const { on, say, draw } = buttons(() => [
   // What makes no sense now is not there.
   for (const part of document.querySelectorAll<HTMLElement>(".plan")) part.hidden = isOpen || !!watched;
   $("open").hidden = isOpen || !!watched;
-  $("open").textContent = `${isAsking ? "Approve" : "Start paying"} ${plan() ? `${xlm(plan())} XLM` : ""}`;
+  $("open").textContent = `${isAsking ? "Approve" : "Start paying"} ${plan() ? `${exact(plan())} XLM` : ""}`;
   $("back").hidden = !!watched || !now?.over || isUnpaid() || !signIn.who || !network.passphrase.startsWith("Test");
   if (signIn.who) $<HTMLAnchorElement>("back").href = pageOf(signIn.who.address);
   $("out").hidden = !signIn.who;

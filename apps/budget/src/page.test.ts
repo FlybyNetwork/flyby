@@ -16,14 +16,14 @@ import { PRICE } from "./shop.ts";
 const BUTTONS = [...readFileSync(new URL("../index.html", import.meta.url), "utf8").matchAll(/<button\b[^>]*\bid="(\w+)"/g)].map(([, id]) => id!).filter((id) => id !== "account");
 /** Those that the page let them press at some time in these tests, and those that it has drawn. */
 const offered = new Set<string>(), drawn = new WeakSet<Element>();
-type Element = { id: string; textContent: string; value: string; hidden: boolean; ariaDisabled: string; className: string; children: Element[]; own: Element[]; into: (all: Element[]) => void; onclick: () => void; click: () => Promise<void> };
+type Element = { id: string; textContent: string; value: string; hidden: boolean; inert: boolean; ariaDisabled: string; className: string; children: Element[]; own: Element[]; into: (all: Element[]) => void; onclick: () => void; click: () => Promise<void> };
 let elements = new Map<string, Element>();
 /** Remembers its text and what is put into it, and calls what was given for a click. */
 function element(id = ""): Element {
   const clicked: ((e: object) => unknown)[] = [], children: Element[] = [];
   let within: Element[] = [];
   return anything({
-    id, textContent: "", value: "", hidden: false, ariaDisabled: "false", childElementCount: 0, children, dataset: {}, style: anything(), checkVisibility: () => true,
+    id, textContent: "", value: "", hidden: false, inert: false, ariaDisabled: "false", childElementCount: 0, children, dataset: {}, style: anything(), checkVisibility: () => true,
     append: (...all: Element[]) => { for (const one of all) children.push(one), one.into(children); },
     into: (all: Element[]) => { within = all; },
     remove: () => { within.splice(within.indexOf(within.find(({ own }) => own === children)!), 1); }, own: children,
@@ -848,6 +848,30 @@ test("if the page can't see the rest arrive, it says where to look", async () =>
   for (await again(); !/longer ago/.test(text("state")); await again()) await wait(5);
   assert.match(text("state"), /The other 4 XLM goes back to your Stellar account\. That was longer ago than this session keeps, so look at your account to see it there\.$/);
   isSeen = true;
+});
+
+test("the form can't be changed from the press until that has ended, however it ends", async (t) => {
+  t.after(() => { [isIn, opens] = [true, undefined]; });
+  let locks: boolean[] = [];
+  const isLocked = () => part(".plan").inert;
+  for (const [why, open] of [
+    ["opened", async () => { [now, place] = [running(), { id: 0n, session: 7n }]; }],
+    ["declined", async () => { throw new NotTaken("You did not confirm it, so nothing was signed"); }],
+    ["failed", async () => { throw new Error("Stellar is busy"); }],
+  ] as const) {
+    await visit(undefined);
+    does.find = async () => { locks.push(isLocked()); };
+    does.open = async () => { locks.push(isLocked()); await open(); };
+    locks = [isLocked()];
+    outside();
+    await part("open").click();
+    assert.deepEqual([locks[0], locks.slice(1).every(Boolean), locks.length > 2, isLocked()], [false, true, true, false], why);
+  }
+  isIn = false;
+  await visit(undefined);
+  signsIn = async () => { locks = [isLocked()]; throw new NotSignedIn("The dialog was closed"); };
+  await part("open").click();
+  assert.deepEqual([locks, isLocked()], [[true], false], "nobody signed in");
 });
 
 test("on a slow link a passkey is asked for on the second press, also if a look failed", async () => {
