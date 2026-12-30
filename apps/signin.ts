@@ -397,8 +397,10 @@ function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, sta
   /** The "Log out" that was pressed last, while the menu is open. */
   let pressed = {};
   const leave = el("button", { type: "button", onclick: async () => {
+    if (leave.ariaDisabled === "true") return;
     const now = pressed = {};
-    leave.disabled = true;
+    // One that is really disabled would lose the keyboard's focus.
+    leave.ariaDisabled = "true";
     await asks();
     if (now !== pressed) return;
     const left = answerOf(stays);
@@ -425,7 +427,7 @@ function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, sta
   menu.onbeforetoggle = (e) => {
     if ((e as ToggleEvent).newState !== "open") return;
     pressed = {};
-    leave.disabled = false;
+    leave.ariaDisabled = "false";
     actions.hidden = false;
     sure.hidden = true;
     const no = whyRefused(address);

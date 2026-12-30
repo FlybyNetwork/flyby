@@ -145,8 +145,15 @@ export class Account {
   }
   /** Each key that was put aside, with each token. */
   private putAside() {
-    return olderKeys(this.options.name).map((seed) => this.flyby.wallet(seed)).filter(({ account }) => toBase58(account.address) !== toBase58(this.address))
-      .flatMap((wallet) => this.flyby.status.tokens.map(({ engine }) => ({ wallet, engine })));
+    return olderKeys(this.options.name).flatMap((seed) => {
+      try {
+        const wallet = this.flyby.wallet(seed), isMine = toBase58(wallet.account.address) === toBase58(this.address);
+        return isMine ? [] : this.flyby.status.tokens.map(({ engine }) => ({ wallet, engine }));
+      } catch (e) {
+        console.warn("An older key can't be used:", e instanceof Error ? e.name : "");
+        return [];
+      }
+    });
   }
   /** Reads anew what they have, and forgets what they had. */
   async askBehind() {

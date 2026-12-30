@@ -499,7 +499,7 @@ test("a log-out asks anew what would stay behind, waits three seconds for it, an
   known = undefined;
   leaves().press();
   await turns();
-  assert.deepEqual([page.reloads, leaves().disabled], [0, true]);
+  assert.deepEqual([page.reloads, leaves().ariaDisabled], [0, "true"]);
   known = "72 XLM";
   answer();
   await turns();
@@ -507,7 +507,7 @@ test("a log-out asks anew what would stay behind, waits three seconds for it, an
   // Without an answer it says what it has after three seconds.
   to("closed");
   to("open");
-  assert.equal(leaves().disabled, false);
+  assert.equal(leaves().ariaDisabled, "false");
   leaves().press();
   known = "whatever you have here";
   mock.timers.tick(2999);

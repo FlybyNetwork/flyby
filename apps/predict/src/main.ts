@@ -316,7 +316,7 @@ async function collectOld() {
   }
   onEarlier = left ? `${xlm(left)} XLM are still on earlier rounds. If you clear this browser's data, they are lost.`
     : isFailed ? "What you may have on earlier rounds couldn't be read. Don't clear this browser's data yet." : "";
-  staysEarlier = left ? `${xlm(left)} XLM on earlier rounds` : isFailed ? "what you may have on earlier rounds, which couldn't be read," : "";
+  staysEarlier = [left && `${xlm(left)} XLM on earlier rounds`, isFailed && `what${left ? " else" : ""} you may have on earlier rounds, which couldn't be read,`].filter(Boolean).join(" and ");
 }
 
 on("real", "", async () => {

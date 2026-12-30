@@ -69,7 +69,9 @@ fn pay_out(&amp;mut self, to: &amp;StellarAddress, amount: i128);</code></pre>
 <li>If the browser's storage is full, a line may not be removable until there's room.</li>
 <li>If you take money out in another tab and come back within two minutes, you still see the old sum. Close “Your money” and open it again to see the new one.</li>
 <li>With many earlier sessions, what you're told at a log-out gets long.</li>
-<li>A log-out asks for all of it anew and waits three seconds at most. What hasn't answered by then is named without a sum.</li>
+<li>A log-out asks for balances and for what the hub counts anew, and waits three seconds at most. What hasn't answered by then is named without a sum.</li>
+<li>When Stellar or the session answers late, a log-out may name a deposit, a withdrawal or a win twice, or by an earlier sum. For an earlier session what counts is the <a href="/leave/">leave page</a>, which asks the hub on Stellar itself.</li>
+<li>After a reload, a withdrawal that was paid in part may be named by its whole sum.</li>
 <li>If a login in another tab starts the page over, a guest is told the sums that were read last.</li>
 <li>An app that uses only XLM doesn't name test dollars that a user has in the running session.</li>
 <li>The hub's sum also has what the earlier session held for the user's Stellar address. So a withdrawal that's shown as a part of that sum may come on top of it.</li>
