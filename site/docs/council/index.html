@@ -135,6 +135,7 @@
     <pre data-name="In the repository, after npm start"><code>node evidence/council.ts</code></pre>
     <p>The run in the table made a block every 10 ms, with <code>evidence/council.ts 9881 10</code>.
       The members kept up. They ran <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/council.txt">108 blocks a second</a>, about as many as such a session makes, and answered in 78 ms at the median and 864 at most.
+      Most of that is the wait for that PC's busy disk, as a member writes down what it's asked before it answers.
       The PC had other work beside it, and the session and its members shared six of its 16 threads.
       None of the engines waited for the disk, not even the session's own. When they did, the day before and on all 16 threads, the members ran 21 a second, and the session slowed down for them.</p>
     <h3 id="disk">Which part may skip the disk</h3>

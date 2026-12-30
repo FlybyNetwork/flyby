@@ -83,7 +83,23 @@ It counts on Stellar again: 22
 2026-12-30T06:38:53.613Z
 
 
-The day before, on 29 December 2026 from 01:20 to 01:24 UTC, with commit de9d53f7, our engine flyby.1 and all 16 threads. The engines didn't wait for the disk:
+The same twice more that morning, to see what an answer waits for. A member writes down what it's asked and what became of it, and waits for the disk each time.
+
+07:35 to 07:39 UTC, on all 16 threads, beside the same long test and with a load of 9 to 11. A wait for the disk took 17 to 18 ms at the median, over 100 small writes before and after:
+
+10 commits one after another. A member's answer took 79 ms at the median and 381 at most (40 answers).
+  The members ran 108 blocks a second, and were 12 behind at the end
+  They are asked all at once. From the call to Stellar showing the new count: 5.1 s at the median
+
+07:47 to 07:51 UTC, on 6 threads again, with two more tests beside it. Here nothing waited for the disk, not even the members' own programs. That's only for this measurement, never for a member:
+
+10 commits one after another. A member's answer took 5 ms at the median and 65 at most (40 answers).
+  The members ran 106 blocks a second, and were 81 behind at the end
+  They are asked all at once. From the call to Stellar showing the new count: 5.1 s at the median
+
+
+The day before, on 29 December 2026 from 01:20 to 01:24 UTC, with commit de9d53f7, our engine flyby.1 and all 16 threads. The engines didn't wait for the disk.
+A member wrote nothing for an answer then. It was asked in another way too, so its times can't be compared with those above:
 
 10 commits one after another. A member's answer took 12 ms at the median and 880 at most (40 answers).
   The members ran 100 blocks a second, and were 3 behind at the end

@@ -208,12 +208,12 @@ call three times there. With the patches [eight aren't](one-address.txt), even i
 from the session's folder to cheat with them, and needs about 7 GB of memory.
 
 - **Pace.** With a block every 10 ms the members ran 108 blocks a second, about as many as the session made. They were 16 blocks behind at the end of ten
-  commits, and an answer took 78 ms at the median and 864 at most. The PC had other work, and the session and its members had six threads. The day before, on
-  all 16, an answer took 12 ms at the median. A commit was on Stellar 5.1 s after the call, most of it Stellar's own ledger.
+  commits, and an answer took 78 ms at the median and 864 at most. The PC had other work, and the session and its members had six threads. Most of an answer's
+  time is the wait for that PC's busy disk: with 16 threads it was 79 ms, and 5 when nothing waited for the disk. A commit was on Stellar 5.1 s after the call, most of it Stellar's own ledger.
 - **The disk.** An engine waits after each block until the disk has it. In that run none did. When all five waited for this PC's one disk, on
   29 December, the members ran 21 blocks a second, an answer took 1.9 s, and the session slowed down for them. A member's engine can make its blocks again, and
-  begins from the first one if its data is damaged. What a member has signed was written to the disk in every run,
-  and [has to be](https://flyby.network/docs/council/#disk).
+  begins from the first one if its data is damaged. What a member has signed was written to the disk in every run but
+  the one with the 5 ms, which was only to measure that. For a real member it [has to be](https://flyby.network/docs/council/#disk).
 - **Another run.** `node evidence/council.ts` makes a block every 100 ms, with
   [our engine](https://flyby.network/docs/operator/#our-engine), `flyby.2` or newer, which `npm start` fetches. The run in the file has `9881 10` at its end, and the file says how to keep the engines from waiting.
 - **Memory.** About 1.4 GB a member, 1 GB of it the engine, which takes that much before anything is stored in it.
