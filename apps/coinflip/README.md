@@ -18,7 +18,8 @@ transaction fail when they lose, and the player would get no proof to check.
   is always what it owes: the test `the_money_always_adds_up` checks that after every step.
 - `stellar/` keeps the count: flips, heads, what was staked, and one hash of those flips. A coin that
   lands after the game went back to Stellar is still paid, but it is in neither the count nor the hash.
-  A stake that waits for somebody then goes back to whoever put it there: anyone may ask for that, and the house does.
+  A stake that waits for somebody then goes back to whoever put it there: anyone may ask for that, and the house does. It also
+  sees to the coins and stakes at a contract that was replaced, until none is left.
 
 ## One flip
 
@@ -44,7 +45,9 @@ seconds of those.
 
 One timer in the contract sees to all these coins, up to 16 a second, so nobody can take the timers that others need. If it was
 dropped, the next call starts it again. A coin that can't end because of what others do in the same blocks is set aside for a minute,
-and the next one comes first. So each such coin costs those behind it about 15 seconds.
+and the next one comes first. So each such coin costs those behind it about 15 seconds. The timer can't tell that apart from a busy
+session that only lets it through every 11 to 40 seconds. It then sets every coin aside, and the house ends them with `give_back` a
+minute after their hour.
 
 If the timer doesn't run at all, anybody's calls show that the session is there, if one comes every 30 seconds. The house makes them,
 and `give_back` ends the coin once its hour is over.

@@ -237,6 +237,8 @@ const refused = () => {
   return failed - noTrustline - tooLittle - fullOrFrozen;
 };
 going(() => (refused() ? `Cash-outs that Stellar refuses, and not known to be the matter of the account they go to: ${refused()}` : undefined), "Stellar refuses no more cash-outs, but for the account they go to", refused);
+const spaced = () => session.cashOuts().spaced ?? 0;
+going(() => (spaced() ? `Cash-outs that wait for up to a day, as their owners have had their share of today (--cash-outs): ${spaced()}` : undefined), "No cash-out waits for its owner's share of a day any more", spaced);
 going(() => (session.link().seconds >= SLOW ? "No commit has landed on Stellar for five minutes" : undefined), "Commits land on Stellar again");
 const late = () => session.late(SLOW);
 going(() => {
@@ -296,6 +298,10 @@ for (const { key } of signers?.members ?? []) {
     const said = line.last(key);
     return said?.state === "stopped" || said?.state === "stuck" ? `Council member ${name()} signs nothing new: ${said.why}` : undefined;
   }, `Council member ${key.slice(0, 6)}… signs again`);
+  going(() => {
+    const except = line.last(key)?.except;
+    return except && `Council member ${name()} goes on with less: ${except}`;
+  }, `Council member ${key.slice(0, 6)}… signs for all contracts again`);
   going(() => {
     const said = line.last(key);
     return refusedLately(said) ? `Council member ${name()} got something else than it was asked to sign: ${said!.refused!.why}` : undefined;

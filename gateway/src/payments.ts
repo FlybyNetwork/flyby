@@ -117,10 +117,12 @@ export class Payments {
     const before = Number(this.#db.prepare("PRAGMA user_version").get()!.user_version);
     const now = clock.time();
     // Whatever waits for its turn has it by the new number, as if that had held all along.
+    const turn = `COALESCE((SELECT until - ${DAY_MS} FROM share WHERE share.player = payment.payer AND share.recipient = payment.recipient), 0)`;
     if (before !== (most ?? 0)) this.#db.exec(`
       BEGIN;
       ${most ? `UPDATE share SET until = ${now} + (until - ${now}) * ${before / most}` : "DELETE FROM share"};
-      UPDATE payment SET due = COALESCE((SELECT until - ${DAY_MS} FROM share WHERE share.player = payment.payer AND share.recipient = payment.recipient), 0) WHERE why = ${SPACED};
+      UPDATE payment SET due = ${turn} WHERE why = ${SPACED};
+      UPDATE payment SET next = ${turn} WHERE next > 0;
       PRAGMA user_version = ${most ?? 0};
       COMMIT;
     `);

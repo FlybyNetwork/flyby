@@ -334,6 +334,7 @@ class Bridge {
     const { bundles, offers, releases, takenBack, costs, ...read } = options.progress;
     // Earlier versions went by the computer's clock. If that ran ahead, an app waits for no more than a day.
     this.costs = new Map(costs?.map(([app, until]) => [app, Math.min(until, this.clock.time() + 2 * DAY_MS)]));
+    for (const app of this.costs.keys()) this.tellOver(app);
     this.read = read;
     this.arrived = read.delegated;
     for (const b of bundles) this.queue(b.app).bundles.push(b);
@@ -608,8 +609,10 @@ class Bridge {
     } catch (e) {
       // The port has it already: an offer landed after all.
       if (message(e) !== "WrongArrival") throw e;
-      this.extra.delete(arrival);
-      report({ kind: "arrived", arrival });
+      // Or, of one that wasn't offered this time, the refusal did. The port then has no record of it.
+      const isBack = back && !(await FlybyPort.v0_1.delegation.view({ client, address: port, args: { delegation: arrival } })).value;
+      if (!isBack) this.extra.delete(arrival);
+      report({ kind: "arrived", arrival, ...(isBack && { refused: back }) });
       return false;
     }
     return !refused;
@@ -797,7 +800,7 @@ class Bridge {
   /** What an app's share lets go. Past it a record still goes home, with all that was made before it. One that Stellar
    * keeps refusing takes nothing along, or a single one like that would open the way for all others. */
   private open(app: string, q: Queue) {
-    if (!this.o.appFees || isWithin(this.costs.get(app) ?? 0, this.clock.time())) return q.bundles;
+    if (!this.isOver(app)) return q.bundles;
     const last = q.bundles.findLastIndex((b) => b.commits.some((c) => goesHome(c) && !q.held.has(c.delegation)));
     return q.bundles.filter((b, i) => (i <= last && !isExtra(b)) || b.commits.some(goesHome));
   }
@@ -815,7 +818,7 @@ class Bridge {
   }
 
   private cost(app: string, fee: bigint) {
-    const { appFees, report } = this.o;
+    const { appFees } = this.o;
     if (!appFees) return;
     const now = this.clock.time();
     for (const [other, until] of this.costs) if (until < now) this.costs.delete(other);
@@ -823,9 +826,15 @@ class Bridge {
     const until = use(before, now, Number(fee), Number(appFees));
     this.costs.set(app, until);
     this.changed = true;
-    if (isWithin(before, now) && !isWithin(until, now)) {
-      report({ kind: "stuck", what: `commits of ${app}`, why: "it has cost its share of a day's fees, so they wait and go more slowly. Records that go home don't" });
-    }
+    if (isWithin(before, now)) this.tellOver(app);
+  }
+
+  private isOver(app: string) {
+    return !!this.o.appFees && !isWithin(this.costs.get(app) ?? 0, this.clock.time());
+  }
+
+  private tellOver(app: string) {
+    if (this.isOver(app)) this.o.report({ kind: "stuck", what: `commits of ${app}`, why: "it has cost its share of a day's fees, so they wait and go more slowly. Records that go home don't" });
   }
 
   /** Bundles that wait for no more than their turn. */

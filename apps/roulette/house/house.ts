@@ -88,6 +88,10 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
   const seed = () => randomBytes(32).toString("hex");
   const saved = load<Saved>(file, () => ({ bank: seed(), players: [seed(), seed(), seed()], bets: [] }));
   const store = () => save(file, saved);
+  // An older version noted only the rounds, and they were those of its own table.
+  const its = saved.app ?? app;
+  saved.old = saved.old?.map((one) => (Array.isArray(one) ? { app: its, from: one[0], to: one[1] } : one));
+  saved.aside = saved.aside?.map((one) => (typeof one === "number" ? { app: its, round: one } : one));
   const since = roundAt(Date.now()).round - LOOK_BACK;
   if (saved.app && saved.app !== app) {
     // What is left at a table that this one replaced is seen to as well.
@@ -149,9 +153,9 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     for (let short = POOL - held; short > 0n; ) {
       const amount = short < PART ? short : PART;
       // Once the table went home, nobody could take it out again. It can go at any time, and the faucet can take minutes.
-      if (!(await isHere())) return;
+      if (!(await isHere()) || stopped) return;
       await draw(owner.account.address, amount);
-      if (!(await isHere())) return;
+      if (!(await isHere()) || stopped) return;
       await run(owner, fund.invocation(at.address, gas(), { amount }), fund);
       await lasting(flyby);
       short -= amount;

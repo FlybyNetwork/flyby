@@ -5,6 +5,7 @@ use flyby_random::seal;
 use flyby_token::ERC20Client;
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
+use std::time::{SystemTime, UNIX_EPOCH};
 use thruput_sdk::crypto::sha256;
 use thruput_sdk::stats::gas_remaining;
 use thruput_sdk::*;
@@ -91,9 +92,11 @@ impl World {
             flyby_tasks::register_mock_contract(&env).deploy_contract_to(&who("tasks"));
             coinflip::register_mock_contract(&env).deploy_contract_to(&who("coinflip"));
         }
-        let mut w = World {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+        let w = World {
             env,
-            start: 0,
+            // Ahead of the clock, which a machine may set back a little between two blocks.
+            start: (now.as_nanos() + 1_000_000_000) as u64,
             now: Cell::new(0),
             tossed: RefCell::default(),
             said: Holds::default(),
@@ -112,26 +115,22 @@ impl World {
             });
         })
         .assert_success();
-        w.env.advance_block();
+        w.wait(0);
         w.run("operator", || port().add_token(&XLM, &who("token")))
             .assert_success();
-        w.env.advance_block();
+        w.wait(0);
         for (n, name) in PLAYERS.into_iter().enumerate() {
             let purse = if name == "bank" { BANK } else { PURSE };
             w.run("operator", move || {
                 port().credit(n as u64 + 1, &XLM, &who(name), purse * ONE)
             })
             .assert_success();
-            w.env.advance_block();
+            w.wait(0);
             w.run(name, move || {
                 token().adjust_allowance(&who("coinflip"), 1000 * PURSE * ONE)
             })
             .assert_success();
         }
-        let now = w
-            .run("operator", get_block_timepoint)
-            .assert_return_as::<TimePoint>();
-        w.start = *now + 1_000_000_000;
         w.wait(0);
         w.receive(ID, HOME, vec![]).assert_success();
         w.wait(1);
@@ -153,8 +152,11 @@ impl World {
     /// Goes on by this long, to a new block.
     fn wait(&self, ms: u64) {
         self.now.set(self.now.get() + ms);
-        self.env
-            .advance_block_at(TimePoint::new(self.start + self.now.get() * 1_000_000));
+        self.env.advance_block_at(self.time());
+    }
+
+    fn time(&self) -> TimePoint {
+        TimePoint::new(self.start + self.now.get() * 1_000_000)
     }
 
     /// Ends the block of a call, unless another one comes into it.
@@ -201,6 +203,18 @@ impl World {
         self.run("operator", || game().count())
             .assert_return_as::<Option<Count>>()
             .unwrap()
+    }
+
+    /// In one call, what the coin holds and the three have, the bank, the count, and whether somebody asked for the end of each one's coin.
+    fn all(&self) -> (Vec<i128>, i128, Count, Vec<bool>) {
+        let all = self.run("operator", || {
+            let held = ["coinflip", "alice", "bob", "carol"];
+            let held = held.map(|name| token().get_balance_of(&who(name)) / ONE);
+            let asked = NAMES.map(|name| game().ends(&who(name)).is_some());
+            let count = game().count().unwrap();
+            (held.to_vec(), game().bank() / ONE, count, asked.to_vec())
+        });
+        all.assert_return_as()
     }
 
     fn look(&self, name: &'static str) -> Look {
@@ -667,7 +681,8 @@ fn the_hour_begins_again_after_the_session_was_away() {
     w.answer("alice");
     w.give_back("alice").assert_success();
     for _ in 0..2 {
-        w.stay(OPEN_MS - beat);
+        // Less than three hours in all, with what the times away count.
+        w.stay(OPEN_MS - 2 * AWAY_MS);
         w.wait(AWAY_MS + beat);
     }
     assert!(w.coin("alice").is_some());
@@ -1528,8 +1543,8 @@ fn the_money_always_adds_up() {
             number: 0,
         };
         tally.asked = [false; 3];
-        for _ in 0..150 {
-            if draw.below(14) > 0 {
+        for _ in 0..300 {
+            if draw.below(20) > 0 {
                 // So that the timer may be due as well.
                 w.wait([0, BEAT_MS as u64][draw.below(2) as usize]);
                 let then = books.clone();
@@ -1542,7 +1557,7 @@ fn the_money_always_adds_up() {
                 }
                 w.is_shared.set(false);
                 w.wait(1);
-                NAMES.map(|name| w.count_toss(name));
+                NAMES.into_iter().for_each(|name| w.count_toss(name));
             } else {
                 match draw.below(5) {
                     // The session is there and its timer runs, or doesn't while others call, or it's away.
@@ -1581,10 +1596,11 @@ fn the_money_always_adds_up() {
                 air,
                 ..
             } = &books;
-            assert_eq!((w.balances(), w.bank()), (*purses, *bank));
+            let (held, banked, count, asked) = w.all();
+            assert_eq!((&held[1..], banked), (&purses[..], *bank));
             let waiting: i128 = seats.keys().map(|(stake, _)| stake).sum();
             let flying: i128 = air.values().map(|tossed| 2 * tossed.stake).sum();
-            assert_eq!(w.balance("coinflip"), bank + waiting + flying);
+            assert_eq!(held[0], bank + waiting + flying);
             let mut stakes = [0; 3];
             for ((stake, _), who) in seats {
                 stakes[*who] += stake;
@@ -1596,11 +1612,10 @@ fn the_money_always_adds_up() {
                 }
             }
             assert_eq!(w.kept(), stakes);
-            let count = w.count();
             assert_eq!((count.flips, count.hash), (books.number, books.hash));
-            for (n, name) in NAMES.into_iter().enumerate() {
-                let is_asked = air.get(&n).is_some_and(|tossed| tossed.wait.is_some());
-                assert_eq!(w.ends(name).is_some(), is_asked);
+            for (n, is_asked) in asked.into_iter().enumerate() {
+                let wait = air.get(&n).and_then(|tossed| tossed.wait);
+                assert_eq!(is_asked, wait.is_some());
             }
         }
         // Whatever state a stake is in, it can be brought to an end.
@@ -1633,10 +1648,9 @@ fn the_money_always_adds_up() {
     }
 }
 
-/// A coin with both stakes in it gets into every state, and then two calls that have to do with it, its players or the timer come in one
-/// block. Whatever becomes of them, the money adds up, the coin can end, and the player's next one has its whole hour.
-#[test]
-fn any_two_calls_fit_into_one_block() {
+/// Alice's coin with bob gets into a state, and then two calls that have to do with it, its players or the timer come in one block. Whatever
+/// becomes of them, the money adds up, the coin can end, and alice's next one has its whole hour.
+fn any_two_calls(is_asked: bool, bring: fn(&World)) {
     type Call = (&'static str, fn(&World) -> TransactResult);
     let calls: [Call; 11] = [
         ("open", |w| w.open("alice", "alice")),
@@ -1660,26 +1674,6 @@ fn any_two_calls_fit_into_one_block() {
             w.run("operator", release)
         }),
     ];
-    let states: [(&str, fn(&World)); 4] = [
-        ("no answer", |w| w.wait(LOST_MS)),
-        ("answered", |w| {
-            w.answer("alice");
-            w.open("alice", "bob").assert_success();
-        }),
-        ("its hour runs", |w| {
-            w.answer("alice");
-            w.open("alice", "bob").assert_success();
-            w.give_back("alice").assert_success();
-        }),
-        ("its hour is over", |w| {
-            w.answer("alice");
-            w.open("alice", "bob").assert_success();
-            w.give_back("alice").assert_success();
-            w.stay_without_a_timer(OPEN_MS - 60_000);
-            w.stay(58_000);
-            w.wait(2500);
-        }),
-    ];
     let adds_up = |w: &World, what: &str| {
         let owed: i128 = NAMES
             .into_iter()
@@ -1691,61 +1685,92 @@ fn any_two_calls_fit_into_one_block() {
         assert_eq!(w.balance("coinflip"), w.bank() + owed / ONE, "{what}");
     };
     let mut both = 0;
-    for (state, bring) in states {
-        for (one, first) in calls {
-            for (other, second) in calls {
-                let what = format!("{state}: {one}, {other}");
-                let w = World::new();
-                w.both_wait(7);
-                w.flip("bob", false, 10, true).assert_success();
-                w.flip("bob", true, 5, true).assert_success();
-                w.flip("alice", true, 10, false).assert_success();
-                bring(&w);
-                // So that the timer is due, but not silent, as every call would start it then.
-                w.run("carol", || game().save()).assert_success();
-                w.wait(BEAT_MS as u64);
-                w.is_shared.set(true);
-                let through = [first(&w), second(&w)].map(|ran| ran.is_success());
-                w.is_shared.set(false);
-                w.wait(1);
-                both += u64::from(through == [true, true]);
-                PLAYERS.map(|name| w.count_toss(name));
-                adds_up(&w, &what);
-                if w.coin("alice").is_some() {
-                    let is_asked = w.ends("alice").is_some();
-                    let has_begun =
-                        through[0] && one == "give back" || through[1] && other == "give back";
-                    assert_eq!(
-                        is_asked,
-                        state.starts_with("its hour") || has_begun,
-                        "{what}"
-                    );
-                    w.fulfil("alice", w.part("alice"));
-                    w.open("alice", "bob");
-                    w.open("alice", "alice");
-                }
-                assert_eq!(w.coin("alice"), None, "{what}");
-                adds_up(&w, &what);
-                if one == "release" && through[0] || other == "release" && through[1] {
-                    continue;
-                }
-                w.flip("alice", true, 10, false).assert_success();
-                w.answer("alice");
-                assert_eq!(w.ends("alice"), None, "{what}");
-                let now = w.start / 1_000_000 + w.now.get();
-                w.give_back("alice").assert_success();
-                assert_eq!(
-                    *w.ends("alice").unwrap() / 1_000_000,
-                    now + OPEN_MS,
-                    "{what}"
-                );
-                w.open("alice", "alice").assert_success();
-                adds_up(&w, &what);
+    for (one, first) in calls {
+        for (other, second) in calls {
+            let what = format!("{one}, {other}");
+            let w = World::new();
+            w.both_wait(7);
+            w.flip("bob", false, 10, true).assert_success();
+            w.flip("bob", true, 5, true).assert_success();
+            w.flip("alice", true, 10, false).assert_success();
+            bring(&w);
+            // So that the timer is due, but not silent, as every call would start it then.
+            w.run("carol", || game().save()).assert_success();
+            w.wait(BEAT_MS as u64);
+            w.is_shared.set(true);
+            let through = [first(&w), second(&w)].map(|ran| ran.is_success());
+            w.is_shared.set(false);
+            w.wait(1);
+            both += u64::from(through == [true, true]);
+            PLAYERS.into_iter().for_each(|name| w.count_toss(name));
+            adds_up(&w, &what);
+            if w.coin("alice").is_some() {
+                let has_hour = w.ends("alice").is_some();
+                let has_begun =
+                    through[0] && one == "give back" || through[1] && other == "give back";
+                assert_eq!(has_hour, is_asked || has_begun, "{what}");
+                w.fulfil("alice", w.part("alice"));
+                w.open("alice", "bob");
+                w.open("alice", "alice");
             }
+            assert_eq!(w.coin("alice"), None, "{what}");
+            adds_up(&w, &what);
+            if one == "release" && through[0] || other == "release" && through[1] {
+                continue;
+            }
+            w.flip("alice", true, 10, false).assert_success();
+            w.answer("alice");
+            assert_eq!(w.ends("alice"), None, "{what}");
+            let ends = TimePoint::new(*w.time() + OPEN_MS * 1_000_000);
+            w.give_back("alice").assert_success();
+            assert_eq!(w.ends("alice"), Some(ends), "{what}");
+            w.open("alice", "alice").assert_success();
+            adds_up(&w, &what);
         }
     }
     println!("{both} pairs went through");
     assert!(both > 0);
+}
+
+/// Bob has opened his secret, and alice hasn't.
+fn answered(w: &World) {
+    w.answer("alice");
+    w.open("alice", "bob").assert_success();
+}
+
+#[test]
+fn any_two_calls_in_one_block_before_an_answer() {
+    any_two_calls(false, |w| w.wait(LOST_MS));
+}
+
+#[test]
+fn any_two_calls_in_one_block_after_the_answer() {
+    any_two_calls(false, answered);
+}
+
+#[test]
+fn any_two_calls_in_one_block_in_the_hour() {
+    any_two_calls(true, |w| {
+        answered(w);
+        w.give_back("alice").assert_success();
+    });
+}
+
+#[test]
+fn any_two_calls_in_one_block_after_the_hour() {
+    any_two_calls(true, |w| {
+        answered(w);
+        w.give_back("alice").assert_success();
+        // By a few calls, but in the end the timer runs and isn't late.
+        let (often, times) = (AWAY_MS - 1000, 85);
+        for _ in 0..times {
+            w.wait(often);
+            w.run("carol", || game().save()).assert_success();
+        }
+        w.stay(OPEN_MS - times * often - 2000);
+        w.wait(2500);
+        assert!(w.ends("alice").unwrap() < w.time());
+    });
 }
 
 /// A queue takes 250 entries in one block, from all calls together. Whoever fills the second that the timer has to put its own in can

@@ -19,6 +19,7 @@ const KEPT = "What an app's contract kept for it waits in the hub until then.";
 const why = (e: unknown) => {
   if (/needs a memo/.test(String(e))) return `${MEMO} ${/waits there/.test(String(e)) ? "What an app's contract kept for it waits in the hub and can go nowhere else. Take the account's entry config.memo_required away, then come back. Your own money can go to another account of yours." : "Enter another account of yours."}`;
   if (/1 XLM or more.*waits there/.test(String(e))) return `${TOO_SMALL} ${KEPT}`;
+  if (/trustline has no room/.test(String(e))) return "Your account has a limit for it that is too low, so nothing was sent. Raise the limit in your wallet, then come back.";
   if (/trustline/.test(String(e))) return "Your account can't hold it yet, so nothing was sent. Add a trustline for it in your wallet, then come back.";
   return whyNot(e, {}, "That didn't work. Check your connection and try again: nobody is paid twice.");
 };
@@ -32,6 +33,8 @@ const whyRest = (e: unknown) => (e instanceof WalletError ? DECLINED : why(e)).r
 let meant = "";
 /** Whether a press is under way, and whether there is something to press for. */
 let [isBusy, isDue] = [false, false];
+/** Stellar didn't answer the last look. */
+let isLost = false;
 /** The address and the file stay as they were pressed with, until that is over. */
 function draw() {
   go.disabled = isBusy || !isDue;
@@ -57,6 +60,7 @@ function read(text: string) {
 }
 
 const nameOf = (token: string) => (token === Asset.native().contractId(mine!.session.network.passphrase) ? "XLM" : `of ${token.slice(0, 4)}…${token.slice(-4)}`);
+const called = (token: string) => nameOf(token).replace(/^of /, "token ");
 const amount = (sum: bigint) => (Number(sum) / 1e7).toLocaleString("en", { maximumFractionDigits: 7 });
 
 /** Only the last look counts: another file or address may have come meanwhile. */
@@ -68,21 +72,32 @@ async function look() {
   const { session, seed } = mine!;
   const mineNow = ++looks;
   const account = to.value.trim();
-  const [due, { result: standing, simulation }] = await Promise.all([dueTo(session, { seed, to: isAddress(account) ? account : undefined }), openHub(session.network, session.hub).standing({ operator: session.operator })]);
-  if (mineNow !== looks) return;
+  const read = await Promise.all([dueTo(session, { seed, to: isAddress(account) ? account : undefined }), openHub(session.network, session.hub).standing({ operator: session.operator })])
+    .catch((e) => { if (mineNow === looks) throw e; });
+  if (!read || mineNow !== looks) return;
+  const [due, { result: standing, simulation }] = read;
   const some = due.filter((d) => d.amount > 0n);
   $("due").textContent = some.length ? `The hub counts ${some.map((d) => `${amount(d.amount)} ${nameOf(d.token)}`).join(" and ")} for you.` : `The hub counts nothing for you${isAddress(account) ? "" : " so far. Enter your address, as some may be kept for that"}.`;
   const { closed, close_from: from } = standing;
   const isWaiting = !closed && from != null && from > simulation!.latestLedger;
   go.textContent = isWaiting ? "See how long it has left" : closed || from != null ? "Take my money out" : "Ask the operator for a sign of life";
-  isDue = some.length > 0;
+  [isDue, isLost] = [some.length > 0, false];
   draw();
+}
+/** What is due is there to see before anything can be sent, so a look without an answer is what the next press does again. */
+function sees() {
+  return look().catch((e) => {
+    $("due").textContent = why(e);
+    go.textContent = "Try again";
+    isDue = isLost = true;
+    draw();
+  });
 }
 
 file.onchange = async () => {
   says("");
   meant = "";
-  isDue = false;
+  isDue = isLost = false;
   draw();
   mine = undefined;
   looks++;
@@ -92,22 +107,27 @@ file.onchange = async () => {
     const found = read(await chosen.text());
     if (isGone()) return;
     mine = found;
-    $("due").textContent = "Asking Stellar";
-    await look();
   } catch (e) {
     if (!isGone()) $("due").textContent = why(e);
+    return;
   }
+  $("due").textContent = "Asking Stellar";
+  await sees();
 };
 
 // Contracts of the session may keep something for the address itself.
 to.onchange = () => {
   meant = "";
-  if (mine) look().catch((e) => ($("due").textContent = why(e)));
+  if (mine) void sees();
 };
 
 $("leave").onsubmit = async (event) => {
   event.preventDefault();
   if (!mine || go.disabled) return;
+  if (isLost) {
+    $("due").textContent = "Asking Stellar";
+    return sees();
+  }
   const { session, seed, refused } = mine;
   let account: string;
   try {
@@ -149,13 +169,15 @@ $("leave").onsubmit = async (event) => {
     await friendbot(session.network, payer.publicKey());
     if (sendsOwn) onlyTheirs(account);
     const { waitFor, paid, failed } = await leave(session, { seed: sendsOwn ? seed : undefined, to: account, payer });
-    if (waitFor && failed[0]) rest = whyRest(new Error(failed[0].why));
+    const isYet = ({ why }: { why: string }) => /trustline|1 XLM or more/.test(why), stays = waitFor && failed.find((f) => !isYet(f));
+    if (stays) rest = whyRest(new Error(stays.why));
     const at = new Date(Date.now() + (waitFor?.seconds ?? 0) * 1000).toLocaleString("en", { dateStyle: "medium", timeStyle: "short" });
     says([
       waitFor ? `The operator has until about ${at} to answer. Come back then with the same file.`
       : [...paid.map((p) => `${amount(p.amount)} ${nameOf(p.token)} went to your account.`),
-        ...failed.map((f) => `${paid.some((p) => p.token === f.token) ? "The rest of your" : "Your"} ${nameOf(f.token)} hasn't arrived. ${whyRest(new Error(f.why))}`)].join(" ") || "Nothing is due any more.",
+        ...failed.map((f) => `${paid.some((p) => p.token === f.token) ? "The rest of your" : "Your"} ${called(f.token)} hasn't arrived. ${whyRest(new Error(f.why))}`)].join(" ") || "Nothing is due any more.",
       rest && `${waitFor ? "For now only a part of your money could go there." : "The rest is still in the hub."} ${rest}`,
+      ...(waitFor ? failed.filter(isYet).map((f) => `As your account is now, your ${called(f.token)} couldn't go there. ${whyRest(new Error(f.why))}`) : []),
       note,
     ].filter(Boolean).join(" "));
     // What it said stands, whether or not this gets an answer.

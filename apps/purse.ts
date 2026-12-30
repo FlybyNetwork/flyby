@@ -1,10 +1,10 @@
 // Both ways between the session and Stellar, for one player. Each press moves money once, whatever becomes of the page.
 
-import { engineAddress, type Flyby, lasting, needsTokens, NotTaken, oldestKept, openHub, openRpc, refill, refusal, TOKEN } from "@flyby/sdk";
+import { dueTo, engineAddress, type Flyby, lasting, needsTokens, NotTaken, oldestKept, openHub, openRpc, refill, refusal, TOKEN } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
 import { nativeToScVal, type Operation, scValToNative, type Transaction, TransactionBuilder } from "@stellar/stellar-sdk";
 import { type ContractAddress, fromBase58, toBase58, UnsupportedRpcValue } from "@thruputchain/client";
-import { type Account, type Call, inTurn, toDeposit, toDepositFrom } from "./account.ts";
+import { type Account, type Call, inTurn, keys, olderKeys, toDeposit, toDepositFrom } from "./account.ts";
 import { bringMore, type Steps } from "./deposit.ts";
 import { MAKE_ROOM, plain, Told } from "./money.ts";
 import type { SignedIn } from "./signin.ts";
@@ -22,6 +22,8 @@ const OLD_MS = 10 * 60_000;
 const AGAIN_MS = 10_000;
 /** Of an earlier session, those that ended are kept for so long. */
 const PILED_MS = 7 * 86_400_000;
+/** A hub that had nothing for the player isn't asked again for so long. */
+const EMPTY_MS = 60 * 60_000;
 /** How many are kept to be looked at. */
 const KEPT = 5;
 /** The XLM that an account can't send here: what it keeps for itself, and the fee. */
@@ -110,6 +112,8 @@ export const unsent = (e: unknown) => navigator.onLine === false && !(e instance
 
 type Player = Pick<Account, "address" | "account" | "held" | "payOut" | "changed">;
 
+interface Sum { symbol: string; sum: bigint }
+
 export class Purse {
   readonly coins: Coin[];
   private place: string;
@@ -146,6 +150,9 @@ export class Purse {
   private isBefore: boolean;
   /** Of a session before: whether its hub lets players leave by themselves, which older ones don't. Undefined until Stellar has said so. */
   canLeave?: boolean;
+  private counted?: { listed: string; sums: Sum[]; older: { seed: Uint8Array<ArrayBuffer>; sums: Sum[] }[] };
+  /** When its hub was last found to have nothing for the player. */
+  private empty: string;
   private isSaved = false;
   private file: string;
   private lists: string;
@@ -164,16 +171,20 @@ export class Purse {
     this.comes = `${name}-in-${whose}`;
     this.file = `${name}-file-${whose}`;
     this.lists = `${name}-tokens-${hub}-${operator}`;
+    this.empty = `${name}-empty-${whose}`;
     this.heard = new Set(this.outs.filter((out) => !isUnknown(out) && !out.isUntold).map(({ id }) => id));
+    // The note of a session's tokens and the mark of the test money that `Account` gave are there also if nothing is on its way. The note doesn't say who played.
     const sessions = Object.keys(localStorage).flatMap((key) => {
-      const [, hub, operator, ...whose] = key.startsWith(`${name}-`) ? /^(?:outs|in|more-\d+|back)-(\w+)-(\d+)-(\w+)-(\w+)/.exec(key.slice(name.length + 1)) ?? [] : [];
-      return whose.includes(toBase58(me.address)) && (hub !== flyby.status.hub || Number(operator) !== flyby.status.operator) ? `${hub}-${operator}` : [];
+      const [, what, hub, operator, ...whose] = key.startsWith(`${name}-`) ? /^(outs|in|more-\d+|back|given|tokens)-(\w+)-(\d+)(?:-(\w+))?(?:-(\w+))?/.exec(key.slice(name.length + 1)) ?? [] : [];
+      return (what === "tokens" || whose.includes(toBase58(me.address))) && (hub !== flyby.status.hub || Number(operator) !== flyby.status.operator) ? `${hub}-${operator}` : [];
     });
     this.before = isBefore ? [] : [...new Set(sessions)].map((one) => {
       const [hub, operator] = one.split("-");
       const old = new Purse({ ...flyby, status: { ...flyby.status, hub: hub!, operator: Number(operator) } }, name, me, () => this.changed(), (out) => this.over(out), true);
       // The list doesn't show those that ended and were said, so they don't pile up.
-      for (const out of old.outs) if (hasEnd(out) && !out.isOver && (out.isSaid ?? !out.isUntold) && Date.now() - out.at > PILED_MS) old.drop(out.id);
+      const gone = old.outs.filter((out) => hasEnd(out) && !out.isOver && (out.isSaid ?? !out.isUntold) && Date.now() - out.at > PILED_MS), tokens = old.session.status.tokens.map(({ stellar }) => stellar);
+      // They may be all that names the session or a token of it, so the note has that first.
+      if (gone.length && (tokens.every((one) => old.noted.includes(one)) || old.tryNote(old.lists, tokens.join(" ")))) for (const { id } of gone) old.drop(id);
       return old;
     });
   }
@@ -234,20 +245,61 @@ export class Purse {
     }
     this.changed();
   }
-  /** Asks Stellar until it says whether this session's hub can be left with the file. */
+  /** What the panel has lines for of this session before: withdrawals without an end, and deposits that nobody can tell of. */
+  get listed() {
+    return [...this.outs.filter((out) => !hasEnd(out) || out.isOver).map(({ id }) => id), ...this.unclear.map(({ place }) => place)].join();
+  }
+  /** What this session's hub counted for the player and their account as it was last asked. Undefined until it has answered, and once something of it has ended or was removed since. */
+  get due() {
+    return this.counted?.listed === this.listed ? this.counted.sums : undefined;
+  }
+  /** The same for each of the player's keys that were put aside, if it has something there. */
+  get older() {
+    return this.due ? this.counted!.older : [];
+  }
+  /** Asks the hubs of the sessions before what the player still has there, where that isn't known, or all once more. */
+  lookBefore(isAgain = false) {
+    for (const old of this.before) {
+      if (!old.listed && Math.abs(Date.now() - Number(localStorage.getItem(old.empty))) < EMPTY_MS) old.counted = { listed: "", sums: [], older: [] };
+      else if (isAgain || !old.due) void old.asksHub();
+    }
+  }
   private async asksHub() {
     const { network, hub, operator } = this.flyby.status;
     if (this.isAsking) return;
     this.isAsking = true;
-    while (this.canLeave === undefined) {
+    for (let wait = AGAIN_MS; this.isAsking; ) {
+      const { listed } = this;
       try {
         const { simulation } = await openHub(network, hub).standing({ operator });
-        this.canLeave = !!simulation && !("error" in simulation);
-        this.changed();
+        const error = !simulation ? "none" : "error" in simulation ? simulation.error : "";
+        // An older hub lacks the function. Anything else may pass.
+        if (error && !error.includes("MissingValue")) throw new Error(error);
+        this.canLeave = !error;
+        const tokens = this.canLeave ? this.session.status.tokens.map(({ stellar }) => stellar) : [];
+        const count = async (whose: Parameters<typeof dueTo>[1]) => (await dueTo({ network, hub, operator, tokens }, whose))
+          .flatMap(({ token, amount }) => (amount > 0n ? [{ symbol: isXlm(network, token) ? "XLM" : "TESTUSD", sum: amount }] : []));
+        const [seed, others] = [keys(`${this.name}-test-keys`).engine, olderKeys(this.name)];
+        const older = await Promise.all(others.filter((one) => `${one}` !== `${seed}`).map(async (seed) => ({ seed, sums: await count({ seed }) })));
+        this.counted = { listed, sums: await count({ seed, to: this.me.account }), older: older.filter(({ sums }) => sums.length) };
+        this.isAsking = !this.due;
       } catch (e) {
-        console.warn("Stellar does not say what the hub of an earlier session can do:", e);
-        await pause(AGAIN_MS);
+        console.warn("Stellar does not say what the hub of an earlier session has:", e);
+        await pause(wait);
+        wait = Math.min(2 * wait, 60_000);
       }
+    }
+    if (!this.listed && !this.due?.length && !this.older.length && (this.isWhole || !this.canLeave)) this.tryNote(this.empty, String(Date.now()));
+    this.changed();
+  }
+  /** Whether the browser had room for it. */
+  private tryNote(place: string, text: string) {
+    try {
+      localStorage.setItem(place, text);
+      return true;
+    } catch (e) {
+      console.warn(`This browser has no room to note ${place}:`, e);
+      return false;
     }
   }
 
@@ -363,10 +415,7 @@ export class Purse {
   }
   /** The player looked for themselves, and wants no more word of it. */
   dismiss(id: string) {
-    for (const one of [this, ...this.before]) {
-      one.drop(id);
-      one.following.delete(id);
-    }
+    for (const one of [this, ...this.before]) one.drop(id);
     this.open.delete(id);
     this.changed();
   }
@@ -551,7 +600,8 @@ export class Purse {
     this.following.add(out.id);
     const whose = { operator, token, player: this.me.address };
     let isShort = false;
-    for (let tries = 0, isPaid = false; !isPaid && this.following.has(out.id) && !hasEnd(this.now(out)); tries++) {
+    // Not once it is off the list, in whichever tab.
+    for (let tries = 0, isPaid = false; !isPaid && this.outs.some((one) => one.id === out.id && !hasEnd(one)); tries++) {
       try {
         const on = openHub(network, hub);
         // Both count everything this player ever sent there.
@@ -654,14 +704,15 @@ export class Purse {
   }
 
   /** What was approved to come to the sessions before, and was never seen there. `isNamed` says whether that session's file has its token. */
-  get lost(): { symbol: string; sum: bigint; place: string; old: Purse; isNamed: boolean }[] {
-    return this.before.flatMap((old) => {
-      const { hub, operator } = old.flyby.status, start = `${this.name}-more-`, end = `-${hub}-${operator}-${toBase58(this.me.address)}-${this.me.account}`;
-      // Of Exchange's own button, with the sum in the name.
-      const more = Object.keys(localStorage).filter((key) => key.startsWith(start) && key.endsWith(end))
-        .map((place) => ({ symbol: "XLM", sum: BigInt(parseInt(place.slice(start.length)) || 0) * TOKEN, place, old, isNamed: true }));
-      return [...old.coins.map((coin) => ({ symbol: coin.symbol, sum: old.coming(coin), place: old.deposit(coin).place, old, isNamed: !!old.brings(coin) })), ...more];
-    }).filter(({ sum }) => sum);
+  get lost() {
+    return this.before.flatMap(({ unclear }) => unclear);
+  }
+  private get unclear(): { symbol: string; sum: bigint; place: string; old: Purse; isNamed: boolean }[] {
+    const { hub, operator } = this.flyby.status, start = `${this.name}-more-`, end = `-${hub}-${operator}-${toBase58(this.me.address)}-${this.me.account}`;
+    // Of Exchange's own button, with the sum in the name.
+    const more = Object.keys(localStorage).filter((key) => key.startsWith(start) && key.endsWith(end))
+      .map((place) => ({ symbol: "XLM", sum: BigInt(parseInt(place.slice(start.length)) || 0) * TOKEN, place, old: this, isNamed: true }));
+    return [...this.coins.map((coin) => ({ symbol: coin.symbol, sum: this.coming(coin), place: this.deposit(coin).place, old: this, isNamed: !!this.brings(coin) })), ...more].filter(({ sum }) => sum);
   }
   /** The player looked for themselves what became of one of these. */
   forget(place: string) {
@@ -745,13 +796,7 @@ export class Purse {
     this.came = came;
     for (const one of [this, ...this.before]) one.takeOver();
     this.tellEnds();
-    try {
-      localStorage.setItem(this.lists, this.coins.map(({ stellar }) => stellar).join(" "));
-    } catch (e) {
-      console.warn("This browser has no room to note this session's tokens:", e);
-    }
-    const { lost } = this;
-    for (const old of this.before) if (old.outs.some(({ isPaid, isBack }) => !isPaid && !isBack) || lost.some((one) => one.old === old)) void old.asksHub();
+    this.tryNote(this.lists, this.coins.map(({ stellar }) => stellar).join(" "));
     for (const one of [this, ...this.before]) for (const out of one.outs) void (out.isPaid ? one.link(out) : one.follow(out));
     void this.settleAll();
     await Promise.all(this.coins.map(async (coin) => {

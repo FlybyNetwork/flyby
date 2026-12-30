@@ -124,11 +124,9 @@ export class Account {
   /** Brings here what keys that were put aside in this browser still have, as nobody plays with them any more. They are kept all the same: a
    * bet of theirs may still pay. */
   private async gather() {
-    const whose = [owner() ?? "guest", "guest"].map((one) => `${this.options.name}-older-${one}-`);
-    for (const [place, text] of Object.entries(localStorage)) {
-      if (!whose.some((start) => place.startsWith(start))) continue;
+    for (const seed of olderKeys(this.options.name)) {
       try {
-        const wallet = this.flyby.wallet(Uint8Array.from(JSON.parse(text).engine)), older = wallet.account.address;
+        const wallet = this.flyby.wallet(seed), older = wallet.account.address;
         for (const { engine } of this.flyby.status.tokens) {
           const token = engineAddress(engine), amount = await this.flyby.balance(token, older);
           if (!amount || older === this.address) continue;
@@ -581,6 +579,18 @@ export function playerKeys(free: string, fresh: () => string) {
 
 const isTaken = (app: string, text: string) => Object.keys(localStorage).some((key) => key.startsWith(placeOf(app, "")) && localStorage.getItem(key) === text);
 
+/** The session keys that were put aside for whoever plays now. */
+export function olderKeys(app: string) {
+  const whose = [owner() ?? "guest", "guest"].map((one) => `${app}-older-${one}-`);
+  return Object.entries(localStorage).filter(([place]) => whose.some((start) => place.startsWith(start))).flatMap(([place, text]) => {
+    try {
+      return [Uint8Array.from(JSON.parse(text as string).engine as number[])];
+    } catch (e) {
+      console.warn(`Could not read ${place}:`, e instanceof Error ? e.name : "");
+      return [];
+    }
+  });
+}
 /** Puts keys that no other place has aside, as what they hold on Stellar would be out of reach for good. */
 function putAside(app: string, text: string, whose = owner() ?? "guest") {
   const place = `${app}-older-${whose}`;

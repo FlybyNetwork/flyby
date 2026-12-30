@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -63,9 +64,16 @@ test("a computer bets ten cents to five dollars on two or three spots, and risks
 async function house(t: TestContext, at: number, left: object = {}, world: World = {}) {
   let now = at;
   t.mock.method(Date, "now", () => now);
-  // The house's own turns come only when a test says so, or one of them could be under way when the test asks for one.
+  // What it waits for comes as `until` goes on, however busy the machine is, and its own turns only when a test says so, or one of them could
+  // be under way when the test asks for one.
   t.mock.timers.reset();
-  t.mock.timers.enable({ apis: ["setInterval"] });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  // Else the house keeps the `setTimeout` that it imported.
+  syncBuiltinESMExports();
+  clock = t.mock.timers;
+  let turn = () => {};
+  t.mock.method(globalThis, "setInterval", (does: () => void) => { turn = does; });
+  t.mock.method(globalThis, "clearInterval", () => { turn = () => {}; });
   const dir = mkdtempSync(join(tmpdir(), "house-"));
   t.after(() => rmSync(dir, { recursive: true }));
   const file = join(dir, "house.json");
@@ -89,9 +97,12 @@ async function house(t: TestContext, at: number, left: object = {}, world: World
   t.mock.method(betsOf, "view", async ({ args }: { args: { round: bigint; player: ContractAddress } }) => ({
     value: bets.get(`${args.round}/${args.player[0]}`) ?? Array(SPOTS).fill(0n),
   }));
-  type Call = (who: number) => void;
-  const invoke = (method: object, does: (of: number, args: never) => Call) =>
-    t.mock.method(method as { invocation: () => unknown }, "invocation", ((to: ContractAddress, _gas: unknown, args: never) => does(to[0]!, args)) as never);
+  type Call = (who: number, its: string[]) => void;
+  /** The house of a test before this one may still be filling its bank. */
+  const invoke = (method: object, does: (of: number, args: never) => (who: number) => void) =>
+    t.mock.method(method as { invocation: () => unknown }, "invocation", ((to: ContractAddress, _gas: unknown, args: never): Call => (who, its) => {
+      if (its === calls) does(to[0]!, args)(who);
+    }) as never);
   invoke(fund, (_of, { amount }: { amount: bigint }) => (who) => {
     calls.push(`fund ${amount / DOLLAR}`);
     held[who]! -= amount;
@@ -158,7 +169,7 @@ async function house(t: TestContext, at: number, left: object = {}, world: World
       return {
         account: { address: address(who) },
         executeAndWait: async ({ invocation }: { invocation: Call }) => {
-          invocation(who);
+          invocation(who, calls);
           return { receipt: { blockHeight: ++tip } };
         },
       };
@@ -178,16 +189,38 @@ async function house(t: TestContext, at: number, left: object = {}, world: World
   const signs = { went: (job: string, well: boolean) => void (well ? wrong.delete(job) : wrong.add(job)), over: (job: string) => void wrong.delete(job), alive: () => void looks++ };
   const stop = await startHouse(flyby, APP, file, (event) => said.push(event as (typeof said)[0]), world.isAlone, signs);
   t.after(stop);
-  if (!world.isPoor) await stop.opened;
+  if (!world.isPoor) await during(stop.opened);
+  const { act, stock, play, opened, bots } = stop;
+  const its = { act: () => during(act()), stock: () => during(stock()), play: (round: number) => during(play(round)), opened, bots, stop };
   return {
-    calls, said, wrong, balls, bets, answered, placed, held, house: stop, to: (time: number) => void (now = time), tick: () => t.mock.timers.tick(200),
+    calls, said, wrong, balls, bets, answered, placed, held, house: its, to: (time: number) => void (now = time), tick: () => turn(),
     looks: () => looks, banked: () => banked, gifts: () => gifts, saved: () => JSON.parse(readFileSync(file, "utf8")),
   };
 }
 
-/** Waits, by the machine's own clock, and not for ever. */
+let clock: TestContext["mock"]["timers"];
+/** Lets this much time go by for all that waits. `Date` has its own. */
+async function pass(ms: number) {
+  for (let i = 0; i < ms; i += 10) {
+    clock.tick(10);
+    await new Promise(setImmediate);
+  }
+}
+
+/** Waits, and not for ever. */
 async function until(met: () => boolean) {
-  for (const end = performance.now() + 15_000; !met(); await new Promise((done) => setTimeout(done, 10))) assert.ok(performance.now() < end);
+  for (let i = 0; !met(); i++) {
+    assert.ok(i < 6000);
+    await pass(10);
+  }
+}
+
+async function during<T>(work: Promise<T>) {
+  let isDone = false;
+  const done = () => void (isDone = true);
+  work.then(done, done);
+  await until(() => isDone);
+  return work;
 }
 
 /** The same, with the house's own timer going on. */
@@ -203,6 +236,14 @@ test("a new table gets its bank once, with what an earlier start already drew", 
   assert.equal(gifts(), 120);
   await its.stock();
   assert.equal(gifts(), 120, "a bank that is there is not filled twice");
+});
+
+test("a house that was stopped puts nothing more into the bank", async (t) => {
+  const it = await house(t, ROUND * ROUND_MS + BETS_MS, {}, { banked: 0n });
+  const first = it.banked();
+  it.house.stop();
+  await pass(5000);
+  assert.deepEqual([first > 0n && first < POOL, it.banked()], [true, first]);
 });
 
 test("a start that is cut short is made up for, and asks only for the rest", { timeout: 20_000 }, async (t) => {
@@ -225,7 +266,7 @@ test("the table opens with what the faucet gave until it stopped, and gets the r
 test("a faucet that cannot fill a new bank holds up nobody else, and no bets are made meanwhile", async (t) => {
   const it = await house(t, ROUND * ROUND_MS + 1000, {}, { banked: 0n, faucet: 99_000n * DOLLAR, isPoor: true });
   assert.equal(it.house.bots.length, 3);
-  await new Promise((done) => setTimeout(done, 700));
+  await pass(700);
   assert.deepEqual(it.calls.filter((call) => !call.startsWith("approve")), []);
 });
 
@@ -245,7 +286,7 @@ test("it leaves a faucet alone that has little for others", async (t) => {
   const it = await house(t, late, {}, { banked: 9000n * DOLLAR, faucet: 99_000n * DOLLAR });
   it.to(late + ROUND_MS * 5);
   await it.house.act();
-  await new Promise((done) => setTimeout(done, 50));
+  await pass(50);
   assert.equal(it.gifts(), 0);
   assert.match(it.said[0]!.why!, /few TESTUSD/);
 });
@@ -280,7 +321,7 @@ test("a table that went home gets nothing for its bank, as nobody could take it 
   it.to(late + 120_000 - (120_000 % ROUND_MS));
   await it.house.act();
   await it.house.stock();
-  await new Promise((done) => setTimeout(done, 50));
+  await pass(50);
   assert.deepEqual([it.calls, [...it.wrong]], [[], []]);
 });
 
@@ -291,7 +332,7 @@ test("a new house at a closed table does its other jobs, and gets its bank once 
   assert.deepEqual([[...it.wrong], it.banked()], [[], 0n]);
   world.gone = false;
   await until(() => it.banked() > 0n);
-  await it.house.opened;
+  await during(it.house.opened);
 });
 
 test("no bank is filled in a session that is about to end, nor once the table went home meanwhile", async (t) => {
@@ -302,7 +343,7 @@ test("no bank is filled in a session that is about to end, nor once the table we
   world.onGift = () => { world.gone = true; };
   const its = await house(t, late, {}, world);
   await turns(its, () => its.gifts() > 0 && its.looks() > 1);
-  await new Promise((done) => setTimeout(done, 50));
+  await pass(50);
   assert.equal(its.banked(), 0n);
 });
 
@@ -322,7 +363,7 @@ test("one computer opens a round by itself, again if it came too early, and the 
   it.to((ROUND + 1) * ROUND_MS + 100);
   it.tick();
   it.tick();
-  await new Promise((done) => setTimeout(done, 900));
+  await pass(900);
   assert.deepEqual(it.calls, [`bet ${ROUND + 1} by 2`]);
   assert.deepEqual(it.saved().bets, [{ app: APP, round: ROUND + 1, player: 0 }]);
   assert.equal(it.said[0]!.why, "Closed");
@@ -448,7 +489,7 @@ test("a round whose bets the session let go of, or that has too many, stays set 
   assert.deepEqual(clears(it), [half, whole].map((round) => `clear ${round} by 1: 20 on 17`));
   assert.deepEqual(it.said, [first, half].map((round) => ({ kind: "unseen", job: `clear ${round}` })));
   assert.deepEqual([it.saved().old, it.saved().aside, [...it.wrong]], [[], [...many, unseen(first), unseen(half)], []]);
-  it.house();
+  it.house.stop();
   const next = await house(t, late + 3 * CLEAR_MS, it.saved(), world);
   await next.house.act();
   assert.deepEqual([clears(next), next.said, next.saved().aside.length], [[], [], 102]);
@@ -510,12 +551,24 @@ test("a table that was replaced is looked after until it takes no more bets, als
   let now = closes(ROUND + 12) + CLEAR_MS;
   await until(() => (it.to(now += 1000), it.tick(), !it.saved().aside.length));
   assert.deepEqual(clears(it).slice(2), [`clear ${ROUND + 9} of 5 by 1: 20 on 17`]);
-  it.house();
+  it.house.stop();
   const back = await house(t, late, { app: old, clear: ROUND, old: [{ app: APP, from: ROUND - 9, to: ROUND - 2, isOpen: true }] }, { ...world, gone: false });
   assert.deepEqual([back.saved().clear, back.saved().old], [ROUND - 9, [{ app: old, from: ROUND, to: ROUND, isOpen: true }]]);
   // A file from before the house kept count.
   const first = await house(t, late, { app: old }, { ...world, gone: false });
   assert.deepEqual(first.saved().old, [{ app: old, from: ROUND - 220, to: ROUND - 220, isOpen: true }]);
+});
+
+test("rounds in a file from an older version, which didn't note their table, are cleared at its own", async (t) => {
+  const left = { clear: ROUND + 1, old: [[ROUND - 9, ROUND - 7]], aside: [ROUND - 20, ROUND - 30] };
+  const rounds = [ROUND - 9, ROUND - 8, ROUND - 20, ROUND - 30], landed = Object.fromEntries(rounds.map((round) => [round, LANDED]));
+  for (const [app, world, at] of [[APP, { balls: landed }, ""], [toBase58(address(5)), { others: landed }, " of 5"]] as const) {
+    const it = await house(t, late, { ...left, app }, world);
+    for (const round of rounds) it.placed[round] = [[20, 17]];
+    await it.house.act();
+    assert.deepEqual(clears(it).sort(), rounds.map((round) => `clear ${round}${at} by 1: 20 on 17`).sort());
+    assert.deepEqual([it.saved().aside, it.saved().old.filter((one: { isOpen?: true }) => !one.isOpen), it.said.filter(({ kind }) => kind !== "stocked")], [[], [], []]);
+  }
 });
 
 test("while nothing can be cleared it goes back only so far, and it makes up for that later", async (t) => {
@@ -557,7 +610,7 @@ test("a round that couldn't be cleared is in the file as soon as the house is pa
       return view(call);
     });
     await it.house.act();
-    it.house();
+    it.house.stop();
     isDown = false;
     const next = await house(t, now, killed, world);
     next.placed[first] = [[20, 17]];
@@ -638,7 +691,7 @@ test("with nobody there it bets on nothing, but still ends every round, and it i
   for (let round = ROUND + 1; round < ROUND + 4; round++) {
     it.to(round * ROUND_MS + 100);
     it.tick();
-    await new Promise((done) => setTimeout(done, 100));
+    await pass(100);
   }
   assert.ok(!it.calls.some((call) => call.startsWith("bet")), it.calls.join());
   alone = false;

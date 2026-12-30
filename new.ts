@@ -8,7 +8,7 @@ import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import { parseArgs } from "node:util";
-import { renamed } from "./apps/renamed.ts";
+import { renamed, WITHOUT_WALLET } from "./apps/renamed.ts";
 import { THRUPUT } from "./gateway/src/version.ts";
 import { FILE, fileOf, isKey, REPOSITORY, SDK, whyNotCalled } from "./sdk/src/project.ts";
 
@@ -96,7 +96,7 @@ function own(out: string) {
       files.push(at);
     }
   }
-  change("../why.ts", [`import { WalletError } from "./wallet.ts";\n`, ""], ["  if (e instanceof WalletError) return ALONE;\n", ""]);
+  change("../why.ts", ...WITHOUT_WALLET);
   // A project's keys are in its data folders only, and its other files can have any name but keys.json.
   change("../preview.ts", [`, \`*-\${"[A-Za-z0-9]".repeat(32)}*.json*\`, "{key,keys,keeper,host,site,owner}.json*"`, `, "**/keys.json"`], [" Their files stay in here by name too, if the folder was moved.", ""]);
   const both = ["Cargo.toml", "Cargo.lock"].flatMap((file) => [`engine/${file}`, `stellar/${file}`]);

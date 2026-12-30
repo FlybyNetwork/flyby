@@ -138,6 +138,11 @@ export function untilReady(name: string, { spawn, ready, again, old = false, pat
   });
 }
 
+/** A setup left this session without its app, and said why. Trying again changes nothing. */
+export class NotHere extends Error {}
+/** The exit code that says so: NOT_HERE in launch.ts. */
+const NOT_HERE = 3;
+
 /** Runs a part that finishes by itself. One that fails is tried again, a few times until it stops everything or throws, or without end if it is `again`. */
 export function untilDone(name: string, { spawn, again, pause = PAUSE_MS, limit, isStopping, stop, tell }: Pick<Part, "spawn" | "pause" | "limit" | "isStopping" | "stop"> & { again: () => boolean; /** Told what a run said is wrong, or nothing. */ tell?: (text: string) => void }) {
   return new Promise<void>((done, fail) => {
@@ -153,6 +158,10 @@ export function untilDone(name: string, { spawn, again, pause = PAUSE_MS, limit,
           return done();
         }
         if (isStopping()) return;
+        if (code === NOT_HERE) {
+          errors.letOut();
+          return fail(new NotHere(`${name} left the app where it is, for the reason above`));
+        }
         const isLast = ++failed >= TRIES || time.isLate();
         const ends = isLast && !again();
         const what = `${name} ${time.isLate() ? `was not ready after ${limit! / 60_000} minutes` : `failed (${code})`}${errors.why()}`;
@@ -255,7 +264,7 @@ export async function bringUp(name: string, { setUp, isOld, program, page, say, 
   await setUp();
   const old = isOld();
   if (program && old) {
-    say(`${name}: its contracts are older than this code, so its program may not work with them. Everything else goes on. To use the new ones: (cd apps/${name} && node deploy.ts --dir data/${network} --replace), then start again. What users left in the old ones stays there.`);
+    say(`${name}: its contracts are older than this code, so its program may not work with them. Everything else goes on. To use the new ones: (cd apps/${name} && node deploy.ts --dir data/${network} --replace), then start again. If users still have something in the old ones, that stops and says how to go on.`);
   }
   await program?.(old);
   await page(old);

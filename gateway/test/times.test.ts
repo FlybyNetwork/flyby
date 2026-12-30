@@ -16,8 +16,7 @@ const RIGHT: Record<string, [times: number, what: string]> = {
   "line.ts": [2, "how long ago a member was heard, only shown"],
   "main.ts": [1, "its log"],
   "member-main.ts": [2, "its log"],
-  "member.ts": [17, "the times in blocks, which the operator's computer wrote there, its lists of what it refused, and what it shows"],
-  "memos.ts": [1, "how long ago it asked for the owner, only in memory"],
+  "member.ts": [13, "the times in blocks, which the operator's computer wrote there, its lists of what it refused, and what it shows"],
   "names.ts": [2, "the time that a player signed with a name, which is the player's own"],
   "plainly.ts": [2, "says the same thing once an hour"],
   "prices.ts": [4, "the age of prices, their order in the feed, and the start of a second"],
@@ -35,4 +34,10 @@ test("the computer's time of day is read only where it does no harm if somebody 
     return times ? [[file, times]] : [];
   });
   assert.deepEqual(Object.fromEntries(found), Object.fromEntries(Object.entries(RIGHT).map(([file, [times]]) => [file, times])));
+});
+
+test("no wait ends by the time of day, as whoever made its end may have gone by the other clock", () => {
+  const src = join(import.meta.dirname, "../src");
+  const byDay = /\b(end|deadline) = Date\.now\(\)|Date\.now\(\)[^;\n]*[<>]=? (end|until|deadline)\b/;
+  assert.deepEqual(readdirSync(src).filter((file) => byDay.test(readFileSync(join(src, file), "utf8"))), []);
 });

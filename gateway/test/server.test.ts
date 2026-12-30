@@ -77,7 +77,7 @@ before(async () => {
     node: node.url,
     journal,
     oldest: () => 1,
-    packs: { blocks: async () => [] }, state: async () => undefined,
+    packs: { blocks: async () => [], oldest: async () => undefined }, state: async () => undefined,
     client,
     pace,
     behindProxy: true,
@@ -1132,26 +1132,27 @@ test("a stream tells twice a second that the session goes on, and no more once i
 });
 
 test("blocks that the engine let go come from where they were put, and one that isn't there either is said to be gone", async (t) => {
-  const [journal, packs] = ["engine", "packs"].map((from) => ({ blocks: async (height: number) => (height < 100 ? [] : [{ height, from, calls: [] }]) }));
+  const [journal, packs] = ["engine", "packs"].map((from) => ({ oldest: async () => 100, blocks: async (height: number) => (height < 100 ? [] : [{ height, from, calls: [] }]) }));
   t.after(await startServer({ ...options, journal: journal as unknown as Journal, packs: packs as unknown as ServerOptions["packs"], oldest: () => 500, port: 9634 }));
   const ask = async (path: string) => {
     const answer = await fetch(`http://127.0.0.1:9634/${path}`);
     return [answer.status, await answer.text()] as const;
   };
   for (const [height, from] of [[499, "packs"], [500, "engine"]]) assert.equal(JSON.parse((await ask(`blocks?from=${height}`))[1])[0].from, from);
-  assert.deepEqual(await ask("blocks?from=99"), [410, "Block 99 is older than this session keeps. The oldest that it has is 500"]);
+  assert.deepEqual(await ask("blocks?from=99"), [410, "Block 99 is older than this session keeps. The oldest that it has is 100"]);
   assert.equal(JSON.parse((await ask("status"))[1]).oldestBlock, 500);
 });
 
 test("blocks that go while they are read come from where they were put", async (t) => {
   let oldest = 500, isLost = false;
+  const errors: unknown[] = [];
   const journal = { blocks: async (height: number) => {
     if (height === 500) oldest = 600;
     if (isLost) throw new Error("The signature of a call is lost");
     return [{ height, from: "engine", calls: [] }];
   } };
   const packs = { blocks: async (height: number) => [{ height, from: "packs", calls: ["0x00"] }] };
-  t.after(await startServer({ ...options, journal: journal as unknown as Journal, packs: packs as unknown as ServerOptions["packs"], oldest: () => oldest, port: 9652 }));
+  t.after(await startServer({ ...options, journal: journal as unknown as Journal, packs: packs as unknown as ServerOptions["packs"], oldest: () => oldest, port: 9652, onError: (e) => errors.push(e) }));
   const ask = async (height: number) => {
     const answer = await fetch(`http://127.0.0.1:9652/blocks?from=${height}`);
     return [answer.status, answer.ok && (await answer.json())[0].from];
@@ -1161,6 +1162,7 @@ test("blocks that go while they are read come from where they were put", async (
   [oldest, isLost] = [500, true];
   assert.deepEqual(await ask(500), [200, "packs"]);
   assert.equal((await ask(600))[0], 502, "that one is still there, so it's a fault");
+  assert.match(String(errors), /^Error: The signature of a call is lost$/);
 });
 
 test("the council reads blocks however busy the visitors are", async (t) => {

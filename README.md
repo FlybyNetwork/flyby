@@ -154,6 +154,9 @@ The core is about 5,000 lines in four files: [the hub](stellar/hub/src/lib.rs), 
 [the bridge](gateway/src/bridge.ts) and [a council member](gateway/src/member.ts).
 [Where the rest is, and how to run the tests](https://flyby.network/docs/project/#source)
 
+Each version is a [release](https://github.com/FlybyNetwork/flyby/releases). Its `flyby-core` archive is the code without the apps, and installs,
+builds and tests by itself.
+
 To take part, open an issue or a pull request ([how](https://flyby.network/docs/project/#take-part)). A hole that could cost somebody something
 goes to [SECURITY.md](SECURITY.md). For a coding agent there's [skill.md](https://flyby.network/skill.md).
 

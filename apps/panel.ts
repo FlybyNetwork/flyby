@@ -255,26 +255,42 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
   const remove = (what: string, gone: () => void) => el("button", { type: "button", className: "money-link", ariaLabel: `Remove ${what} from this list`, onclick: () => { gone(); title.focus(); } }, "Remove");
   /** What an earlier session owes can be had with its file alone, so nothing of it leaves the list before that is saved, or its hub is known to have no such way. */
   const mayGo = (old?: Purse) => !old || old.canLeave === false || old.hasFile;
-  const file = (old: Purse, isOpen: boolean): (string | Node)[] => (!old.canLeave ? [] : [
-    ...(isOpen ? ["What Stellar counts for you there you can also take out by yourself, with that session's file."] : []),
-    el("button", { type: "button", className: "money-link", onclick: () => { saveWayOut(old.session, name, `-${old.session.status.operator}`); old.saved(); } }, "Save that session's file"),
-    link("https://flyby.network/leave/", "How to use it"),
-    ...(old.isWhole ? [] : ["This browser doesn't know all of that session's tokens, so the file doesn't name them all."]),
-  ]);
+  const sumsOf = (sums: Purse["due"] = []) => sums.map(({ sum, symbol }) => amountOf(sum, symbol)).join(" and ");
+  const file = (old: Purse, seed?: Uint8Array<ArrayBuffer>) => [
+    el("button", { type: "button", className: "money-link", onclick: () => {
+      saveWayOut(old.session, name, `-${old.session.status.operator}${seed ? "-older" : ""}`, seed);
+      if (!seed) old.saved();
+    } }, "Save that session's file"), " ", link("https://flyby.network/leave/", "How to use it"),
+    ...(old.isWhole ? [] : [" This browser doesn't know all of that session's tokens. The file doesn't name them all, and there may be more for you."]),
+  ];
+  /** What an earlier session still has for them, over the lines of what is open there. */
+  function linesOf(old: Purse) {
+    const { due, older } = old, counts = (text: string) => `The hub ${text} for you from an earlier session, as of its last results. `;
+    if (!due) return [el("li", {}, "Stellar hasn't said yet what an earlier session still has for you. This page goes on asking. ", ...(old.canLeave ? file(old) : []))];
+    if (!old.canLeave) return [];
+    return [
+      ...(due.length ? [el("li", {}, counts(`still counts ${sumsOf(due)}`), "You can take it out with that session's file. ", ...file(old))] : old.listed || !old.isWhole ? [el("li", {}, counts("counts nothing more"), ...file(old))] : []),
+      ...older.map(({ seed, sums }) => el("li", {}, counts(`still counts ${sumsOf(sums)}`), "You had that under keys from before, so it has a file of its own. ", ...file(old, seed))),
+    ];
+  }
   function drawMoves() {
+    if (dialog.open) purse.lookBefore();
     const first = purse.coins.find(({ symbol }) => symbol === coins[0])!;
     // While one is being added, the panel tells how far it is.
     const coming = [...purse.coins.map((one) => [one, isBusy && way === "Add money" && one === coin ? 0n : purse.coming(one)] as const), [first, comes()] as const].filter(([, sum]) => sum);
     /** What the panel says of one right now isn't said again beside it. */
     const all = purse.all.filter((out) => !purse.from(out) || !hasEnd(out) || out.isOver), said = all.find((out) => status.textContent === endOf(out));
     const { lost } = purse;
-    const text = [...coming.map(([{ symbol }, sum]) => `${sum} ${symbol}`), JSON.stringify(all.map((out) => [out, purse.isLost(out), isWaiting(out), onWay(out), purse.isUnkept(out)])), said?.id, ...lost.map(({ place }) => place), ...purse.before.map((old) => `${old.canLeave} ${old.hasFile}`)].join();
+    const text = [...coming.map(([{ symbol }, sum]) => `${sum} ${symbol}`), JSON.stringify(all.map((out) => [out, purse.isLost(out), isWaiting(out), onWay(out), purse.isUnkept(out)])), said?.id, ...lost.map(({ place }) => place), ...purse.before.map((old) => `${old.canLeave} ${old.hasFile} ${old.due && [old.due, ...old.older.map(({ sums }) => sums)].map(sumsOf)}`)].join();
     if (moves.dataset.now === text) return;
     moves.dataset.now = text;
-    moves.replaceChildren(...coming.map(([{ symbol }, sum]) => el("li", {}, `You approved ${amountOf(sum, symbol)} from Stellar. It isn't here yet.`)), ...all.map((out) => {
+    moves.replaceChildren(...coming.map(([{ symbol }, sum]) => el("li", {}, `You approved ${amountOf(sum, symbol)} from Stellar. It isn't here yet.`)), ...all.filter((out) => !purse.from(out)).map(row), ...purse.before.flatMap((old) => [...linesOf(old), ...all.filter((out) => purse.from(out) === old).map(row), ...lost.filter((one) => one.old === old).map(lostRow)]));
+    function row(out: Out) {
       const to = toOf(out), old = purse.from(out), isNameless = !!old && !hasEnd(out) && !purse.tokenOf(out);
-      const says = out.id === said?.id ? `${sumOf(out)} to ${to}. ` : out.isPaid ? `${sumOf(out)} arrived at ${to}. ` : out.isBack ? `${sumOf(out)} to ${to} wasn't sent. ` : out.isOver ? `${sumOf(out)} to ${to}: ${neverPaid(!!old)} ` : out.total ? isNameless ? `${sumOf(out)} left for ${to} in an earlier session. This browser can't tell which token that was, so we can't look up whether it arrived. Look at the account${mayGo(old) ? ", and remove this once you know" : ""}. ` : isWaiting(out) ? `${sumOf(out)} ${waits(out)} ` : `${sumOf(out)} ${onWay(out)} `
-        : purse.isLost(out) ? `${sumOf(out)} to ${to}: ${out.isGone ? "it is older than this session keeps, so " : ""}we can't tell whether it went out. Look at the account${mayGo(old) ? ", and remove this once you know" : ""}. ` : `${sumOf(out)} to ${to}: looking up whether it went out. `;
+      // A file that doesn't name its token can't get it out.
+      const goes = mayGo(old) && (!isNameless || old!.canLeave === false);
+      const says = out.id === said?.id ? `${sumOf(out)} to ${to}. ` : out.isPaid ? `${sumOf(out)} arrived at ${to}. ` : out.isBack ? `${sumOf(out)} to ${to} wasn't sent. ` : out.isOver ? `${sumOf(out)} to ${to}: ${neverPaid(!!old)} ` : out.total ? isNameless ? `${sumOf(out)} left for ${to} in an earlier session. This browser can't tell which token that was, so we can't look up whether it arrived. Look at the account${goes ? ", and remove this once you know" : ""}. ` : isWaiting(out) ? `${sumOf(out)} ${waits(out)} ` : `${sumOf(out)} ${onWay(out)} `
+        : purse.isLost(out) ? `${sumOf(out)} to ${to}: ${out.isGone ? "it is older than this session keeps, so " : ""}we can't tell whether it went out. Look at the account${goes ? ", and remove this once you know" : ""}. ` : `${sumOf(out)} to ${to}: looking up whether it went out. `;
       const unkept = purse.isUnkept(out) && !hasEnd(out) ? "This browser has no room to keep this line, so it's gone once you reload or close the page. What was sent arrives all the same. " : "";
       const look: (string | Node)[] = !isTestnet || !(out.isPaid || purse.isLost(out) || isNameless) ? [] : [out.tx ? link(txPage(out.tx), "See the transaction") : link(pageOf(out.to), "See the account")];
       if (isWaiting(out) && out.to !== me.account) look.push(link(pageOf(out.to), "See the account"));
@@ -284,15 +300,15 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
         if (waiting.has(keyOf(out))) return { text: "Stellar doesn't show yet that your account can take it. If that stays so, whoever issues this coin has to allow your account first." };
         return { text: `Your account can take it now. ${purse.from(out) ? "It arrives if that earlier session still pays out." : late(out.symbol)?.text ?? "What waits arrives within ten minutes."}` };
       }) }, "Let my account take it"));
-      if (old) look.push(...file(old, !out.isOver));
-      if (mayGo(old) && (old || purse.isLost(out))) look.push(remove(`${sumOf(out)} to ${to}`, () => purse.dismiss(out.id)));
+      if (goes && (old || purse.isLost(out))) look.push(remove(`${sumOf(out)} to ${to}`, () => purse.dismiss(out.id)));
       const when = new Date(out.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
       return el("li", {}, `${when} `, says, unkept, ...look.flatMap((one) => [one, " "]));
-    }), ...lost.map(({ symbol, sum, place, old, isNamed }) => {
+    }
+    function lostRow({ symbol, sum, place, old, isNamed }: (typeof lost)[number]) {
       const goes = mayGo(old) && (isNamed || old.canLeave === false);
       return el("li", {}, `You approved ${amountOf(sum, symbol)} from Stellar in an earlier session, and we can't tell whether it was taken. Look at your account${goes ? ", and remove this once you know" : ""}. `,
-        ...(isNamed ? file(old, true) : []).flatMap((one) => [one, " "]), ...(goes ? [remove(`${amountOf(sum, symbol)} from Stellar`, () => purse.forget(place))] : []));
-    }));
+        ...(goes ? [remove(`${amountOf(sum, symbol)} from Stellar`, () => purse.forget(place))] : []));
+    }
   }
 
   /** Reads what they have here. */
@@ -620,16 +636,20 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
   addEventListener("storage", follow);
   document.addEventListener("visibilitychange", () => {
     purse.tellEnds();
+    // They may have taken it out on the page for that.
+    if (dialog.open && !document.hidden) purse.lookBefore(true);
     catchUp();
   });
   // After a turn, as what it calls may come further down in the app's page.
   setTimeout(follow);
-  signIn.alsoStays(() => [
+  signIn.alsoStays(() => (purse.lookBefore(), [
     ...purse.coins.map((one) => [one, purse.coming(one)] as const).filter(([, sum]) => sum).map(([{ symbol }, sum]) => `${amountOf(sum, symbol)} on its way`),
     ...purse.lost.map(({ symbol, sum }) => `${amountOf(sum, symbol)} that you approved in an earlier session`),
+    ...purse.before.flatMap(({ due = [], older }) => [due, ...older.map(({ sums }) => sums)]).filter(({ length }) => length).map((sums) => `${sumsOf(sums)} left in an earlier session`),
+    ...(purse.before.some(({ due }) => !due) ? ["anything that you still have in an earlier session, which Stellar hasn't told us yet,"] : []),
     // What only this account's key gets out. The rest Stellar pays whoever is logged in.
     ...purse.all.filter((out) => isUnknown(out) || out.isOver || (purse.from(out) && !hasEnd(out))).map((out) => `a withdrawal of ${sumOf(out)} that ${isUnknown(out) ? "has no answer yet" : "isn't paid yet"}`),
-  ].join(" and ") || undefined);
+  ].join(" and ") || undefined));
 
   async function open(to: Way = "Withdraw") {
     try {
@@ -651,6 +671,7 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     isMissed = false;
     // What ends from here on is said in the panel, beside what was missed.
     dialog.showModal();
+    purse.lookBefore(true);
     follow();
     draw();
     title.focus();
