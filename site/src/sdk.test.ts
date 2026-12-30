@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { isBuiltin } from "node:module";
 import type { AddressInfo } from "node:net";
@@ -340,9 +340,10 @@ test("nothing is made in a folder where its contracts couldn't build, nor from a
   }
   const empty = join(at, "empty");
   mkdirSync(empty);
-  chmodSync(empty, 0o555);
+  // Root can write in any folder, but nobody makes one where a link to nowhere is.
+  symlinkSync("nowhere", join(empty, "garden"));
   assert.equal(make(empty, "garden"), "You can't make a folder here. Go to one that is yours\n");
-  chmodSync(empty, 0o755);
+  unlinkSync(join(empty, "garden"));
   for (const words of [["is-odd"], ["--from", "dice"], ["flyby-sdk.tgz"], ["https://example.com/other.tgz"], ["https://flyby.network/flyby-sdk.tgz", "is-odd"]]) assert.match(make(empty, "garden", ...words), /^It takes only a name: npx /, words.join(" "));
   assert.deepEqual(readdirSync(empty), []);
 });
