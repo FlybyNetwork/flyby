@@ -1,7 +1,8 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
-/** What the node says when a block lands while it runs a view, or between its choice of the view's time and the view. */
-const TORN = /retry the view|simulation could not complete|kSyscallErrorCodeInvalidSyscallInput/;
+/** What the node says when a block lands while it runs a view, or between its choice of the view's time and the view. Of several
+ * views in one request it then says that they exceed its limits, as it does when their answers are too large. */
+const TORN = /retry the view|simulation could not complete|kSyscallErrorCodeInvalidSyscallInput|simulation batch exceeds backend limits/;
 /** Whether its answer says so, in the error's `message`. That has words of the engine alone, while `id` and the error's `data`
  * repeat what the caller wrote. */
 export const isTorn = (answer: string) => TORN.test(answer) && TORN.test(JSON.parse(answer).error?.message);

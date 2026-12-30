@@ -26,6 +26,7 @@ test("an answer is broken off if the engine's error says so, whatever its caller
   const answer = (more: object, id: unknown = 1) => JSON.stringify({ jsonrpc: "2.0", id, ...more });
   assert(isTorn(answer({ error: { code: -32602, message: "invalid params: simulation refused: SyscallErrorCode::kSyscallErrorCodeInvalidSyscallInput", data: { kind: "invalidParams" } } })));
   assert(isTorn(answer({ error: { code: -32050, message: "backend unavailable: hogd-dev ViewGateway: blocks committed during the view and its retry; retry the view", data: { kind: "backendUnavailable" } } })));
+  assert(isTorn(answer({ error: { code: -32602, message: "invalid params: simulation batch exceeds backend limits", data: { kind: "invalidParams" } } })));
   assert(!isTorn(answer({ result: "read" }, "retry the view")));
   assert(!isTorn(answer({ error: { code: -32602, message: "no such contract" } }, "retry the view")));
   // The engine repeats what it doesn't know.
