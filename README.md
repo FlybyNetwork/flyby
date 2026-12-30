@@ -43,6 +43,7 @@ Others have built on Flyby too:
 - [Plinko](https://flyby-plinko.vercel.app) by craddy89: Plinko for one player, with test points ([code](https://github.com/craddy89/flyby-plinko))
 - [The Last Egg](https://the-last-egg-flyby.vercel.app/) by idareyousmile: everyone taps one shared egg, and Flyby's random numbers decide which tap breaks it ([code](https://github.com/idareyousmile/The-Last-Egg))
 - [Agent Arena](https://zip-vs-bastion.vercel.app) by mxn-11: a fighting game between two computer fighters, where the contract on the session works out every move and every hit ([code](https://github.com/mxn-11/agent-arena))
+- [Pull the Cord](https://pullthecord-flyby.vercel.app) by orjinameh: a game where a thief takes coins from a safe and the owner pulls a cord to catch them ([code](https://github.com/orjinameh/pull-the-cord))
 
 These are their own projects, on our public session. We don't check them or run their pages.
 
