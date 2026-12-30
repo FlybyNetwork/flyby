@@ -1,9 +1,9 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { release } from "node:os";
-import { join } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 import { text } from "node:stream/consumers";
 import { THRUPUT } from "./version.ts";
 
@@ -45,37 +45,48 @@ const read = (file: string) => {
 
 /** What a command says. It's in a group of its own, as a Ctrl-C is for this program to hear, and it ends with this program. */
 export async function ask(command: string, args: string[], { cwd, input, signal }: { cwd?: string; input?: Uint8Array; signal?: AbortSignal } = {}) {
-  const child = spawn(command, args, { cwd, signal, detached: true, stdio: ["pipe", "pipe", "ignore"] });
+  const child = spawn(command, args, { cwd, signal, detached: true, stdio: "pipe" });
   const end = () => void child.kill("SIGKILL");
   process.once("exit", end);
   // It may end before it has read all.
   child.stdin.on("error", () => {}).end(input);
   try {
-    const [said, [code]] = await Promise.all([text(child.stdout), once(child, "close")]);
-    if (code !== 0) throw new Error(`${command} ended with ${code}`);
+    const [said, wrong, [code, by]] = await Promise.all([text(child.stdout), text(child.stderr), once(child, "close")]);
+    if (code !== 0) throw new Error(wrong.trim() || `it ended with ${code ?? by}`);
     return said;
   } finally {
     process.off("exit", end);
   }
 }
 
-/** What an engine's program says of its version. Asked twice if need be, as a full computer may end one that is sound. */
-export const versionOf = (file: string) => ask(file, ["--version"]).catch(() => ask(file, ["--version"]));
+/** The folders where a command is looked for. */
+export const onPath = () => (process.env.PATH ?? "").split(delimiter).filter(Boolean).map((dir) => resolve(dir));
 
-/** Whether all files of the build in this folder are there, and it runs here. */
-export async function works(dir: string) {
+/** Says of an engine's program that is there that it doesn't start, and why. */
+export class Stuck extends Error {}
+/** What an engine's program says of its version. Asked twice if need be, as a full computer may end one that is sound. */
+export const versionOf = (file: string) => ask(file, ["--version"]).catch(() => ask(file, ["--version"])).catch((e) => {
+  const isThere = e.code !== "ENOENT" || ["/", ...onPath()].some((dir) => existsSync(resolve(dir, file)));
+  throw isThere ? new Stuck(`${file} doesn't start: ${e.code === "ENOENT" ? "its loader or a library is missing" : e.message}`) : e;
+});
+/** The same, or nothing if it isn't there or doesn't start. `stuck` gets the reason then. */
+export const saysOf = async (file: string, stuck: string[]) => existsSync(file) ? (await versionOf(file).catch((e) => void stuck.push(e.message)))?.trim() ?? "" : "";
+
+/** Whether all files of the build in this folder are there, and it runs here. `stuck` gets the reason if one doesn't start. */
+export async function works(dir: string, stuck: string[] = []) {
   try {
     const has = new Set(listOf(dir).trimEnd().split("\n"));
     if (!readFileSync(join(dir, LIST), "utf8").trimEnd().split("\n").every((one) => has.has(one))) return false;
     await versionOf(join(dir, "hog-devnode"));
     return (await versionOf(join(dir, "thruput"))).includes(` ${THRUPUT} `);
-  } catch {
+  } catch (e) {
+    if (e instanceof Stuck) stuck.push(e.message);
     return false;
   }
 }
 
 /** Whether `ourBuild` has something to give, or to try. */
-export const hasBuild = (tools: string, dir = folderIn(tools)) => !!dir && read(markOf(dir)) !== release();
+export const hasBuild = (tools: string, dir = folderIn(tools)) => !!dir && !read(markOf(dir))?.startsWith(release());
 
 /** The folder with our build of the engine, fetched once, and again if it's damaged. Nothing if there is none for this system or it can't be had. */
 export async function ourBuild(tools: string, say: (text: string) => void, { from = FROM, build = BUILDS[system()], quietMs = QUIET_MS, signal }: { from?: string; build?: (typeof BUILDS)[string]; quietMs?: number; signal?: AbortSignal } = {}) {
@@ -84,14 +95,15 @@ export async function ourBuild(tools: string, say: (text: string) => void, { fro
   const dir = folderIn(tools, build)!;
   if (await works(dir)) return dir;
   const mark = markOf(dir);
-  const fails = () => void say(`Our build of the engine doesn't run on this computer. Going on without it. To try it once more, delete ${mark}`);
-  if (read(mark) === release()) return fails();
+  const fails = () => void say(`Our build of the engine doesn't run on this computer${read(mark)!.slice(release().length)}. Going on without it. To try it once more, delete ${mark}`);
+  if (read(mark)?.startsWith(release())) return fails();
   const drop = () => rmSync(dir, { recursive: true, force: true });
   say(`Fetching Thruput's engine with our patches (${mb} MB, once). They're in engine-patches. \`npm start -- --release\` takes Thruput's own release.`);
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(new Error("no answer")), quietMs);
   let part: string | undefined;
   let runs = false;
+  const stuck: string[] = [];
   const clear = () => part && rmSync(part, { recursive: true, force: true });
   process.once("exit", clear);
   try {
@@ -111,7 +123,7 @@ export async function ourBuild(tools: string, say: (text: string) => void, { fro
     await ask("tar", ["-xzf", "-"], { cwd: part, input: archive, signal });
     writeFileSync(join(part, LIST), listOf(part));
     // Asked of these files, as another start may put its own there at any moment.
-    runs = await works(part);
+    runs = await works(part, stuck);
     if (runs && !(await works(dir))) {
       drop();
       renameSync(part, dir);
@@ -129,6 +141,6 @@ export async function ourBuild(tools: string, say: (text: string) => void, { fro
   signal?.throwIfAborted();
   if (runs) return dir;
   drop();
-  writeFileSync(mark, release());
+  writeFileSync(mark, release() + stuck.map((one) => `, as its ${one.slice(part!.length + 1)}`).join(""));
   return fails();
 }

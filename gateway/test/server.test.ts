@@ -1572,6 +1572,9 @@ test("while the blocks wait for the computer's clock, only what brings money out
 
 test("whoever rents a range of addresses may log four callers' worth, whatever each of them logs", async (t) => {
   const engine = await loud(t, 9728);
+  // No time passes, as room comes back with it, and more of it on a slow computer.
+  const at = performance.now();
+  t.mock.method(performance, "now", () => at);
   let sent = 0;
   for (let i = 0; i < 150; i++) if ((await engine.send(`2001:db8:5:${i}::1`, { logs: "megabyte" })) === 200) sent++;
   assert(sent >= 35 && sent <= 70, `${sent} megabytes`);
