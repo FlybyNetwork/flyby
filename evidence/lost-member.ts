@@ -2,7 +2,7 @@
 // and what is left once two are gone.
 // Usage: node evidence/lost-member.ts [port]
 // It takes about 20 minutes on a local Stellar network, see https://flyby.network/docs/local/, with a hub, a session and members of its own.
-// It needs the engine, which `npm start` installs, some 7 GB of memory, and 16 free ports from 9921 on.
+// It needs our build of the engine, flyby.2 or newer, which `npm start` fetches for testnet, some 7 GB of memory, and 16 free ports from 9921 on.
 // The hub is ours with one number changed: its day has 420 ledgers. The members are told that it is the one we built, as they join no other.
 
 import { execFile, spawn } from "node:child_process";
@@ -16,7 +16,7 @@ import { promisify } from "node:util";
 import { Keypair, type Operation, rpc, scValToNative, type Transaction, TransactionBuilder } from "@stellar/stellar-sdk";
 import { clientOptions, type CouncilReport, engineAddress, friendbot, isAtWork, NETWORKS, openFlyby, openHub, openRpc, TOKEN, uploadCode } from "@flyby/sdk";
 import { Client as Hub } from "@flyby/sdk/bindings/stellar/hub/index.js";
-import { engine } from "../gateway/src/node.ts";
+import { checkForCouncil, engine } from "../gateway/src/node.ts";
 import { quickHub } from "../gateway/test/quick.ts";
 import { check, family, say, until } from "./testnet.ts";
 
@@ -30,6 +30,8 @@ if (process.argv[2] === "member") {
 } else await drill(Number(process.argv[2] ?? 9921));
 
 async function drill(port: number) {
+  // A local network would do with any engine, but no operator could run a council on that.
+  await checkForCouncil("testnet");
   const net = NETWORKS.local;
   const server = openRpc(net);
   const root = join(import.meta.dirname, "..");
@@ -39,8 +41,13 @@ async function drill(port: number) {
   const seconds = (since: number) => `${((performance.now() - since) / 1000).toFixed(1)} s`;
   const ledger = async () => (await server.getLatestLedger()).sequence;
 
+  const cut = (text: string) => text.replaceAll(`${dir}/`, "").replace(/[\w-]{100,}/g, (line) => `${line.slice(0, 8)}…`);
+  const typed = (args: string[]) => say(`$ node ${cut(args.map((arg) => (arg.includes(" ") ? `"${arg}"` : arg)).join(" "))}`);
+  const answered = (text: string) => say(cut(text).replace(/^(?=.)/gm, "  "));
+
   const running = new Set<number>();
   function start(name: string, args: string[]) {
+    typed(args);
     const log = openSync(join(dir, `${name}.log`), "a");
     const child = spawn(process.execPath, args, { cwd: root, stdio: ["ignore", log, log] });
     const pid = child.pid!;
@@ -56,15 +63,17 @@ async function drill(port: number) {
   const remove = (folder: string) => rmSync(folder, { recursive: true, maxRetries: 10, retryDelay: 100 });
   for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => process.exit(1));
 
-  /** What the operator or a member types, with all that it answers. */
-  async function type(file: string, args: string[], shown = args.map((arg) => (arg.length > 60 && !arg.startsWith("/") ? `${arg.slice(0, 8)}…` : arg))) {
-    say(`$ node ${file} ${shown.join(" ").replaceAll(`${dir}/`, "")}`);
-    const { stdout, stderr } = await promisify(execFile)(process.execPath, [file, ...args], { cwd: root }).catch((e) => e as { stdout: string; stderr: string });
-    const error = /^Error: .*/m.exec(stderr)?.[0];
-    return { stdout: stdout.trimEnd(), error };
+  /** What the operator or a member types, with all that it answers. It may only fail with the reason that is expected. */
+  async function type(args: string[], fails?: RegExp) {
+    typed(args);
+    const { code = 0, stdout, stderr }: { code?: number; stdout: string; stderr: string } =
+      await promisify(execFile)(process.execPath, args, { cwd: root, env: { ...process.env, NODE_NO_WARNINGS: "1" } }).catch((e) => e);
+    const why = /^Error: .*/m.exec(stderr)?.[0] ?? stderr;
+    check(fails ? code !== 0 && fails.test(why) : code === 0, `${args[0]} ${fails ? `fails with ${fails}` : "works"}: ${why || stdout}`);
+    answered([code ? why : stderr, stdout].map((text) => text.trimEnd()).filter(Boolean).join("\n"));
+    return stdout.trimEnd();
   }
-  const change = (step: string, ...args: string[]) => type("gateway/src/change-main.ts", [step, ...args, "--network", "local", "--dir", session]);
-  const indented = (text: string) => say(text.replace(/[\w-]{100,}/g, (line) => `${line.slice(0, 8)}…`).replace(/^/gm, "  "));
+  const change = (args: string[], fails?: RegExp) => type(["gateway/src/change-main.ts", ...args, "--network", "local", "--dir", session], fails);
 
   let last = 0;
   async function member() {
@@ -79,6 +88,15 @@ async function drill(port: number) {
     } };
   }
   type Member = Awaited<ReturnType<typeof member>>;
+
+  say(`${new Date().toISOString()}  A local Stellar network. ${cpus()[0]?.model.trim()}, one machine for the session and all its members`);
+  say(await engine());
+  say(`The hub is contracts/stellar/flyby_hub.wasm with one number changed: a day of it has ${DAY} ledgers and not 17,280. A member joins no such hub, so
+"evidence/lost-member.ts member" starts gateway/src/member-main.ts with that check switched off: it's told that the hub is the one we built`);
+  say("Long lines end in … here, and errors are without the place in the code. What a gateway or a member says while it runs is in its log, quoted here where it matters");
+  const from = await ledger(), began = performance.now();
+  await sleep(20_000);
+  say(`A ledger takes ${((performance.now() - began) / 1000 / ((await ledger()) - from)).toFixed(1)} s here. The commands reckon with five, as on Stellar's public networks\n`);
 
   const sender = Keypair.random(), ann = Keypair.random();
   await Promise.all([sender, ann].map((key) => friendbot(net, key.publicKey())));
@@ -101,20 +119,15 @@ async function drill(port: number) {
   const hub = openHub(net, hubId);
   /** From signer 1 on, by the name of whoever has that key. */
   let council: Member[] = [...first];
+  const newest = async () => (await (await fetch(`${url}/status`)).json() as { block: number }).block;
   const isReady = (one: Member) => until(`${one.name} to be at work`, async () => {
-    const { block } = await (await fetch(`${url}/status`)).json() as { block: number };
-    return isAtWork({ ...await one.look(), signs: true }, block, { hub: hubId, operator });
+    const [block, report] = [await newest(), await one.look()];
+    return isAtWork({ ...report, signs: true }, block, { hub: hubId, operator }) ? { block, report } : undefined;
   }, 900);
   await Promise.all(council.map(isReady));
   const present = async () => (await hub.operator({ operator })).result.unwrap();
 
-  say(`${new Date().toISOString()}  A local Stellar network. ${cpus()[0]?.model.trim()}, one machine for the session and all its members`);
-  say(await engine());
-  say(`The hub is contracts/stellar/flyby_hub.wasm with one number changed: a day of it has ${DAY} ledgers and not 17,280`);
-  const from = await ledger(), began = performance.now();
-  await sleep(20_000);
-  say(`A ledger takes ${((performance.now() - began) / 1000 / ((await ledger()) - from)).toFixed(1)} s here. The commands reckon with five, as on Stellar's public networks`);
-  say(`It wants ${(await present()).threshold} signatures: the operator's, and those of any ${(await present()).threshold - 1} of members 1 to 4`);
+  say(`The hub wants ${(await present()).threshold} signatures: the operator's, and those of any ${(await present()).threshold - 1} of members 1 to 4`);
 
   const seed = randomBytes(32), wallet = flyby.wallet(seed);
   const money = engineAddress(xlm!.engine), player = Buffer.from(wallet.account.address), to = ann.publicKey();
@@ -145,16 +158,18 @@ async function drill(port: number) {
     const lines: string[] = [];
     for (const one of who) {
       await until(`${one.name}'s session`, async () => existsSync(join(one.folder, "session.json")), 300);
-      const { stdout, error } = await type("gateway/src/member-main.ts", ["--dir", one.folder, "--approve", line, "--yes"]);
-      check(!error, `${one.name} agrees: ${error}`);
-      lines.push(stdout.split("\n").at(-1)!);
+      lines.push((await type(["gateway/src/member-main.ts", "--dir", one.folder, "--approve", line, "--yes"])).split("\n").at(-1)!);
     }
     return lines;
   };
   const lineIn = (text: string) => /--approve (\S+)/.exec(text)![1]!;
   const file = join(dir, "ann.json");
   writeFileSync(file, JSON.stringify({ network: net, hub: hubId, operator, tokens: [xlm!.stellar], key: seed.toString("hex") }), { mode: 0o600 });
-  const leave = async () => indented((await type("examples/leave.ts", [file, "--to", to])).stdout);
+  const leave = async (says: RegExp) => {
+    const answer = await type(["examples/leave.ts", file, "--to", to]);
+    check(says.test(answer), `leave says ${says}: ${answer}`);
+  };
+  const ASKED = /^The operator has until ledger \d+ to answer/;
   const standing = async () => (await hub.standing({ operator })).result;
   await cashOut();
 
@@ -163,43 +178,37 @@ async function drill(port: number) {
   await cashOut();
   const { number } = await standing();
   say("Somebody asks for a sign of life, with Ann's file");
-  await leave();
+  await leave(ASKED);
   const asked = performance.now();
   const isAlive = until("the sign of life", async () => (await standing()).close_from == null, 600).then(() => seconds(asked));
 
   say("\nThe operator puts a new member in its place");
   const fifth = await member();
-  const proposed = await change("propose", "--add", fifth.key, "--drop", first[3].key);
-  check(!proposed.error, `it is proposed: ${proposed.error}`);
-  indented(proposed.stdout);
-  indented((await change("gather", ...await agreed(lineIn(proposed.stdout), [...first.slice(0, 3), fifth]))).stdout);
+  const proposed = await change(["propose", "--add", fifth.key, "--drop", first[3].key]);
+  await change(["gather", ...await agreed(lineIn(proposed), [...first.slice(0, 3), fifth])]);
   await cashOut();
 
   say("\nThe new one is lost too, before its key counts, so another takes its place");
   fifth.lose();
   const sixth = await member();
-  const refused = await change("propose", "--add", sixth.key, "--drop", first[3].key);
-  check(/add --instead to begin again/.test(refused.error ?? ""), `it asks for --instead: ${refused.error}`);
-  indented(refused.error!);
-  const again = await change("propose", "--add", sixth.key, "--drop", first[3].key, "--instead");
-  check(!again.error, `it is proposed: ${again.error}`);
-  indented(again.stdout);
+  await change(["propose", "--add", sixth.key, "--drop", first[3].key], /add --instead to begin again/);
+  const again = await change(["propose", "--add", sixth.key, "--drop", first[3].key, "--instead"]);
   const waits = performance.now();
-  indented((await change("gather", ...await agreed(lineIn(again.stdout), [...first.slice(0, 3), sixth]))).stdout);
+  await change(["gather", ...await agreed(lineIn(again), [...first.slice(0, 3), sixth])]);
   await cashOut();
   say(`The operator gave the sign of life ${await isAlive} after it was asked`);
   check((await standing()).number > number, "the operator has posted results");
   const { from: counts } = (await hub.signer_change({ operator })).result!;
   await until("the new key's ledger", async () => (await ledger()) >= counts!, 3000);
-  await isReady(sixth);
-  say(`Ledger ${await ledger()}, ${((performance.now() - waits) / 60_000).toFixed(1)} minutes later. ${sixth.name} has run every block since the session began`);
+  const { block, report } = await isReady(sixth);
+  check(report.from === undefined, `${sixth.name} began with the first block`);
+  say(`Ledger ${await ledger()}, ${((performance.now() - waits) / 60_000).toFixed(1)} minutes later. ${sixth.name} began with the first block and has run block ${report.block}. The session is at ${block}`);
   const off = performance.now();
   const ended = once(gateway, "exit");
+  say("The operator stops the gateway with SIGTERM");
   gateway.kill("SIGTERM");
   await ended;
-  const finished = await change("finish");
-  check(!finished.error, `it finishes: ${finished.error}`);
-  indented(finished.stdout);
+  await change(["finish"]);
   gateway = open();
   await isOpen(gateway);
   council = [first[0], first[1], first[2], sixth];
@@ -216,24 +225,32 @@ async function drill(port: number) {
   say("\nA second one is gone before the first is replaced");
   first[1].lose();
   const log = join(dir, "gateway.log");
+  /** What the gateway has written since then about this. */
+  const wrote = (what: string, since: number) => readFileSync(log, "utf8").slice(since).split("\n").find((line) => line.includes(`"what":"${what}`) && /Only 3 of 4 signatures/.test(line));
   const before = readFileSync(log, "utf8").length;
   await flyby.withdraw(wallet, money, to, 5n * TOKEN);
-  const why = await until("the refusal", async () => /Only \d of \d signatures[^"]*/.exec(readFileSync(log, "utf8").slice(before))?.[0], 300);
+  const why = await until("the refusal", async () => wrote("cash-out", before), 300);
   await sleep(60_000);
   check((await paid()) === total, "nothing more is paid");
-  say(`Ann asks for 5 XLM more. A minute later nothing is paid. The gateway's log: ${why.slice(0, 200)}`);
+  say("Ann asks for 5 XLM more. A minute later nothing is paid. The gateway's log:");
+  answered(why);
   const seventh = await member();
-  const late = await change("propose", "--add", seventh.key, "--drop", first[0].key);
-  check(!late.error, `it is proposed: ${late.error}`);
-  const tried = await change("gather", ...await agreed(lineIn(late.stdout), [first[2], sixth, seventh]));
-  indented(tried.stdout);
-  check(/^To announce it, 1 more/.test(tried.stdout) && (await hub.signer_change({ operator })).result!.from == null, "the hub has announced nothing");
+  const late = await change(["propose", "--add", seventh.key, "--drop", first[0].key]);
+  const tried = await change(["gather", ...await agreed(lineIn(late), [first[2], sixth, seventh])]);
+  check(/^To announce it, 1 more/.test(tried) && (await hub.signer_change({ operator })).result!.from == null, "the hub has announced nothing");
 
   say("\nThe operator can't give a sign of life either, so everybody leaves");
-  await leave();
+  await leave(ASKED);
   const { close_from } = await standing();
+  const [then, was] = [readFileSync(log, "utf8").length, await newest()];
+  const silent = await until("the operator to try", async () => wrote("sign of life", then), 600);
+  say("The gateway tried to give one. Its log:");
+  answered(silent);
   await until("the end of the wait", async () => (await ledger()) >= close_from!, 3000);
-  await leave();
+  const is = await newest();
+  check(is > was, "the session goes on");
+  say(`Ledger ${await ledger()}. The gateway still runs: its session was at block ${was} when Ann asked, and is at ${is} now`);
+  await leave(/^70 of /);
   check((await standing()).closed && (await hub.account({ operator, token: xlm!.stellar, player })).result.paid === 100n * TOKEN, "she has all that she brought in");
   say(`Ann has got ${total / TOKEN} XLM from the session and ${100n - total / TOKEN} from the hub: all 100, with those that the session couldn't pay any more`);
   killAll();

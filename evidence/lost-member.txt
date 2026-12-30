@@ -1,102 +1,202 @@
-2026-12-30T21:37:56.891Z  A local Stellar network. Apple M1 Max, one machine for the session and all its members
-Engine: thruput 0.49.1 (commit e68283df) with hog-devnode 0.1.38-rc.2
-The hub is contracts/stellar/flyby_hub.wasm with one number changed: a day of it has 420 ledgers and not 17,280
+2026-12-30T22:29:03.790Z  A local Stellar network. Apple M1 Max, one machine for the session and all its members
+Engine: thruput 0.49.1 (commit e68283df) flyby.3 with hog-devnode 0.1.38-rc.2
+The hub is contracts/stellar/flyby_hub.wasm with one number changed: a day of it has 420 ledgers and not 17,280. A member joins no such hub, so
+"evidence/lost-member.ts member" starts gateway/src/member-main.ts with that check switched off: it's told that the hub is the one we built
+Long lines end in … here, and errors are without the place in the code. What a gateway or a member says while it runs is in its log, quoted here where it matters
 A ledger takes 1.0 s here. The commands reckon with five, as on Stellar's public networks
-It wants 4 signatures: the operator's, and those of any 3 of members 1 to 4
+
+$ node evidence/lost-member.ts member --network local --session http://127.0.0.1:9921 --dir member-1 --port 9923 --name "member 1"
+$ node evidence/lost-member.ts member --network local --session http://127.0.0.1:9921 --dir member-2 --port 9925 --name "member 2"
+$ node evidence/lost-member.ts member --network local --session http://127.0.0.1:9921 --dir member-3 --port 9927 --name "member 3"
+$ node evidence/lost-member.ts member --network local --session http://127.0.0.1:9921 --dir member-4 --port 9929 --name "member 4"
+$ node gateway/src/main.ts --network local --hub CCYGMJ7UORJUEPWDGS6N56JKQ4K2KZ3KLUKHHERWULV6Y7M2FC3RP3ZD --dir session --port 9921 --block-ms 100 --council GDWW7AZDUOP5ZDZYNXYJSQL7BVNUBSQUWA6XIPJPAEWD6NXTD5VPNA3F,GC4YCA6T4OZIFO7KAXSJO5MIOQYYER7GW3LAX52FZQRJMUONIYGGO2QZ,GC44TYJ4J3MEHPG75CYNFX22HYBAJKLJGPSJTR7NDWKO3RIS7NZYK2OA,GAVSAK3XB6BHI6C7XWVRVMSA5LG45SGRVF5EMYXIULKK6ETX7WRDS7P4
+The hub wants 4 signatures: the operator's, and those of any 3 of members 1 to 4
 Ann deposits 100 XLM
-Ann takes out 5 XLM. Paid after 32.6 s, signed by the operator, member 1, member 2, member 3
+Ann takes out 5 XLM. Paid after 2.1 s, signed by the operator, member 1, member 2, member 3
 
 One of the four is gone for good
-21:38:58  member 4 is killed, and its folder with its key is deleted
-Ann takes out 5 XLM. Paid after 34.6 s, signed by the operator, member 1, member 2, member 3
+22:30:02  member 4 is killed, and its folder with its key is deleted
+Ann takes out 5 XLM. Paid after 2.2 s, signed by the operator, member 1, member 2, member 3
 Somebody asks for a sign of life, with Ann's file
-$ node examples/leave.ts ann.json --to GBQSUCKUFS3TXS7UUVUTJ2HMXMADF6UOAOSNDTUQ5NOYL3VL27AZZG2A
-  The operator has until ledger 1883 to answer, in about 1 hour. Run this again then.
+$ node examples/leave.ts ann.json --to GBVFVUCBSKA5D6PUSNPDE44ITOLLDUKC5D53G5NSFV3F4POL5CZ3CZAP
+  The operator has until ledger 1906 to answer, in about 1 hour. Run this again then.
 
 The operator puts a new member in its place
-$ node gateway/src/change-main.ts propose --add GDHTLKX7DOOVA4QLIJGVN5RYDO4BO7YNANQOHZCO7QJAW2MBSRNBOEQR --drop GCWLNYI3HY4N6AITXCN6JNZOLFSCXKK2VPM462X4A3GBGYKJYLYGO33Q --network local --dir session
-    joins   GDHTLKX7DOOVA4QLIJGVN5RYDO4BO7YNANQOHZCO7QJAW2MBSRNBOEQR
-    leaves  member 4 (GCWLNYI3HY4N6AITXCN6JNZOLFSCXKK2VPM462X4A3GBGYKJYLYGO33Q)
+$ node evidence/lost-member.ts member --network local --session http://127.0.0.1:9921 --dir member-5 --port 9931 --name "member 5"
+$ node gateway/src/change-main.ts propose --add GAYH32WD6C2TF4KRCRXYQT6KFECZN6AU6SQQU4WSOOP3H6AKESYZICLK --drop GAVSAK3XB6BHI6C7XWVRVMSA5LG45SGRVF5EMYXIULKK6ETX7WRDS7P4 --network local --dir session
+    joins   GAYH32WD6C2TF4KRCRXYQT6KFECZN6AU6SQQU4WSOOP3H6AKESYZICLK
+    leaves  GAVSAK3XB6BHI6C7XWVRVMSA5LG45SGRVF5EMYXIULKK6ETX7WRDS7P4
     Then 4 of 5 have to sign, the operator among them. Now it's 4 of 5
   Tell each of them yourself what this is about, and have them run, in the folder where they start their member:
     npm run member -- --approve eyJodWIi…
   Or with Docker:
     docker exec -it flyby-member node gateway/src/member-main.ts --dir /data --approve eyJodWIi…
   To announce it, 3 more of these have to agree:
-    GB5RP2QR244MBEGYCJZCQEOUAH3M54CAVUYNAFWWVINFYB5NYGCEJX56
-    GDIDMUHTYOB5GMMACEQKVFRRZLPZFZEJDEWDRAVMNFZU4XAI3XDCNZBW
-    GARSTUAAHPFSRNEH5ILGWY4JOYKR2WWEX7P4XK2O7TVWXXCPPOJVC7XV
-    GCWLNYI3HY4N6AITXCN6JNZOLFSCXKK2VPM462X4A3GBGYKJYLYGO33Q
+    GDWW7AZDUOP5ZDZYNXYJSQL7BVNUBSQUWA6XIPJPAEWD6NXTD5VPNA3F
+    GC4YCA6T4OZIFO7KAXSJO5MIOQYYER7GW3LAX52FZQRJMUONIYGGO2QZ
+    GC44TYJ4J3MEHPG75CYNFX22HYBAJKLJGPSJTR7NDWKO3RIS7NZYK2OA
+    GAVSAK3XB6BHI6C7XWVRVMSA5LG45SGRVF5EMYXIULKK6ETX7WRDS7P4
   Before the new keys take over, all of these have to agree:
-    GB5RP2QR244MBEGYCJZCQEOUAH3M54CAVUYNAFWWVINFYB5NYGCEJX56
-    GDIDMUHTYOB5GMMACEQKVFRRZLPZFZEJDEWDRAVMNFZU4XAI3XDCNZBW
-    GARSTUAAHPFSRNEH5ILGWY4JOYKR2WWEX7P4XK2O7TVWXXCPPOJVC7XV
-    GDHTLKX7DOOVA4QLIJGVN5RYDO4BO7YNANQOHZCO7QJAW2MBSRNBOEQR
+    GDWW7AZDUOP5ZDZYNXYJSQL7BVNUBSQUWA6XIPJPAEWD6NXTD5VPNA3F
+    GC4YCA6T4OZIFO7KAXSJO5MIOQYYER7GW3LAX52FZQRJMUONIYGGO2QZ
+    GC44TYJ4J3MEHPG75CYNFX22HYBAJKLJGPSJTR7NDWKO3RIS7NZYK2OA
+    GAYH32WD6C2TF4KRCRXYQT6KFECZN6AU6SQQU4WSOOP3H6AKESYZICLK
 $ node gateway/src/member-main.ts --dir member-1 --approve eyJodWIi… --yes
+  The operator wants to change who signs for this session:
+    joins   GAYH32WD6C2TF4KRCRXYQT6KFECZN6AU6SQQU4WSOOP3H6AKESYZICLK
+    leaves  GAVSAK3XB6BHI6C7XWVRVMSA5LG45SGRVF5EMYXIULKK6ETX7WRDS7P4
+    Then 4 of 5 have to sign, the operator among them. Now it's 4 of 5
+  Signed. Send this line back to the operator:
+  eyJrZXki…
 $ node gateway/src/member-main.ts --dir member-2 --approve eyJodWIi… --yes
+  The operator wants to change who signs for this session:
+    joins   GAYH32WD6C2TF4KRCRXYQT6KFECZN6AU6SQQU4WSOOP3H6AKESYZICLK
+    leaves  GAVSAK3XB6BHI6C7XWVRVMSA5LG45SGRVF5EMYXIULKK6ETX7WRDS7P4
+    Then 4 of 5 have to sign, the operator among them. Now it's 4 of 5
+  Signed. Send this line back to the operator:
+  eyJrZXki…
 $ node gateway/src/member-main.ts --dir member-3 --approve eyJodWIi… --yes
+  The operator wants to change who signs for this session:
+    joins   GAYH32WD6C2TF4KRCRXYQT6KFECZN6AU6SQQU4WSOOP3H6AKESYZICLK
+    leaves  GAVSAK3XB6BHI6C7XWVRVMSA5LG45SGRVF5EMYXIULKK6ETX7WRDS7P4
+    Then 4 of 5 have to sign, the operator among them. Now it's 4 of 5
+  Signed. Send this line back to the operator:
+  eyJrZXki…
 $ node gateway/src/member-main.ts --dir member-5 --approve eyJodWIi… --yes
+  The operator wants to change who signs for this session:
+    joins   GAYH32WD6C2TF4KRCRXYQT6KFECZN6AU6SQQU4WSOOP3H6AKESYZICLK
+    leaves  GAVSAK3XB6BHI6C7XWVRVMSA5LG45SGRVF5EMYXIULKK6ETX7WRDS7P4
+    Then 4 of 5 have to sign, the operator among them. Now it's 4 of 5
+  Signed. Send this line back to the operator:
+  eyJrZXki…
 $ node gateway/src/change-main.ts gather eyJrZXki… eyJrZXki… eyJrZXki… eyJrZXki… --network local --dir session
-  The hub has announced it. The new keys can take over from ledger 1895, about 2026-12-30 22:14 UTC, for six days. Then stop the gateway, run finish, and start it again
-Ann takes out 5 XLM. Paid after 22.6 s, signed by the operator, member 1, member 2, member 3
+  The hub has announced it. The new keys can take over from ledger 1915, about 2026-12-30 23:05 UTC, for six days. Then stop the gateway, run finish, and start it again
+Ann takes out 5 XLM. Paid after 2.1 s, signed by the operator, member 1, member 2, member 3
 
 The new one is lost too, before its key counts, so another takes its place
-21:40:17  member 5 is killed, and its folder with its key is deleted
-$ node gateway/src/change-main.ts propose --add GDJSAGXBRJMORCURJX4SRAWNWXXLABJDPJ274GA3DVSZXXXTSWGLEDJM --drop GCWLNYI3HY4N6AITXCN6JNZOLFSCXKK2VPM462X4A3GBGYKJYLYGO33Q --network local --dir session
+22:30:21  member 5 is killed, and its folder with its key is deleted
+$ node evidence/lost-member.ts member --network local --session http://127.0.0.1:9921 --dir member-6 --port 9933 --name "member 6"
+$ node gateway/src/change-main.ts propose --add GBJYHZHNC5PPFIVMPNMLZLVYX3RGVARJ5MQMCOXCGY5B2XUCNZ4D2U3H --drop GAVSAK3XB6BHI6C7XWVRVMSA5LG45SGRVF5EMYXIULKK6ETX7WRDS7P4 --network local --dir session
   Error: The hub has announced another change already. Go on with gather and finish, or add --instead to begin again: then everybody has to agree again, and the day starts over. With --instead alone the council stays as it is, and the announced change is cancelled
-$ node gateway/src/change-main.ts propose --add GDJSAGXBRJMORCURJX4SRAWNWXXLABJDPJ274GA3DVSZXXXTSWGLEDJM --drop GCWLNYI3HY4N6AITXCN6JNZOLFSCXKK2VPM462X4A3GBGYKJYLYGO33Q --instead --network local --dir session
-    joins   GDJSAGXBRJMORCURJX4SRAWNWXXLABJDPJ274GA3DVSZXXXTSWGLEDJM
-    leaves  member 4 (GCWLNYI3HY4N6AITXCN6JNZOLFSCXKK2VPM462X4A3GBGYKJYLYGO33Q)
+$ node gateway/src/change-main.ts propose --add GBJYHZHNC5PPFIVMPNMLZLVYX3RGVARJ5MQMCOXCGY5B2XUCNZ4D2U3H --drop GAVSAK3XB6BHI6C7XWVRVMSA5LG45SGRVF5EMYXIULKK6ETX7WRDS7P4 --instead --network local --dir session
+    joins   GBJYHZHNC5PPFIVMPNMLZLVYX3RGVARJ5MQMCOXCGY5B2XUCNZ4D2U3H
+    leaves  GAVSAK3XB6BHI6C7XWVRVMSA5LG45SGRVF5EMYXIULKK6ETX7WRDS7P4
     Then 4 of 5 have to sign, the operator among them. Now it's 4 of 5
   Tell each of them yourself what this is about, and have them run, in the folder where they start their member:
     npm run member -- --approve eyJodWIi…
   Or with Docker:
     docker exec -it flyby-member node gateway/src/member-main.ts --dir /data --approve eyJodWIi…
   To announce it, 3 more of these have to agree:
-    GB5RP2QR244MBEGYCJZCQEOUAH3M54CAVUYNAFWWVINFYB5NYGCEJX56
-    GDIDMUHTYOB5GMMACEQKVFRRZLPZFZEJDEWDRAVMNFZU4XAI3XDCNZBW
-    GARSTUAAHPFSRNEH5ILGWY4JOYKR2WWEX7P4XK2O7TVWXXCPPOJVC7XV
-    GCWLNYI3HY4N6AITXCN6JNZOLFSCXKK2VPM462X4A3GBGYKJYLYGO33Q
+    GDWW7AZDUOP5ZDZYNXYJSQL7BVNUBSQUWA6XIPJPAEWD6NXTD5VPNA3F
+    GC4YCA6T4OZIFO7KAXSJO5MIOQYYER7GW3LAX52FZQRJMUONIYGGO2QZ
+    GC44TYJ4J3MEHPG75CYNFX22HYBAJKLJGPSJTR7NDWKO3RIS7NZYK2OA
+    GAVSAK3XB6BHI6C7XWVRVMSA5LG45SGRVF5EMYXIULKK6ETX7WRDS7P4
   Before the new keys take over, all of these have to agree:
-    GB5RP2QR244MBEGYCJZCQEOUAH3M54CAVUYNAFWWVINFYB5NYGCEJX56
-    GDIDMUHTYOB5GMMACEQKVFRRZLPZFZEJDEWDRAVMNFZU4XAI3XDCNZBW
-    GARSTUAAHPFSRNEH5ILGWY4JOYKR2WWEX7P4XK2O7TVWXXCPPOJVC7XV
-    GDJSAGXBRJMORCURJX4SRAWNWXXLABJDPJ274GA3DVSZXXXTSWGLEDJM
+    GDWW7AZDUOP5ZDZYNXYJSQL7BVNUBSQUWA6XIPJPAEWD6NXTD5VPNA3F
+    GC4YCA6T4OZIFO7KAXSJO5MIOQYYER7GW3LAX52FZQRJMUONIYGGO2QZ
+    GC44TYJ4J3MEHPG75CYNFX22HYBAJKLJGPSJTR7NDWKO3RIS7NZYK2OA
+    GBJYHZHNC5PPFIVMPNMLZLVYX3RGVARJ5MQMCOXCGY5B2XUCNZ4D2U3H
 $ node gateway/src/member-main.ts --dir member-1 --approve eyJodWIi… --yes
+  The operator wants to change who signs for this session:
+    joins   GBJYHZHNC5PPFIVMPNMLZLVYX3RGVARJ5MQMCOXCGY5B2XUCNZ4D2U3H
+    leaves  GAVSAK3XB6BHI6C7XWVRVMSA5LG45SGRVF5EMYXIULKK6ETX7WRDS7P4
+    Then 4 of 5 have to sign, the operator among them. Now it's 4 of 5
+  Signed. Send this line back to the operator:
+  eyJrZXki…
 $ node gateway/src/member-main.ts --dir member-2 --approve eyJodWIi… --yes
+  The operator wants to change who signs for this session:
+    joins   GBJYHZHNC5PPFIVMPNMLZLVYX3RGVARJ5MQMCOXCGY5B2XUCNZ4D2U3H
+    leaves  GAVSAK3XB6BHI6C7XWVRVMSA5LG45SGRVF5EMYXIULKK6ETX7WRDS7P4
+    Then 4 of 5 have to sign, the operator among them. Now it's 4 of 5
+  Signed. Send this line back to the operator:
+  eyJrZXki…
 $ node gateway/src/member-main.ts --dir member-3 --approve eyJodWIi… --yes
+  The operator wants to change who signs for this session:
+    joins   GBJYHZHNC5PPFIVMPNMLZLVYX3RGVARJ5MQMCOXCGY5B2XUCNZ4D2U3H
+    leaves  GAVSAK3XB6BHI6C7XWVRVMSA5LG45SGRVF5EMYXIULKK6ETX7WRDS7P4
+    Then 4 of 5 have to sign, the operator among them. Now it's 4 of 5
+  Signed. Send this line back to the operator:
+  eyJrZXki…
 $ node gateway/src/member-main.ts --dir member-6 --approve eyJodWIi… --yes
+  The operator wants to change who signs for this session:
+    joins   GBJYHZHNC5PPFIVMPNMLZLVYX3RGVARJ5MQMCOXCGY5B2XUCNZ4D2U3H
+    leaves  GAVSAK3XB6BHI6C7XWVRVMSA5LG45SGRVF5EMYXIULKK6ETX7WRDS7P4
+    Then 4 of 5 have to sign, the operator among them. Now it's 4 of 5
+  Signed. Send this line back to the operator:
+  eyJrZXki…
 $ node gateway/src/change-main.ts gather eyJrZXki… eyJrZXki… eyJrZXki… eyJrZXki… --network local --dir session
-  The hub has announced it. The new keys can take over from ledger 1937, about 2026-12-30 22:15 UTC, for six days. Then stop the gateway, run finish, and start it again
-Ann takes out 5 XLM. Paid after 18.5 s, signed by the operator, member 1, member 2, member 3
-The operator gave the sign of life 177.2 s after it was asked
-Ledger 1937, 7.2 minutes later. member 6 has run every block since the session began
+  The hub has announced it. The new keys can take over from ledger 1927, about 2026-12-30 23:05 UTC, for six days. Then stop the gateway, run finish, and start it again
+Ann takes out 5 XLM. Paid after 2.1 s, signed by the operator, member 1, member 2, member 3
+The operator gave the sign of life 279.2 s after it was asked
+Ledger 1927, 7.1 minutes later. member 6 began with the first block and has run block 5858. The session is at 5859
+The operator stops the gateway with SIGTERM
 $ node gateway/src/change-main.ts finish --network local --dir session
   The new keys sign now. Start the gateway again
-The session was away for 9.0 s. It goes on with members 1, 2, 3 and 6, and the hub still wants 4 signatures
-Ann takes out 5 XLM. Paid after 2.2 s, signed by the operator, member 1, member 2, member 3
+$ node gateway/src/main.ts --network local --hub CCYGMJ7UORJUEPWDGS6N56JKQ4K2KZ3KLUKHHERWULV6Y7M2FC3RP3ZD --dir session --port 9921 --block-ms 100
+The session was away for 6.6 s. It goes on with members 1, 2, 3 and 6, and the hub still wants 4 signatures
+Ann takes out 5 XLM. Paid after 2.1 s, signed by the operator, member 1, member 2, member 3
 
 Another is gone for good. Now nobody can do without the new one
-21:48:32  member 1 is killed, and its folder with its key is deleted
-Ann takes out 5 XLM. Paid after 2.2 s, signed by the operator, member 2, member 3, member 6
+22:38:35  member 1 is killed, and its folder with its key is deleted
+Ann takes out 5 XLM. Paid after 2.1 s, signed by the operator, member 2, member 3, member 6
 
 A second one is gone before the first is replaced
-21:48:42  member 2 is killed, and its folder with its key is deleted
-Ann asks for 5 XLM more. A minute later nothing is paid. The gateway's log: Only 3 of 4 signatures; GB5RP2QR244MBEGYCJZCQEOUAH3M54CAVUYNAFWWVINFYB5NYGCEJX56: is away; GDIDMUHTYOB5GMMACEQKVFRRZLPZFZEJDEWDRAVMNFZU4XAI3XDCNZBW: The operation was aborted due to timeout
-$ node gateway/src/change-main.ts propose --add GDMNEUWJ2VE5LLDD7YXZLFBL3XPBUMUQ5YNJ7A6K25JEQK5I6Y5RFJHS --drop GB5RP2QR244MBEGYCJZCQEOUAH3M54CAVUYNAFWWVINFYB5NYGCEJX56 --network local --dir session
+22:38:41  member 2 is killed, and its folder with its key is deleted
+Ann asks for 5 XLM more. A minute later nothing is paid. The gateway's log:
+  2026-12-30T22:38:57.008Z {"kind":"stuck","what":"cash-out to GBVFVUCBSKA5D6PUSNPDE44ITOLLDUKC5D53G5NSFV3F4POL5CZ3CZAP","why":"Only 3 of 4 signatures; GDWW7AZDUOP5ZDZYNXYJSQL7BVNUBSQUWA6XIPJPAEWD6NXTD5VPNA3F: is away; GC4YCA6T4OZIFO7KAXSJO5MIOQYYER7GW3LAX52FZQRJMUONIYGGO2QZ: The operation was aborted due to timeout"}
+$ node evidence/lost-member.ts member --network local --session http://127.0.0.1:9921 --dir member-7 --port 9935 --name "member 7"
+$ node gateway/src/change-main.ts propose --add GBILP6CGZW2UWYUYRHZ65PVBM5MUAIUEMFUHF2NY7XH32R5L4ZF7DES7 --drop GDWW7AZDUOP5ZDZYNXYJSQL7BVNUBSQUWA6XIPJPAEWD6NXTD5VPNA3F --network local --dir session
+    joins   GBILP6CGZW2UWYUYRHZ65PVBM5MUAIUEMFUHF2NY7XH32R5L4ZF7DES7
+    leaves  member 1 (GDWW7AZDUOP5ZDZYNXYJSQL7BVNUBSQUWA6XIPJPAEWD6NXTD5VPNA3F)
+    Then 4 of 5 have to sign, the operator among them. Now it's 4 of 5
+  Tell each of them yourself what this is about, and have them run, in the folder where they start their member:
+    npm run member -- --approve eyJodWIi…
+  Or with Docker:
+    docker exec -it flyby-member node gateway/src/member-main.ts --dir /data --approve eyJodWIi…
+  To announce it, 3 more of these have to agree:
+    GDWW7AZDUOP5ZDZYNXYJSQL7BVNUBSQUWA6XIPJPAEWD6NXTD5VPNA3F
+    GC4YCA6T4OZIFO7KAXSJO5MIOQYYER7GW3LAX52FZQRJMUONIYGGO2QZ
+    GC44TYJ4J3MEHPG75CYNFX22HYBAJKLJGPSJTR7NDWKO3RIS7NZYK2OA
+    GBJYHZHNC5PPFIVMPNMLZLVYX3RGVARJ5MQMCOXCGY5B2XUCNZ4D2U3H
+  Before the new keys take over, all of these have to agree:
+    GBILP6CGZW2UWYUYRHZ65PVBM5MUAIUEMFUHF2NY7XH32R5L4ZF7DES7
+    GC4YCA6T4OZIFO7KAXSJO5MIOQYYER7GW3LAX52FZQRJMUONIYGGO2QZ
+    GC44TYJ4J3MEHPG75CYNFX22HYBAJKLJGPSJTR7NDWKO3RIS7NZYK2OA
+    GBJYHZHNC5PPFIVMPNMLZLVYX3RGVARJ5MQMCOXCGY5B2XUCNZ4D2U3H
 $ node gateway/src/member-main.ts --dir member-3 --approve eyJodWIi… --yes
+  The operator wants to change who signs for this session:
+    joins   GBILP6CGZW2UWYUYRHZ65PVBM5MUAIUEMFUHF2NY7XH32R5L4ZF7DES7
+    leaves  member 1 (GDWW7AZDUOP5ZDZYNXYJSQL7BVNUBSQUWA6XIPJPAEWD6NXTD5VPNA3F)
+    Then 4 of 5 have to sign, the operator among them. Now it's 4 of 5
+  Signed. Send this line back to the operator:
+  eyJrZXki…
 $ node gateway/src/member-main.ts --dir member-6 --approve eyJodWIi… --yes
+  The operator wants to change who signs for this session:
+    joins   GBILP6CGZW2UWYUYRHZ65PVBM5MUAIUEMFUHF2NY7XH32R5L4ZF7DES7
+    leaves  member 1 (GDWW7AZDUOP5ZDZYNXYJSQL7BVNUBSQUWA6XIPJPAEWD6NXTD5VPNA3F)
+    Then 4 of 5 have to sign, the operator among them. Now it's 4 of 5
+  Signed. Send this line back to the operator:
+  eyJrZXki…
 $ node gateway/src/member-main.ts --dir member-7 --approve eyJodWIi… --yes
+  The operator wants to change who signs for this session:
+    joins   GBILP6CGZW2UWYUYRHZ65PVBM5MUAIUEMFUHF2NY7XH32R5L4ZF7DES7
+    leaves  member 1 (GDWW7AZDUOP5ZDZYNXYJSQL7BVNUBSQUWA6XIPJPAEWD6NXTD5VPNA3F)
+    Then 4 of 5 have to sign, the operator among them. Now it's 4 of 5
+  Signed. Send this line back to the operator:
+  eyJrZXki…
 $ node gateway/src/change-main.ts gather eyJrZXki… eyJrZXki… eyJrZXki… --network local --dir session
   To announce it, 1 more of these have to agree:
-    GB5RP2QR244MBEGYCJZCQEOUAH3M54CAVUYNAFWWVINFYB5NYGCEJX56
-    GDIDMUHTYOB5GMMACEQKVFRRZLPZFZEJDEWDRAVMNFZU4XAI3XDCNZBW
+    GDWW7AZDUOP5ZDZYNXYJSQL7BVNUBSQUWA6XIPJPAEWD6NXTD5VPNA3F
+    GC4YCA6T4OZIFO7KAXSJO5MIOQYYER7GW3LAX52FZQRJMUONIYGGO2QZ
   Before the new keys take over, all of these have to agree:
-    GDIDMUHTYOB5GMMACEQKVFRRZLPZFZEJDEWDRAVMNFZU4XAI3XDCNZBW
+    GC4YCA6T4OZIFO7KAXSJO5MIOQYYER7GW3LAX52FZQRJMUONIYGGO2QZ
 
 The operator can't give a sign of life either, so everybody leaves
-$ node examples/leave.ts ann.json --to GBQSUCKUFS3TXS7UUVUTJ2HMXMADF6UOAOSNDTUQ5NOYL3VL27AZZG2A
-  The operator has until ledger 2513 to answer, in about 1 hour. Run this again then.
-$ node examples/leave.ts ann.json --to GBQSUCKUFS3TXS7UUVUTJ2HMXMADF6UOAOSNDTUQ5NOYL3VL27AZZG2A
-  70 of CDMLFMKMMD7MWZP3FKUBZPVHTUEDLSX4BYGYKH4GCESXYHS3IHQ4EIG4 went to GBQSUCKUFS3TXS7UUVUTJ2HMXMADF6UOAOSNDTUQ5NOYL3VL27AZZG2A
+$ node examples/leave.ts ann.json --to GBVFVUCBSKA5D6PUSNPDE44ITOLLDUKC5D53G5NSFV3F4POL5CZ3CZAP
+  The operator has until ledger 2518 to answer, in about 1 hour. Run this again then.
+The gateway tried to give one. Its log:
+  2026-12-30T22:42:37.098Z {"kind":"retrying","what":"sign of life","why":"Only 3 of 4 signatures; GDWW7AZDUOP5ZDZYNXYJSQL7BVNUBSQUWA6XIPJPAEWD6NXTD5VPNA3F: is away; GC4YCA6T4OZIFO7KAXSJO5MIOQYYER7GW3LAX52FZQRJMUONIYGGO2QZ: is away"}
+Ledger 2518. The gateway still runs: its session was at block 8698 when Ann asked, and is at 12743 now
+$ node examples/leave.ts ann.json --to GBVFVUCBSKA5D6PUSNPDE44ITOLLDUKC5D53G5NSFV3F4POL5CZ3CZAP
+  70 of CDMLFMKMMD7MWZP3FKUBZPVHTUEDLSX4BYGYKH4GCESXYHS3IHQ4EIG4 went to GBVFVUCBSKA5D6PUSNPDE44ITOLLDUKC5D53G5NSFV3F4POL5CZ3CZAP
 Ann has got 30 XLM from the session and 70 from the hub: all 100, with those that the session couldn't pay any more
