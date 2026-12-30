@@ -13,8 +13,9 @@ type Tries = [number, string?][];
 
 /** Runs the program for so many minutes of its own clock, which jumps to the next timer whenever nothing else is left to do. Gives what it said
  * with the minute, and the files of the page that is up. The page's folder and that of the build are not the project's.
- * The file `blocked` can't be written until a few seconds after the second minute. It's told to end after `stopped` minutes. */
-function runOf(t: TestContext, boards: Record<"btc" | "xlm", Tries>, minutes = 30, blocked?: string, stopped = Infinity) {
+ * The file `blocked` can't be written until a few seconds after the second minute. It's told to end after `stopped` minutes.
+ * With `isOld`, Bitcoin's market is from before this code. */
+function runOf(t: TestContext, boards: Record<"btc" | "xlm", Tries>, minutes = 30, blocked?: string, stopped = Infinity, isOld = false) {
   const dir = mkdtempSync(join(tmpdir(), "tapline-"));
   t.after(() => rmSync(dir, { recursive: true }));
   for (const name of ["data", "public", "served"]) mkdirSync(join(dir, name));
@@ -31,6 +32,7 @@ function runOf(t: TestContext, boards: Record<"btc" | "xlm", Tries>, minutes = 3
       export const startKeeper = async (_flyby, { pair, report }) => {
         const name = names[pair.feed.slice(0, 3)], [takes, why] = boards[name].length > 1 ? boards[name].shift() : boards[name][0];
         report({ kind: "starts" });
+        if (${isOld} && name === "btc") report({ kind: "old contract" });
         await new Promise((done) => setTimeout(done, takes * 60_000));
         if (why && takes) report({ kind: "filling the pool", has: 3, of: 5, why });
         if (why) throw new Error(why);
@@ -94,6 +96,12 @@ test("a board whose pool takes longer comes to the page that is up, and to its n
   const slow = runOf(t, { btc: [[50]], xlm: [[15]] }, 60);
   assert.deepEqual(slow.said.slice(1), ["50 opens btc", "50 starts xlm", "50 notes btc", "50 ready"], slow.stderr);
   assert.deepEqual([slow.page, slow.served], [["btc"], ["btc"]], "and nothing sends players to a market of an earlier session");
+});
+
+test("also beside a market of Bitcoin's that is older than this code", (t) => {
+  const { said, served, stderr } = runOf(t, { btc: [[1]], xlm: [[15]] }, 30, undefined, Infinity, true);
+  assert.deepEqual(said.slice(-3), ["16 opens xlm", "16 noted", "16 notes btc,xlm"], stderr);
+  assert.deepEqual(served, ["btc", "xlm"]);
 });
 
 test("XLM's board is never given up: it is tried again every few minutes, and joins in the end", (t) => {

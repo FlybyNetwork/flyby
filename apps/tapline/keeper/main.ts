@@ -125,9 +125,9 @@ log({ kind: "ready", apps: keepers.map(({ app }) => toBase58(app)) });
 const fill = () => keepers.forEach(({ app }) => void topUp(flyby, app).catch((e) => log({ kind: "retrying", job: "top up", why: String(e) })));
 fill();
 setInterval(fill, 600_000);
-// The page was built without a board that opened later.
+// The page was built without a board that opened later. Also one from before this code, as it knows every board that was made then.
 if (values.served) setInterval(() => {
-  for (const { name } of isOld ? [] : markets) {
+  for (const { name } of markets) {
     const to = join(values.served!, PAIRS[name].file);
     // The next round tries again.
     if (existsSync(values.served!) && !existsSync(to)) try { put(fileURLToPath(new URL(PAIRS[name].file, page)), to); } catch (e) { log({ kind: "retrying", job: "add the board to the page", why: String(e) }); }

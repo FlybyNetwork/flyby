@@ -21,8 +21,8 @@ const pair: Pair = { ...PAIRS[coin], ...(process.argv.includes("--tighter") ? TI
 const LONG = COLUMN * 1000;
 /** Every so many ms all squares are looked at. The nearest are, more often. */
 const [EVERY, NEAREST] = [35_000, 3000];
-/** What the squares kept for the tests are asked: this market's own, and the least and the most that one may ask. */
-const KEEP = [{}, { more: 0n, lean: 100n, near: 0n }, { more: 500n, lean: 50n, near: 120n }, { lean: 0n, near: 500n, likely: 25n, wild: 1n, cut: 5n }, { lean: 100n, near: 500n, likely: 25n }];
+/** What the squares kept for the tests are asked: this market's own, the tighter odds, and the least and the most that one may ask. */
+const KEEP = [{}, TIGHTER[coin], { more: 0n, lean: 100n, near: 0n }, { more: 500n, lean: 50n, near: 120n }, { lean: 0n, near: 500n, likely: 25n, wild: 1n, cut: 5n }, { lean: 100n, near: 500n, likely: 25n }];
 /** How long a tap takes to the session: a program's, on what it sees elsewhere, and a person's. */
 const [QUICK, SLOW] = [20, 120];
 /** How far a player lets the odds fall under those shown. The contract refuses a tap that asks for more than `KEPT` hundredths of
