@@ -1,6 +1,7 @@
 import { type Flyby, openFlyby } from "@flyby/sdk";
+import { roomForKeys } from "./account.ts";
 import { $ } from "./buttons.ts";
-import { silent, whenClosing } from "./closing.ts";
+import { noRoom, silent, whenClosing } from "./closing.ts";
 import { GATEWAY } from "./gateway.ts";
 import { startOver } from "./moved.ts";
 
@@ -15,6 +16,8 @@ export async function join(without?: (contracts: Contracts) => string) {
     try {
       contracts = await (await fetch("/app.json", { cache: "no-store" })).json() as Contracts;
       startOver("/app.json", contracts.app);
+      // The page makes the player's keys right after this, and wouldn't get past that.
+      roomForKeys();
       // Deposits go to the hub this page was made for, whatever answers at the gateway's address.
       const flyby = await openFlyby(GATEWAY, { expect: contracts });
       whenClosing(flyby);
@@ -22,7 +25,7 @@ export async function join(without?: (contracts: Contracts) => string) {
       return { flyby, contracts };
     } catch (e) {
       console.warn(e);
-      $("notice").textContent = [silent(e, "Can't reach the session"), contracts && without?.(contracts)].filter(Boolean).join(" ");
+      $("notice").textContent = noRoom(e, "start") ?? [silent(e, "Can't reach the session"), contracts && without?.(contracts)].filter(Boolean).join(" ");
       await new Promise((done) => setTimeout(done, 3000));
     }
   }

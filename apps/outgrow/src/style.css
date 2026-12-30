@@ -56,7 +56,7 @@ h1 { flex: 1; font-size: 1rem; letter-spacing: -0.01em; }
 :is(#mute, #account)::after { content: ""; position: absolute; inset: -5px; }
 
 /* Without a `top` they come after the header, which a line on top of the page pushes down. */
-#clock { position: fixed; left: var(--edge); margin-top: 0.5rem; font-size: 0.8125rem; color: var(--soft); pointer-events: none; }
+#clock { position: fixed; left: var(--edge); max-width: 20rem; margin-top: 0.5rem; font-size: 0.8125rem; color: var(--soft); pointer-events: none; }
 #left { display: block; font: 350 2.5rem/1 var(--mono); letter-spacing: -0.06em; color: var(--ink); }
 #clock.ends #left { color: var(--red); }
 

@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
+import { readFileSync } from "node:fs";
 import { mock, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import * as sdk from "@flyby/sdk";
+import { StrKey } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
-import { address, anything, localStorage, session } from "./pretend.ts";
+import { address, anything, localStorage, session, Store } from "./pretend.ts";
 import * as signin from "./signin.ts";
 import { Tapline } from "./tapline/src/tapline.ts";
 
@@ -26,19 +28,22 @@ registerHooks({
   },
   load(url, context, next) {
     if (url.endsWith(".css")) return { format: "module", source: "", shortCircuit: true };
+    // Node gives no source for an old module without a type.
+    if (url.endsWith("/nacl-fast.js")) return { format: "commonjs", source: readFileSync(new URL(url)), shortCircuit: true };
     const loaded = next(url, context);
     return /\/src\/main\.ts/.test(url) ? { ...loaded, source: Buffer.from(loaded.source as Uint8Array).toString().replaceAll("import.meta.env", "({})") } : loaded;
   },
 });
 
 /** The page's parts, by their names. */
-const parts = new Map<string, { textContent: string }>();
+const parts = new Map<string, { textContent: string; hidden?: boolean }>();
 const part = (id: string) => parts.get(id) ?? parts.set(id, anything({ textContent: "" })).get(id)!;
 let reloads = 0;
+let draws = false;
 const place = { hash: "", search: "", pathname: "/", href: "http://page.test/", origin: "http://page.test", reload: () => void reloads++ };
 Object.assign(globalThis, {
-  window: globalThis, addEventListener() {}, requestAnimationFrame: () => 0, cancelAnimationFrame() {}, matchMedia: () => ({ matches: false, addEventListener() {} }),
-  location: place, innerWidth: 1000, innerHeight: 800, devicePixelRatio: 1,
+  window: globalThis, addEventListener() {}, requestAnimationFrame: (draw: (at: number) => void) => (draws ? Number(setTimeout(() => draw(performance.now()), 1000)) : 0), cancelAnimationFrame() {}, matchMedia: () => ({ matches: false, addEventListener() {} }),
+  location: place, scrollY: 0, sessionStorage: new Store(), innerWidth: 1000, innerHeight: 800, devicePixelRatio: 1,
   getComputedStyle: () => anything(), ResizeObserver: class { observe() {} }, HTMLElement: class {}, Option: class {},
   document: anything({ hidden: false, addEventListener() {}, getElementById: part, fonts: { ready: Promise.resolve(), load: async () => {} } }),
 });
@@ -47,6 +52,7 @@ const modules = new (mock.constructor as new () => typeof mock)();
 modules.method(console, "warn", () => {});
 const { flyby } = session();
 const named = (n: number) => toBase58(address(n));
+Object.assign(flyby, { onCrowded: () => () => {}, follow: () => () => {}, watch: () => ({ again: async () => {} }), saw() {} });
 Object.assign(flyby.status, { feeds: ["BTC/USD", "XLM/USD"].map((name) => ({ name, engine: named(5) })) });
 /** The session, which is silent for the pages that only wait for it. */
 let answers: () => Promise<typeof flyby> = () => new Promise(() => {});
@@ -55,6 +61,7 @@ modules.module(new URL("./signin.ts", import.meta.url).href, { namedExports: { .
 
 const pages: [name: string, file: string, open: (visit: number) => unknown, search?: string, hasSeen?: () => boolean][] = [
   ["the templates", "/app.json", async (visit) => (await import(`./join.ts?${visit}`)).join()],
+  ["Offer", "/app.json", (visit) => import(`./offer/src/main.ts?${visit}`)],
   ["Exchange", "/market.json", (visit) => import(`./exchange/src/main.ts?${visit}`)],
   ["Tapline", "/market.json", (visit) => import(`./tapline/src/main.ts?${visit}`)],
   ["Tapline's XLM", "/market-xlm.json", (visit) => import(`./tapline/src/main.ts?${visit}`), "?xlm"],
@@ -89,8 +96,38 @@ for (const [name, file, open, search = "", hasSeen = () => reloads === 1] of pag
   assert.deepEqual(new Set(caches), new Set(["no-store"]));
 });
 
-for (const [app, does] of [["exchange", "trade"], ["tapline", "play"]] as const) test(`${app}: a first visit in a browser whose storage is full is told that, and goes on once there is room`, async (t) => {
-  globalThis.fetch = (async (path: string) => (path.endsWith(".json") ? Response.json({ app: named(7), maker: named(6), hub: "hub", operator: 1 }) : Promise.reject(new TypeError("fetch failed")))) as typeof fetch;
+test("a page that opens on the next version while it waits for the session doesn't start over for that one, but for the one after", async () => {
+  let app = named(7);
+  globalThis.fetch = (async () => Response.json({ app, hub: "hub", operator: 1 })) as typeof fetch;
+  [reloads, answers] = [0, async () => { throw new Error("The session doesn't answer"); }];
+  void (await import(`./join.ts?${++visits}`)).join();
+  await sleep(20);
+  // It tries again every 3 seconds, and looks for a next version every 15.
+  app = named(8);
+  await sleep(400);
+  assert.equal(reloads, 0);
+  answers = () => new Promise(() => {});
+  await sleep(100);
+  app = named(9);
+  await sleep(400);
+  assert.equal(reloads, 1);
+});
+
+test("Tapline's page has the browser load no file early that it watches, as it would get a kept copy of it", () => {
+  assert.doesNotMatch(readFileSync(new URL("./tapline/index.html", import.meta.url), "utf8"), /preload[^>]*\.json/);
+});
+
+const FULL: [app: string, does: string, says: string][] = [
+  ["exchange", "trade", "closed"], ["tapline", "play", "closed"], ["outgrow", "play", "phase"],
+  ...["budget", "stream", "auction", "coinflip", "predict", "dice", "roulette"].map((app) => [app, "start", "notice"] as [string, string, string]),
+];
+for (const [app, does, says] of FULL) test(`${app}: a first visit in a browser whose storage is full is told that, and goes on once there is room`, async (t) => {
+  let looks = 0;
+  globalThis.fetch = (async (path: string) => {
+    if (path.endsWith(".json")) return Response.json({ app: named(7), maker: named(6), home: StrKey.encodeContract(address(5) as never), hub: "hub", operator: 1, network: flyby.status.network });
+    if (path.endsWith("/status")) looks++;
+    throw new TypeError("fetch failed");
+  }) as typeof fetch;
   answers = async () => flyby;
   t.mock.method(Tapline.v0_1.config, "view", (async () => ({ value: { lead: 5n, row: 10n ** 9n } })) as never);
   let isFull = "QuotaExceededError";
@@ -100,19 +137,33 @@ for (const [app, does] of [["exchange", "trade"], ["tapline", "play"]] as const)
     setItem.call(localStorage, key, value);
   });
   place.search = "";
-  part("closed").textContent = "";
+  parts.clear();
+  draws = app === "outgrow";
+  const notice = part(says);
   void import(`./${app}/src/main.ts?${++visits}`);
-  const told = `This browser's storage is full, so the site can't keep your key and you can't ${does}. Free some space on this device, and this page goes on by itself.`;
+  // Beside "Example" in Outgrow.
+  const told = `${draws ? "Example. " : ""}This browser's storage is full, so the site can't keep your key and you can't ${does}. Free some space on this device, and this page goes on by itself.`;
   const until = async (is: () => boolean) => { for (let i = 0; i < 100 && !is(); i++) await sleep(10); };
-  await until(() => !!part("closed").textContent && part("closed").textContent !== "Opening the order book");
-  assert.equal(part("closed").textContent, told);
+  await until(() => notice.textContent.includes("This browser's"));
+  assert.equal(notice.textContent, told);
   // As Firefox calls it.
   isFull = "NS_ERROR_DOM_QUOTA_REACHED";
-  part("closed").textContent = "";
-  await until(() => !!part("closed").textContent);
-  assert.equal(part("closed").textContent, told);
+  notice.textContent = "";
+  await until(() => !!notice.textContent);
+  assert.equal(notice.textContent, told);
+  assert.equal(looks, 0, "nothing goes on beside a page that isn't open");
+  assert.ok(!Object.keys(localStorage).length);
   isFull = "";
-  await until(() => part("closed").textContent !== told);
-  assert.notEqual(part("closed").textContent, told);
+  await until(() => Object.keys(localStorage).some((key) => key.startsWith(`${app}-test-key`)));
   assert.ok(Object.keys(localStorage).some((key) => key.startsWith(`${app}-test-key`)));
+  await until(() => notice.textContent !== told || !!notice.hidden);
+  assert.ok(notice.textContent !== told || !!notice.hidden);
+});
+
+test("whoever has keys in this browser gets in, also if its storage is full since", async (t) => {
+  globalThis.fetch = (async () => Response.json({ app: named(7), hub: "hub", operator: 1 })) as typeof fetch;
+  answers = async () => flyby;
+  localStorage.setItem("dice-test-keys", "{}");
+  t.mock.method(localStorage as Pick<typeof localStorage, "setItem">, "setItem", () => { throw new DOMException("The quota has been exceeded.", "QuotaExceededError"); });
+  assert.equal((await (await import(`./join.ts?${++visits}`)).join()).flyby, flyby);
 });

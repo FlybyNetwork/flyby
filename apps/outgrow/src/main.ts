@@ -2,7 +2,7 @@ import { engineAddress, type Flyby, openFlyby, refusal, TOKEN } from "@flyby/sdk
 import { Alone } from "../../alone.ts";
 import { $, whyNot } from "../../buttons.ts";
 import { CELL } from "../../cell.ts";
-import { silent, whenClosing } from "../../closing.ts";
+import { noRoom, silent, whenClosing } from "../../closing.ts";
 import { pageOf } from "../../explorer.ts";
 import { Told, xlm } from "../../money.ts";
 import { type Names, startOver, whenMoved } from "../../moved.ts";
@@ -625,8 +625,9 @@ for (;;) {
     startOver("/game.json", contracts.app, moved);
     $("rounds").hidden = !contracts.rounds;
     const flyby = await openFlyby(GATEWAY, { expect: contracts });
-    askOpen = whenClosing(flyby, (open) => { isOpen = open; show(); });
     me = new Player(flyby, contracts.app);
+    // Once it has the player's key: each try without it would leave another watch.
+    askOpen = whenClosing(flyby, (open) => { isOpen = open; show(); });
     me.isIn = () => seat() >= 0;
     bots = contracts.bots;
     // What it may take is brought back to the limit here, as they may never press play.
@@ -638,7 +639,7 @@ for (;;) {
     break;
   } catch (e) {
     console.warn(e);
-    trouble = silent(e, "The session isn't answering");
+    trouble = noRoom(e, "play") ?? silent(e, "The session isn't answering");
     await new Promise((done) => setTimeout(done, 3000));
   }
 }
