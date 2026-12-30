@@ -68,7 +68,7 @@ export async function usedOf(pid: string | number, bytes: number) {
   }
 }
 
-/** How often at once one address may ask the faucet for 20 session tokens, however much memory is free. A token stores a megabyte, so this
+/** How many times 20 session tokens one address may get from the faucet at once, however much memory is free. A token stores a megabyte, so this
  * is 30% of the engine's memory. From 8 GB on it stays the same: each request also brings 1,000 of the faucet's TESTUSD, and one address must
  * leave some of that. */
 export const giftsFor = (given = ENGINE_MEMORY) => Math.floor((30 * Math.min(bytesOf(given), bytesOf("8G"))) / bytesOf("2G"));

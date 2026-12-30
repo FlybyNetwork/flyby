@@ -204,7 +204,7 @@ export interface ServerOptions {
   xlmLeft: () => Promise<number>;
   /** Take the caller's address from the proxy in front of this server. */
   behindProxy: boolean;
-  /** `faucet` is how often one address may ask it for 20 tokens at once, and again over each day. */
+  /** `faucet` is how many times 20 tokens one address may get at once, and again over each day. At most half of that goes to requests for more than 6. */
   limits?: { callsPerSecond: number; faucet: number; streams?: number };
   /** Without a proxy, all on this machine share one address: its apps, and whoever tries them. How many times as much they may do. */
   here?: number;
