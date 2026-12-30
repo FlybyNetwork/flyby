@@ -45,6 +45,12 @@ test("whatever Stellar or its faucet did, it is said in words with something to 
   for (const [e, means] of said) assert.match(whyNot(e), means);
 });
 
+test("while the session waits for its computer's clock, it is said for how long", async () => {
+  const { setBack } = await import("../gateway/src/server.ts");
+  assert.equal(whyNot(new NotTaken(setBack(39_100))), "The clock of the session's computer was set back, so nothing was sent. You can still withdraw. Try the rest again in 40 seconds.");
+  assert.match(whyNot(new NotTaken(setBack(3_500_000))), /again in 59 minutes\.$/);
+});
+
 test("one who is offline hears that, and whether anything was sent", (t) => {
   const own = Object.getOwnPropertyDescriptor(globalThis, "navigator")!;
   t.after(() => Object.defineProperty(globalThis, "navigator", own));
