@@ -13,7 +13,7 @@ import {
 import type { Row } from "./journal-writer.ts";
 import { type Answer, post } from "./post.ts";
 import { isSigned } from "./signature.ts";
-import { isTorn, whole } from "./whole.ts";
+import { isFailed, isTorn, whole } from "./whole.ts";
 import { AuthClaimType, CryptographicScheme, type Invocation, sha256Hash } from "@thruputchain/protocol";
 
 /** What the engine says of a block, and the calls in it, signed, as `0x…`. */
@@ -145,7 +145,7 @@ export class Journal {
     }
     // A call is not sent again unasked: its wallet has to know that the first may have run.
     const ask = () => post(String(url), body, request!.signal ?? undefined, !isCall);
-    const { status, text } = await (/"method":"simulate/.test(body) && !isCall ? whole(ask, (answer) => isTorn(answer.text)) : ask());
+    const { status, text } = await (/"method":"simulate/.test(body) && !isCall ? whole(ask, (answer) => isTorn(answer.text), (answer) => isFailed(answer.text)) : ask());
     return { ok: status >= 200 && status < 300, status, statusText: STATUS_CODES[status] ?? "", json: async () => JSON.parse(text) } as Response;
   };
 

@@ -145,8 +145,6 @@ const RECEIPT_MS = 1;
 const HOLD_MS = 500;
 /** An engine that gives no answer for this long gives none. */
 const ANSWER_MS = 10_000;
-/** A read is not asked again if that would end later than this before it, or its caller would never hear what the engine said. */
-const SPARE_MS = 500;
 const UNFINISHED = /"status":"(pending|retry|recentFailure|unknown)"/;
 /** What the node says of a call that lost to another in its block. It soon forgets
  * such a call, so the gateway sends it again; one signed call never runs twice. */
@@ -807,7 +805,6 @@ export async function startServer(options: ServerOptions) {
       return text;
     };
     for (let tries = 1; ; tries++) {
-      const from = performance.now();
       const text = await ask(method, params);
       if (method === "sendTransaction") keep(text, params, own);
       if (method === "getTransactionStatus" && CLASHED.test(text)) {
@@ -818,11 +815,11 @@ export async function startServer(options: ServerOptions) {
           await ask("sendTransaction", call.params, call.own);
         }
       }
-      const waited = performance.now() - began, took = performance.now() - from;
+      const waited = performance.now() - began;
       const isStatus = method === "getTransactionStatus";
       const again = isStatus
         ? UNFINISHED.test(text) && waited < holdMs
-        : method.startsWith("simulate") && isTorn(text) && (tries < VIEW_TRIES ? waited + took < ANSWER_MS - SPARE_MS : waited < VIEW_MS && hasRoom());
+        : method.startsWith("simulate") && isTorn(text) && (waited < VIEW_MS ? tries < VIEW_TRIES || hasRoom() : tries < VIEW_TRIES && !isFailed(text));
       if (!again && options.oldest() > 1 && GONE.test(text)) {
         const said = JSON.parse(text);
         if (said.error?.data) said.error.data.oldestIndexedBlockHeight = String(options.oldest());
@@ -832,8 +829,7 @@ export async function startServer(options: ServerOptions) {
         if (method.startsWith("simulate") && isFailed(text)) tellFailed(tries, waited);
         return text;
       }
-      // One that fails is the engine's own fault.
-      if (!isStatus && !isFailed(text)) retried();
+      if (!isStatus) retried();
       // One whose block was told of already is about to show it.
       const waits = isStatus && news.isOn() && !(await news.receipt(String((params as { transactionHash?: string }).transactionHash), RESEND_MS));
       if (!waits) await sleep(waited >= SLOW_AFTER_MS ? SLOW_POLL_MS : isStatus && held.all() <= QUICK_HELD ? QUICK_MS : POLL_MS);

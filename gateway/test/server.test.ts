@@ -1608,21 +1608,17 @@ test("calls that never run pay for the questions about them", async (t) => {
   assert.deepEqual([await engine.ask("8.9.8.5", "getChainTip", {}), await engine.ask("8.9.8.6", "getChainTip", {})], [429, 200]);
 });
 
-test("a batch that blocks keep breaking off counts for all that is in it", async (t) => {
-  const engine = await loud(t, 9722, { limits: { callsPerSecond: 40, faucet: 1 } });
+test("a batch that blocks keep breaking off, or at which the engine keeps failing, counts for all that is in it", async (t) => {
+  const engine = await loud(t, 9722, { limits: { callsPerSecond: 40, faucet: 1 }, onError: () => {} });
   assert.equal(await engine.ask("8.9.9.1", "simulateInvocations", { invocations: Array(16).fill({}), isTorn: true }), 200);
   assert.equal(await engine.ask("8.9.9.1", "getChainTip", {}), 429);
+  assert.equal(await engine.ask("8.9.9.3", "simulateInvocations", { invocations: Array(16).fill({}), isFailed: true }), 200);
+  assert.equal(await engine.ask("8.9.9.3", "getChainTip", {}), 429);
   assert.equal(await engine.ask("8.9.9.2", "simulateInvocation", { isTorn: true }), 200);
   assert.equal(await engine.ask("8.9.9.2", "getChainTip", {}), 200);
 });
 
-test("a batch at which the engine fails to the end costs what one try does", async (t) => {
-  const engine = await loud(t, 9722, { limits: { callsPerSecond: 40, faucet: 1 }, onError: () => {} });
-  assert.equal(await engine.ask("8.9.9.3", "simulateInvocations", { invocations: Array(16).fill({}), isFailed: true }), 200);
-  assert.equal(await engine.ask("8.9.9.3", "getChainTip", {}), 200);
-});
-
-test("a read at which the engine fails slowly ends with what the engine says, before its caller is told that nobody answered", { timeout: 30_000 }, async (t) => {
+test("a read at which the engine fails slowly is asked again for five seconds at most, and its caller hears what the engine says", { timeout: 30_000 }, async (t) => {
   const node = createServer(async (request, response) => {
     let text = "";
     for await (const part of request) text += part;
@@ -1634,7 +1630,7 @@ test("a read at which the engine fails slowly ends with what the engine says, be
   t.after(await startServer({ ...options, port: 9752, node: "http://127.0.0.1:9753", onError: (e) => void (/at a read/.test(String(e)) && told.push(String(e))) }));
   const answer = await fetch("http://127.0.0.1:9752/rpc", { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "simulateInvocations", params: { invocations: [{}] } }) });
   assert.match((await answer.json()).error.message, /simulation batch failed/);
-  assert.match(told.join(), /failed at a read [5-8] times in \d\.\d seconds/);
+  assert.match(told.join(), /failed at a read [2-5] times in [56]\.\d seconds/);
 });
 
 test("setting a clock right that ran ahead keeps nobody waiting", async (t) => {
