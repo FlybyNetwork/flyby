@@ -2,8 +2,8 @@
 
 Tap a square on a live price chart. If the line touches it, you win. Test money only.
 
-The contract works out the odds itself, at the first price seen after a tap, and sets the full payout aside then. A hash of the
-prices that decide it goes to Stellar.
+The contract works out the odds itself. It sets the full payout aside as a tap arrives. The first price seen at least 50 ms later
+fixes the odds, and what is set aside is adjusted to them. A hash of the prices that decide it goes to Stellar.
 
 ## Where things are
 

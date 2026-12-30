@@ -361,11 +361,11 @@ async function tap(column: number, row: number, seen: number) {
   }
 }
 
-/** The odds fell too far for what the player allows, or none could be told, so the stake is theirs: the square shows its new odds, and one more tap takes them. */
+/** The odds fell too far for what the player asks and the contract takes, or none could be told, so the stake is theirs: the square shows its new odds, and one more tap takes them. */
 function moved(column: number, row: number, isLimit = false) {
   chart.flash(column, row);
   const now = payAt(board, column, row);
-  const why = isLimit ? "The odds just fell too far for your limit. You have your stake back." : "That tap didn't count: the odds fell too far, or the price wasn't fresh or steady enough. You have your stake back.";
+  const why = isLimit ? "The odds fell while your tap was on its way, so it didn't count. You have your stake back." : "That tap didn't count: the odds fell too far, or the price wasn't fresh or steady enough. You have your stake back.";
   say(now ? `${why} It pays ${(now / 100).toFixed(2)} times now${isLimit ? ", so tap again if you want that" : ""}.` : why);
 }
 
@@ -478,8 +478,9 @@ function fly({ column, row, payout }: Mark) {
 /** The line has just touched squares of the player's. The session pays them in a moment, see `take`. */
 function touched(marks: Mark[]) {
   for (const mark of marks) {
-    play("won", { row: mark.row, times: mark.payout / mark.stake });
-    fly(mark);
+    const isWon = mark.payout > mark.stake;
+    play(isWon ? "won" : "back", { row: mark.row, times: mark.payout / mark.stake });
+    if (isWon) fly(mark);
     say(`Touched. $${exactly(mark.payout)} is on its way.`);
   }
   if (!marks.length) return;
@@ -538,9 +539,9 @@ function take(event: Event, live = false) {
       if (hasLeft || document.hidden) wins!.add(pair.name, [event]);
       else wins!.shown(pair.name, event);
     }, 1000);
-    if (wasHit && mark.state === "back") notice("Too few prices came in for that column, so it doesn't count. You have your stake back.");
-    if (wasHit && mark.state === "lost") notice("The session didn't count that touch, so the square is lost.");
-    if (wasHit && mark.state === "won") return;
+    // As it was told at the touch.
+    if (wasHit && units(paid) === mark.counts.payout) return;
+    if (wasHit) notice(mark.state === "back" ? "Too few prices came in for that column, so it doesn't count. You have your stake back." : "The session didn't count that touch, so the square is lost.");
     if (live) {
       play(mark.state as "won" | "lost" | "back", { row: mark.row, times: Number(paid) / Number(stake) });
       if (mark.state === "won") fly(mark);

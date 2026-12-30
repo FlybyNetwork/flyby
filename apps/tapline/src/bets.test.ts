@@ -104,8 +104,8 @@ test("a tap that was decided too late counts at 1x, and a touch pays its stake b
   bets.open(placed());
   assert.deepEqual(bets.land(landed(SQUARE, me, DOLLAR))!.landed, { seen: 3, pays: 1 });
   bets.price(LOW, into(0.5));
-  bets.settle(settled(DOLLAR));
-  assert.equal(state(), "won");
+  const { mark, wasHit } = bets.settle(settled(DOLLAR))!;
+  assert.deepEqual([wasHit, state(), mark.counts.payout], [true, "back", 1], "given back and not won");
 });
 
 test("a void column takes a touched square back", () => {

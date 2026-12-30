@@ -248,7 +248,7 @@ export class Bets {
     const mark = this.mine.get(key);
     if (!mark || mark.sure) return;
     const wasHit = mark.state === "hit";
-    mark.state = paid === 0n ? "lost" : paid === stake && mark.counts.payout > mark.counts.stake ? "back" : "won";
+    mark.state = paid === 0n ? "lost" : paid === stake ? "back" : "won";
     mark.sure = this.clock();
     // What this page never heard the end of is no part of it.
     mark.waits = [];
