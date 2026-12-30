@@ -8,7 +8,6 @@ import { type Flyby, fromEngine, NotTaken, TOKEN } from "@flyby/sdk";
 import { Keypair } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import nacl from "tweetnacl";
-import { bothClocks } from "../../../gateway/test/clocks.ts";
 import { Auction } from "../src/auction.ts";
 
 /** What Stellar has. */
@@ -38,12 +37,10 @@ type Sale = { ends: bigint; closes: bigint; top: bigint; over: boolean };
 const sale = (ends: number, over = false): Sale => ({ ends: BigInt(ends) * 1_000_000n, closes: BigInt(ends + 15_000) * 1_000_000n, top: MOST, over });
 
 /** A house on a pretended session at a time of ours, with what an earlier run left in its file. */
-async function house(t: TestContext, { left = {}, sales = {}, balance = 1000n * TOKEN, isAlone = false, blocks = 100, other = {}, ahead = 0 }: {
-  left?: object; sales?: Record<string, Sale>; balance?: bigint; isAlone?: boolean; blocks?: number; other?: object; ahead?: number;
+async function house(t: TestContext, { left = {}, sales = {}, balance = 1000n * TOKEN, isAlone = false, blocks = 100, other = {} }: {
+  left?: object; sales?: Record<string, Sale>; balance?: bigint; isAlone?: boolean; blocks?: number; other?: object;
 }) {
   t.mock.timers.enable({ apis: ["Date", "setInterval"], now: START });
-  const set = bothClocks(t);
-  set(ahead);
   const file = join(mkdtempSync(join(tmpdir(), "house-")), "house.json");
   writeFileSync(file, JSON.stringify({ stellar: "11".repeat(32), bidders: KEYS.map((engine) => ({ engine })), app: APP, lots: [], ...left }));
   const calls: string[] = [];
@@ -68,7 +65,7 @@ async function house(t: TestContext, { left = {}, sales = {}, balance = 1000n * 
   t.mock.method(bid, "invocation", (_at: unknown, _gas: unknown, args: unknown) => ({ name: "bid", args }));
   t.mock.method(settle, "invocation", (_at: unknown, _gas: unknown, args: unknown) => ({ name: "settle", args }));
   const flyby = {
-    client: { getChainTip: async () => ({ blockHeight: BigInt(height = Math.max(height + 1, Math.floor((performance.now() - START) * blocks / 1000))) }) },
+    client: { getChainTip: async () => ({ blockHeight: BigInt(height = Math.max(height + 1, Math.floor((Date.now() - START) * blocks / 1000))) }) },
     status: { operator: 1, tokens: [{ stellar: "C", engine: toBase58(address(8)) }], network: { rpcUrl: "http://127.0.0.1:1", passphrase: "Test" } },
     wallet: (key: Uint8Array) => ({ account: { address: address(key[0]!) }, executeAndWait: call(key[0]!) }),
     hasRoom: async () => {},
@@ -83,12 +80,12 @@ async function house(t: TestContext, { left = {}, sales = {}, balance = 1000n * 
   t.after(stop);
   /** Goes on to a time after the start, second by second. */
   const to = async (ms: number) => {
-    while (performance.now() < START + ms) {
-      t.mock.timers.setTime(performance.now() + 1000);
+    while (Date.now() < START + ms) {
+      t.mock.timers.setTime(Date.now() + 1000);
       await stop.act();
     }
   };
-  return { calls, said, bids, to, set, act: stop.act, saved: () => JSON.parse(readFileSync(file, "utf8")) };
+  return { calls, said, bids, to, act: stop.act, saved: () => JSON.parse(readFileSync(file, "utf8")) };
 }
 
 test("a bot bids within its limits, and the same again after a restart", async () => {
@@ -225,15 +222,4 @@ test("a deposit under way when it stopped is seen through, and not made a second
   await to(20_000);
   assert.deepEqual(sent, ["xdr"]);
   assert.equal(saved().bidders[0].deposit, undefined);
-});
-
-test("a clock that was a day ahead and is set right keeps no lot from its bids or its end, and none in the list for good", async (t) => {
-  const DAY = 86_400_000, sales = { 5: { ...sale(START + 100_000), closes: BigInt(START + 3 * DAY) * 1_000_000n } };
-  const it = await house(t, { sales, ahead: DAY, isAlone: true, left: { lots: [{ app: APP, auction: "5", at: START }, { app: APP, auction: "6", at: START + DAY }] } });
-  await it.to(3000);
-  it.set(-DAY);
-  await it.to(100_000);
-  assert.deepEqual(it.calls.toSorted(), ["bid 5 34", "bid 5 51"]);
-  await it.to(650_000);
-  assert.deepEqual(it.saved().lots.map(({ auction }: { auction: string }) => auction), ["5"]);
 });

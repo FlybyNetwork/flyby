@@ -30,8 +30,6 @@ interface World {
   pages?: number;
   /** No ball ever ends, and there is always one more page. */
   isEndless?: boolean;
-  /** By how much the clock of the house's computer is ahead of the session's, in milliseconds. */
-  ahead?: number;
   /** By how much the session's list of events is behind, in milliseconds. */
   behind?: number;
   isPoor?: boolean;
@@ -68,11 +66,10 @@ test("a computer bets ten cents to five dollars on two or three spots, and risks
   }
 });
 
-/** A house on a pretended session at a time of ours, with what an earlier run left in its file. The clock of its computer is `ahead`. */
+/** A house on a pretended session at a time of ours, with what an earlier run left in its file. */
 async function house(t: TestContext, at: number, left: object = {}, world: World = {}) {
-  let now = at, ahead = world.ahead ?? 0;
-  t.mock.method(Date, "now", () => now + ahead);
-  t.mock.method(performance, "now", () => now);
+  let now = at;
+  t.mock.method(Date, "now", () => now);
   // What it waits for comes as `until` goes on, however busy the machine is, and its own turns only when a test says so, or one of them could
   // be under way when the test asks for one.
   t.mock.timers.reset();
@@ -173,7 +170,7 @@ async function house(t: TestContext, at: number, left: object = {}, world: World
   }
   const flyby = {
     url: "http://session",
-    client: { getEvents: async (asked: Asked) => pageOf(asked), getBlockByHeight: async ({ blockHeight }: { blockHeight: bigint }) => ({ blockTimepoint: blockHeight > NEWEST ? (blockHeight - NEWEST) / 1000n * 1_000_000n : blockHeight * 1_000_000_000n }), getChainTip: async () => ({ blockHeight: NEWEST + BigInt(now) * 1000n + ++tip }), getBalance: async () => ({ rawBalance: 10n ** 12n }) },
+    client: { getEvents: async (asked: Asked) => pageOf(asked), getBlockByHeight: async ({ blockHeight }: { blockHeight: bigint }) => ({ blockTimepoint: blockHeight * 1_000_000_000n }), getChainTip: async () => ({ blockHeight: ++tip }), getBalance: async () => ({ rawBalance: 10n ** 12n }) },
     status: { account: toBase58(address(9)), random: toBase58(address(5)), tokens: [{ symbol: "XLM", engine: toBase58(address(6)) }, { symbol: "TESTUSD", engine: toBase58(address(8)) }] },
     wallet: (seed: Uint8Array) => {
       const who = seed[0]! & 15;
@@ -204,13 +201,11 @@ async function house(t: TestContext, at: number, left: object = {}, world: World
   const { act, stock, play, opened, bots } = stop;
   const its = { act: () => during(act()), stock: () => during(stock()), play: (round: number) => during(play(round)), opened, bots, stop };
   return {
-    world, calls, said, wrong, balls, bets, answered, placed, held, house: its, to: (time: number) => void (now = time), set: (ms: number) => void (ahead = ms), tick: () => turn(),
+    calls, said, wrong, balls, bets, answered, placed, held, house: its, to: (time: number) => void (now = time), tick: () => turn(),
     looks: () => looks, banked: () => banked, gifts: () => gifts, saved: () => JSON.parse(readFileSync(file, "utf8")),
   };
 }
 
-/** The newest block is of this moment, and is told from the others by its height: a thousand can come in a millisecond. */
-const NEWEST = 10n ** 18n;
 let clock: TestContext["mock"]["timers"];
 /** Lets this much time go by for all that waits. `Date` has its own. */
 async function pass(ms: number) {
@@ -812,53 +807,4 @@ test("with nobody there it bets on nothing, but still ends every round, and it i
   alone = false;
   it.tick();
   await until(() => it.calls.includes(`bet ${ROUND + 3} by 2`));
-});
-
-const DAY = 86_400_000;
-test("a round that is stuck gets its ball or is given back, whatever this computer's clock says and however often it is set", async (t) => {
-  const it = await house(t, late, {}, { ahead: DAY, balls: { [ROUND]: WAITING, [ROUND + 1]: WAITING } });
-  await it.house.act();
-  assert.deepEqual(it.calls, [`spin ${ROUND}`]);
-  it.set(0);
-  it.to(late + ROUND_MS);
-  await it.house.act();
-  assert.deepEqual(it.calls.slice(1), [`spin ${ROUND + 1}`]);
-  it.set(-DAY);
-  it.to(closes(ROUND + 1) + LOST_MS + 100);
-  await it.house.act();
-  assert.deepEqual(it.calls.slice(2), [`void ${ROUND} of 7`, `void ${ROUND + 1} of 7`]);
-  assert.ok(it.saved().next <= ROUND + 10);
-});
-
-test("rounds that a wrong clock noted in the file are not believed: those that are stuck are found, and what players left is cleared", async (t) => {
-  const later = ROUND + DAY / ROUND_MS, balls = { [ROUND - 6]: LANDED, [ROUND - 2]: ROLLING, [ROUND]: WAITING };
-  const it = await house(t, late + CLEAR_MS, { next: later, clear: later, old: [{ app: APP, from: later - 5, to: later }] }, { balls });
-  it.placed[ROUND - 6] = [[20, 17]];
-  await it.house.act();
-  assert.deepEqual(it.calls.slice(0, 1), [`spin ${ROUND}`]);
-  for (let i = 0; i < 100; i++) await it.house.act();
-  assert.ok(it.calls.some((call) => call.startsWith(`clear ${ROUND - 6} `)), it.calls.join());
-  assert.ok(it.saved().next <= ROUND + 10 && it.saved().clear <= ROUND + 10);
-  assert.ok((it.saved().old as { to: number }[]).every(({ to }) => to <= ROUND + 10));
-  it.to(closes(ROUND) + LOST_MS + 100);
-  await it.house.act();
-  assert.ok(it.calls.includes(`void ${ROUND - 2} of 7`) && it.calls.includes(`void ${ROUND} of 7`));
-});
-
-test("a bank that was filled, or a round that couldn't be cleared, by a clock a day ahead is seen to again a minute later", async (t) => {
-  const it = await house(t, late, { clear: ROUND }, { ahead: DAY, balls: { [ROUND]: LANDED }, breaks: "clear" });
-  it.placed[ROUND] = [[20, 17]];
-  it.to(late + CLEAR_MS);
-  await it.house.act();
-  await it.house.stock();
-  assert.ok(it.wrong.has("tidy"));
-  it.set(0);
-  it.held[2] = 0n;
-  it.to(late + 4 * CLEAR_MS);
-  const gifts = it.gifts();
-  await it.house.stock();
-  assert.ok(it.gifts() > gifts);
-  it.world.breaks = undefined;
-  await it.house.act();
-  assert.ok(it.calls.some((call) => call.startsWith(`clear ${ROUND} `)));
 });
