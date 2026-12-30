@@ -12,8 +12,9 @@ const js = (code: string) => `data:text/javascript,${encodeURIComponent(code)}`;
 type Tries = [number, string?][];
 
 /** Runs the program for so many minutes of its own clock, which jumps to the next timer whenever nothing else is left to do. Gives what it said
- * with the minute, and the files of the page that is up. The page's folder and that of the build are not the project's. */
-function runOf(t: TestContext, boards: Record<"btc" | "xlm", Tries>, minutes = 30) {
+ * with the minute, and the files of the page that is up. The page's folder and that of the build are not the project's.
+ * The file `blocked` can't be written in the first seconds after the second minute. */
+function runOf(t: TestContext, boards: Record<"btc" | "xlm", Tries>, minutes = 30, blocked?: string) {
   const dir = mkdtempSync(join(tmpdir(), "tapline-"));
   t.after(() => rmSync(dir, { recursive: true }));
   for (const name of ["data", "public", "served"]) mkdirSync(join(dir, name));
@@ -43,7 +44,7 @@ function runOf(t: TestContext, boards: Record<"btc" | "xlm", Tries>, minutes = 3
       };`,
     "../../saved.ts": "export const topUp = async () => {};",
   };
-  const hook = `import { registerHooks } from "node:module";
+  const hook = `import { mkdirSync, rmSync } from "node:fs"; import { registerHooks } from "node:module";
     const parts = ${JSON.stringify(Object.fromEntries(Object.entries(parts).map(([name, code]) => [name, js(code)])))};
     registerHooks({
       resolve: (what, from, next) => from.parentURL?.endsWith("/keeper/main.ts") && parts[what] ? { url: parts[what], shortCircuit: true } : next(what, from),
@@ -54,6 +55,8 @@ function runOf(t: TestContext, boards: Record<"btc" | "xlm", Tries>, minutes = 3
     });
     const due = [], { log } = console;
     let now = 0;
+    const blocked = ${JSON.stringify(blocked ? join(dir, "public", blocked) : "")};
+    if (blocked) mkdirSync(blocked);
     globalThis.setTimeout = (what, ms) => void due.push({ at: now + ms, what });
     globalThis.setInterval = (what, ms) => void due.push({ at: now + ms, what, ms });
     process.uptime = () => now / 1000;
@@ -62,6 +65,8 @@ function runOf(t: TestContext, boards: Record<"btc" | "xlm", Tries>, minutes = 3
       setImmediate(next);
       if (!due.length) return;
       const one = due.sort((a, b) => a.at - b.at).shift();
+      // Two tries fail.
+      if (blocked && now >= 125_000) rmSync(blocked, { recursive: true, force: true });
       if ((now = one.at) > ${minutes} * 60_000) process.exit(0);
       if (one.ms) due.push({ ...one, at: now + one.ms });
       one.what();
@@ -94,6 +99,12 @@ test("XLM's board is never given up: it is tried again every few minutes, and jo
   const { said, page, served, status } = runOf(t, { btc: [[1]], xlm: [[45, fails], [45, fails], [0, fails], [2]] }, 110);
   assert.deepEqual(said.filter((line) => !/ (warning|note.*|filling.*)$/.test(line)), ["0 starts btc", "1 opens btc", "1 starts xlm", "8 ready", "46 starts xlm", "94 starts xlm", "97 starts xlm", "99 opens xlm"]);
   assert.deepEqual([status, said.at(-1), page, served], [0, "99 notes btc,xlm", ["btc", "xlm"], ["btc", "xlm"]]);
+});
+
+test("a market that's open isn't opened again if its file can't be written, only the file is", (t) => {
+  const { said, page } = runOf(t, { btc: [[1]], xlm: [[1]] }, 5, "market-xlm.json.new");
+  assert.deepEqual(said, ["0 starts btc", "1 opens btc", "1 starts xlm", "2 opens xlm", "2 retrying", "2 retrying", "2 notes btc,xlm", "2 ready"]);
+  assert.deepEqual(page, ["btc", "xlm"]);
 });
 
 test("what fails at once doesn't hold up the page", (t) => {

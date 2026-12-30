@@ -1,6 +1,6 @@
 // Usage: npm run keeper -- [--gateway http://127.0.0.1:8787] [--dir data/local] [--pool 40000] [--served ../../dist/tapline]
 
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -9,7 +9,7 @@ import { toBase58 } from "@thruputchain/client";
 import { Tapline } from "../src/tapline.ts";
 import { DOLLAR, inUnits, type Pair, PAIRS, STAKES } from "../src/market.ts";
 import { signs } from "../../alive.ts";
-import { publish } from "../../bring.ts";
+import { publish, put } from "../../bring.ts";
 import { endAfter } from "../../ending.ts";
 import { watchRest } from "../../rest.ts";
 import { topUp } from "../../saved.ts";
@@ -74,7 +74,15 @@ async function open(name: string, pair: Pair) {
   });
   keepers.push(keeper);
   markets.push({ name: name as Board, app: keeper.app });
-  tell();
+  // It's open now, so only this is tried again, and not the whole market.
+  for (;;) {
+    try {
+      return tell();
+    } catch (e) {
+      log({ kind: "retrying", job: "publish the market", why: String(e) });
+      await new Promise((done) => setTimeout(done, 5000));
+    }
+  }
 }
 const { btc, ...others } = PAIRS;
 await open("btc", btc);
@@ -115,8 +123,9 @@ setInterval(fill, 600_000);
 // The page was built without a board that opened later.
 if (values.served) setInterval(() => {
   for (const { name } of isOld ? [] : markets) {
-    const [file, to] = [new URL(PAIRS[name].file, page), join(values.served!, PAIRS[name].file)];
-    if (existsSync(values.served!) && !existsSync(to)) copyFileSync(file, to);
+    const to = join(values.served!, PAIRS[name].file);
+    // The next round tries again.
+    if (existsSync(values.served!) && !existsSync(to)) try { put(fileURLToPath(new URL(PAIRS[name].file, page)), to); } catch (e) { log({ kind: "retrying", job: "add the board to the page", why: String(e) }); }
   }
 }, 10_000);
 void all.then(async () => {

@@ -526,9 +526,10 @@ test("a pool waits for a faucet that waits for Stellar, says each minute how ful
   t.mock.method(Tapline.v0_1.free, "view", async () => ({ value: BigInt(free) }));
   t.mock.method(Tapline.v0_1.fund, "invocation", ((_app: unknown, _gas: unknown, { amount }: { amount: bigint }) => amount) as never);
   let [held, free, dry, most, asked, looks, tip] = [0, 0, 0, 0, 0, 0, 0n];
+  let [stock, short] = [116_000, 0];
   const said: Record<string, unknown>[] = [];
   const flyby = {
-    status: { feeds: [{ name: "BTC/USD", engine: toBase58(address(9)) }], tokens: [{ symbol: "TESTUSD", engine: toBase58(address(8)) }] },
+    status: { account: toBase58(address(5)), feeds: [{ name: "BTC/USD", engine: toBase58(address(9)) }], tokens: [{ symbol: "TESTUSD", engine: toBase58(address(8)) }] },
     wallet: () => ({
       account: { address: address(7) },
       executeAndWait: async ({ invocation }: { invocation: unknown }) => {
@@ -536,20 +537,28 @@ test("a pool waits for a faucet that waits for Stellar, says each minute how ful
         return { receipt: { blockHeight: 1n } };
       },
     }),
-    balance: async () => {
+    balance: async (_token: unknown, who: ContractAddress) => {
       // One look at the balance fails too.
       if (++looks === 5) throw new NoAnswer("busy");
-      return BigInt(held) * DOLLAR;
+      if (toBase58(who) === toBase58(address(7))) return BigInt(held) * DOLLAR;
+      // After two looks at what is left for players, the faucet's next order is there.
+      if (stock < 100_000 && ++short === 3) stock = 1_000_000;
+      return BigInt(stock) * DOLLAR;
     },
     faucet: async () => {
       most = Math.max(most, ++asked);
       await null;
       asked--;
-      if (held === 16_000 && dry < 4) {
+      if (held === 17_000 && dry < 5) {
         // It answers without dollars, and once not at all.
         now += 30_000;
-        if (++dry === 4) throw new NoAnswer("too late");
-      } else held += 1000;
+        if (++dry === 5) throw new NoAnswer("too late");
+      } else {
+        assert.ok(stock >= 100_000, "nothing is asked of what is left for players");
+        held += 1000;
+        // Players take some too.
+        if (held === 8000) stock = 99_000;
+      }
     },
     approve: async () => {},
     client: { getChainTip: async () => ({ blockHeight: tip++ }) },
@@ -560,10 +569,10 @@ test("a pool waits for a faucet that waits for Stellar, says each minute how ful
     if (["filling the pool", "stocked"].includes(String(event.kind))) said.push(event);
   } });
   await keeper.stop();
-  assert.deepEqual([free, held, most], [20_000, 0, 8]);
+  assert.deepEqual([free, held, most, short], [20_000, 0, 8, 3]);
   assert.deepEqual(said, [
-    { kind: "filling the pool", has: 16_000, of: 20_000, why: "Error: The faucet gives no TESTUSD" },
-    { kind: "filling the pool", has: 16_000, of: 20_000, why: said[1]!.why },
+    { kind: "filling the pool", has: 17_000, of: 20_000, why: "Error: The faucet gives no TESTUSD" },
+    { kind: "filling the pool", has: 17_000, of: 20_000, why: said[1]!.why },
     { kind: "stocked", pool: 20_000 },
   ]);
   assert.match(String(said[1]!.why), /too late/);
@@ -580,7 +589,7 @@ test("the pool is stocked from the faucet, and a keeper stopped halfway asks onl
   t.mock.method(Date, "now", () => now);
   t.mock.method(Tapline.v0_1.free, "view", async () => ({ value: free }));
   const flyby = {
-    status: { feeds: [{ name: "BTC/USD", engine: toBase58(address(9)) }], tokens: [{ symbol: "XLM", engine: toBase58(address(7)) }, { symbol: "TESTUSD", engine: toBase58(address(8)) }] },
+    status: { account: toBase58(address(5)), feeds: [{ name: "BTC/USD", engine: toBase58(address(9)) }], tokens: [{ symbol: "XLM", engine: toBase58(address(7)) }, { symbol: "TESTUSD", engine: toBase58(address(8)) }] },
     wallet: () => ({
       account: { address: address(7) },
       executeAndWait: async () => {
@@ -589,7 +598,7 @@ test("the pool is stocked from the faucet, and a keeper stopped halfway asks onl
         return { receipt: { blockHeight: 1n } };
       },
     }),
-    balance: async (token: ContractAddress) => (toBase58(token) === toBase58(address(8)) ? held : 0n),
+    balance: async (_token: unknown, who: ContractAddress) => (toBase58(who) === toBase58(address(7)) ? held : 1_000_000n * DOLLAR),
     faucet: async () => {
       if (broken && gifts === 2) {
         now += 45 * 60_000;

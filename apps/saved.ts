@@ -5,8 +5,9 @@ import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, re
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Keypair, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
-import { type Flyby, friendbot, lateBy, openRpc, sendOnce, type StellarNetwork, TOKEN } from "@flyby/sdk";
-import type { ContractAddress } from "@thruputchain/client";
+import { engineAddress, type Flyby, friendbot, lateBy, openRpc, sendOnce, type StellarNetwork, TOKEN } from "@flyby/sdk";
+import { type ContractAddress, derivePubkeyAccountAddress, pubkeyAccountPreimage } from "@thruputchain/client";
+import { CryptographicScheme, ed25519PublicKey } from "@thruputchain/protocol";
 
 /** What a file of an app's program says. */
 export function read(file: string, whatToDo: string) {
@@ -27,6 +28,9 @@ export function load<T>(file: string, fresh: () => T): T {
   return value;
 }
 
+/** The account that a session's faucet gives from: that of the operator's key. */
+export const faucetOf = ({ status }: Pick<Flyby, "status">) =>
+  derivePubkeyAccountAddress(pubkeyAccountPreimage({ scheme: CryptographicScheme.Ed25519, ed25519: ed25519PublicKey(engineAddress(status.account)) }));
 /** What an app's players store is paid for from its own tokens, which run out. */
 export async function topUp({ client, faucet }: Pick<Flyby, "client" | "faucet">, app: ContractAddress, least = 100n * TOKEN) {
   const { rawBalance } = await client.getBalance({ address: app });

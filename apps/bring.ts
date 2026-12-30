@@ -245,9 +245,13 @@ export function tell(served: string, file: string, isNew = false) {
   const to = join(served, basename(file));
   if (!existsSync(to)) return true;
   if (!isNew && appIn(to) !== appIn(file)) return false;
+  put(file, to);
+  return true;
+}
+/** Copies it whole or not at all, as a page may ask for it at any time. */
+export function put(file: string, to: string) {
   copyFileSync(file, `${to}.new`);
   renameSync(`${to}.new`, to);
-  return true;
 }
 
 /** Writes down what a page reads of its contract, also for the page that is up. One for another contract is made again. */

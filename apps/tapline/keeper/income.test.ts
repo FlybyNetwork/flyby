@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock, test } from "node:test";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
-import { type Board, days, HOUR, type Income, sinceStart, TESTED } from "../src/income.ts";
+import { type Board, days, HOUR, type Income, lastDay, sinceStart, TESTED } from "../src/income.ts";
 import { DOLLAR, PAIRS, TIGHTER } from "../src/market.ts";
 import { Tapline } from "../src/tapline.ts";
 import { fileFor, startIncome } from "./income.ts";
@@ -240,6 +240,19 @@ test("a market that is away at midnight is asked each minute while a note still 
   for (let i = 0; i < 40; i++) await pass(60_000);
   assert.deepEqual(late(), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10], "nor when it would be too late");
   await income.stop();
+});
+
+test("a board that opens after the hour's notes is noted at once, and the page has both together", async (t) => {
+  const { start, pass, play, notes } = setUp(t);
+  const first = await start(["btc"]);
+  play(10, 5);
+  await pass(17 * 60_000);
+  await first.stop();
+  assert.deepEqual(notes().map(({ boards }) => Object.keys(boards)), [["btc"], ["btc"]]);
+  const income = await start();
+  t.after(income.stop);
+  assert.deepEqual(notes().map(({ boards }) => Object.keys(boards)), [["btc"], ["btc"], ["btc", "xlm"]]);
+  assert.ok(lastDay(notes(), ["btc", "xlm"]));
 });
 
 test("the page goes by the markets that run or have notes", async (t) => {

@@ -14,7 +14,7 @@ import { Keypair } from "@stellar/stellar-sdk";
 import { type ContractAddress, type Invocation, toBase58 } from "@thruputchain/client";
 import { type Signs, silent } from "../../alive.ts";
 import { renewer } from "../../renew.ts";
-import { load, sameCode, save } from "../../saved.ts";
+import { faucetOf, load, sameCode, save } from "../../saved.ts";
 import { COLUMN, COLUMNS, columnAt, DOLLAR, dollarOf, LEAD, type OpenTap, type Pair, MOST_PAYOUT, playedOn, tapKey, PATIENCE, WAIT } from "../src/market.ts";
 import { STORAGE } from "../../storage.ts";
 import { decodeEvent, Tapline } from "../src/tapline.ts";
@@ -51,6 +51,8 @@ const LANDED_MS = 200;
 const REST_MS = 10_000;
 /** How many times at once the faucet is asked. */
 const MOST_ASKS = 8;
+/** What the faucet keeps for players, who may be here already. It orders more long before it's down to this. */
+const SPARE = 100_000n * DOLLAR;
 /** The faucet may wait a minute or more for Stellar before it has dollars again. `start.ts` gives an app on a server an hour. */
 const FILL_MS = 2_700_000;
 
@@ -551,8 +553,9 @@ async function collect(flyby: Flyby, me: ContractAddress, amount: bigint, report
       if (has >= amount) return;
       // One takes a second, and gives this much.
       const asks = isDry ? 1 : Math.min(MOST_ASKS, Math.ceil(Number(amount - has) / Number(1000n * DOLLAR)));
-      const answers = await Promise.allSettled(Array.from({ length: asks }, () => flyby.faucet(me, undefined, STORAGE)));
-      why = answers.find((answer) => answer.status === "rejected")?.reason;
+      const isShort = (await flyby.balance(coin, faucetOf(flyby))) < SPARE;
+      const answers = await Promise.allSettled(Array.from({ length: isShort ? 0 : asks }, () => flyby.faucet(me, undefined, STORAGE)));
+      why = isShort ? new Error("The faucet has few TESTUSD left") : answers.find((answer) => answer.status === "rejected")?.reason;
       has = await flyby.balance(coin, me);
       if (has >= amount) return;
     } catch (e) {
