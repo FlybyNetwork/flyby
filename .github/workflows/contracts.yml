@@ -4,6 +4,7 @@
 name: contracts
 on:
   push:
+    branches: ["**"]
     paths: &built
       - contracts/**
       - engine/**
