@@ -1,4 +1,6 @@
+import type { ContractAddress } from "@thruputchain/client";
 import type { Client } from "@flyby/sdk";
+import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 
 /** Blocks less far ahead of this clock are nothing to wait for. */
 const MOST_MS = 100;
@@ -15,6 +17,16 @@ export async function lastTime(client: Pick<Client, "getChainTip" | "getBlockByH
   return last ? Number(BigInt(last.blockTimepoint) / 1_000_000n) : undefined;
 }
 
+/** When the newest price of a feed landed, by the time of its block in milliseconds. */
+export async function landed(client: Client, feed: ContractAddress) {
+  const { value } = await FlybyFeed.v0_1.quote.view({ client, address: feed, args: undefined });
+  return value ? Number(value.at / 1_000_000n) : undefined;
+}
+
+/** Whether each of the feeds has a price from a block after `since`. */
+export const allTook = async (client: Client, feeds: ContractAddress[], since: number) =>
+  (await Promise.all(feeds.map((feed) => landed(client, feed)))).every((at) => at !== undefined && at > since);
+
 /** The time of blocks never goes back. If this computer's clock is set back, it stands still until the clock is there again: the feeds take
  * no price meanwhile, and no contract can see that the one it has is old. So whoever knows better must not call until each feed has a new one,
  * or the old one looks old. `read` gives the time of the last block in milliseconds, and `isTaken` whether each feed has a price from after a
@@ -22,11 +34,13 @@ export async function lastTime(client: Pick<Client, "getChainTip" | "getBlockByH
 export async function catchUp(read: () => Promise<number | undefined>, isTaken: (since: number) => Promise<boolean>, onError: (error: unknown) => void) {
   /** No block is from later than this. Not known until the engine has said it once. */
   let last: number | undefined;
-  let waits = false, isBusy = false, readAt = -Infinity;
+  // The clock may have been set back before this gateway began, and be there again only just now.
+  let waits = true, isBusy = false, readAt = -Infinity;
   /** Whether the engine has said it since the wait began. */
   let isRead = false;
   const ms = () => {
-    const left = (last ?? 0) - Date.now(), was = waits;
+    if (last === undefined) return waits ? LOOK_MS : 0;
+    const left = last - Date.now(), was = waits;
     waits = left > (was ? -OLDEST_MS : MOST_MS);
     if (waits && !was) isRead = false;
     return waits ? Math.max(left, LOOK_MS) : 0;
@@ -48,8 +62,6 @@ export async function catchUp(read: () => Promise<number | undefined>, isTaken: 
     }
   };
   await look().catch(onError);
-  // It may have been set back before this gateway began, and be there again only just now.
-  waits = true;
   const looking = setInterval(() => void look().catch(onError), LOOK_MS);
   return {
     /** For how long nobody may call at the least, or 0. */

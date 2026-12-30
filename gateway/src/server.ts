@@ -265,6 +265,8 @@ export async function startServer(options: ServerOptions) {
   const councilKeys = () => [...its, ...(options.joining?.() ?? [])];
   const held = tally();
   const asked = tally();
+  /** Calls that wait for the clock. */
+  const late = tally();
   const unready = shelf(MAX_UNREADY_EACH, MAX_UNREADY);
   const unread = shelf(MAX_UNREAD_EACH, MAX_UNREAD);
   const lanes = new Map<string, { told: bigint; needed: number; close: () => void; stop: () => Promise<void> }>();
@@ -658,17 +660,20 @@ export async function startServer(options: ServerOptions) {
     let settleLogs: ReturnType<typeof keeps>;
     // The feeds take no price meanwhile, so whoever knows better could play at an old one. The operator's own programs have to go on.
     const behind = () => (method === "sendTransaction" && !own ? options.waits() : 0);
-    if (behind()) {
-      // It counts from the look for room on, or a burst gets past that while the engine is asked.
-      mine.add(who, 1);
+    const { count: exits, before } = behind() ? options.journal.exits(params, options.waysOut()) : { count: 1 };
+    if (!exits) {
+      const tooMany = () => new Refusal(429, "Too many questions at once");
+      // They count apart, so that none keeps its sender from a way out.
+      if (!late.fits(who, MAX_ASKED_EACH)) throw tooMany();
+      late.add(who, 1);
       try {
-        const { count, before } = options.journal.exits(params, options.waysOut());
-        if (!count && !(before !== undefined && (await hasTaken(before)))) {
+        if (before === undefined || !(await hasTaken(before))) {
           for (let ms; (ms = behind()) > 0; await sleep(ms)) if (ms > WAITED_MS) return refused(id, setBack(ms));
         }
       } finally {
-        mine.add(who, -1);
+        late.add(who, -1);
       }
+      if (!waits && !asked.fits(who, MAX_ASKED_EACH)) throw tooMany();
     }
     if (method === "sendTransaction") {
       // The operator's own programs settle and pay out.

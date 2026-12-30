@@ -1327,7 +1327,7 @@
           },
           "waits": {
             "type": "integer",
-            "description": "The clock of the session's computer was set back, and its blocks go on from where they were. For this many seconds it takes no calls, but for those that bring money out. Otherwise left out"
+            "description": "The clock of the session's computer was set back, and its blocks go on from where they were. For at least this many seconds, and up to two more if a price is away, it takes no calls, but for those that bring money out. Otherwise left out"
           },
           "noPrice": {
             "type": "array",

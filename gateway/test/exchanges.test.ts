@@ -470,7 +470,7 @@ test("what comes late still counts as old on a new line, and a computer that sle
 /** All say both coins ten times a second, and servers say what time it is there. The clock for waits is `ahead` here and the time of day
  * is `off`, and what comes is `slow`. Gives back how old a price is taken for, in all its looks from `after` seconds on. */
 function clocks(t: TestContext) {
-  const it = { every: 1, asks: 100, ahead: 0, off: 0, slow: 0, one: {} as Record<string, number>, wrong: {} as Record<string, number>, gone: [] as string[] };
+  const it = { isSilent: false, every: 1, asks: 100, ahead: 0, off: 0, slow: 0, one: {} as Record<string, number>, wrong: {} as Record<string, number>, gone: [] as string[] };
   const all = lines(t), told: number[] = [];
   let n = 0;
   const [right, before] = [Date.now, [now, performance.now] as const];
@@ -492,7 +492,7 @@ function clocks(t: TestContext) {
     told.length = 0;
     for (let i = 0; i < seconds * 10; i++) {
       n++;
-      if (i % it.every === 0) for (const name of NAMES) late = 60 + it.slow + (it.one[name] ?? 0), all.say(name, "48000", `${n}`, "48000", "1", "BTC"), all.say(name, "0.1", `${n}`, "0.1", "1");
+      if (!it.isSilent && i % it.every === 0) for (const name of NAMES) late = 60 + it.slow + (it.one[name] ?? 0), all.say(name, "48000", `${n}`, "48000", "1", "BTC"), all.say(name, "0.1", `${n}`, "0.1", "1");
       const now = all.latest();
       if (i >= after * 10) told.push(now ? Date.now() - now.at : NaN);
       each();
@@ -950,6 +950,32 @@ test("a price that needs an older offer than the last one did leaves the last on
   t.mock.timers.tick(20);
   each("0.1001", "0.1001", "0.1001", "0.1001", "0.1001", "0.1001");
   assert.deepEqual([latest()!.at, Math.round(1e6 * latest()!.price)], [Date.now(), 100_100]);
+});
+
+for (const [back, isLonger] of [[600, false], [3000, false], [3000, true], [6000, true]] as const) {
+  test(`what was heard before this computer's clock was set back by ${back} ms never looks new again${isLonger ? ", also if nothing is heard for longer" : ""}`, async (t) => {
+    const { it, pass } = clocks(t);
+    await pass(15);
+    // The lines say nothing until the clock is there again, or for longer.
+    [it.off, it.isSilent] = [-back, true];
+    assert((await pass(back / 1000)).every(Number.isNaN));
+    if (isLonger) assert((await pass(2)).every(Number.isNaN));
+    // What was posted before doesn't come back with their first new word either, though that is a little late and so seems older.
+    it.isSilent = false;
+    for (const name of NAMES) it.one[name] = 200;
+    const ages = await pass(1);
+    assert(ages.every((age) => Math.abs(age - 200) < 1), `${ages}`);
+  });
+}
+
+test("a clock that is set back by half a second again and again stops prices only until the next word", async (t) => {
+  const { it, pass } = clocks(t);
+  await pass(15);
+  for (const by of [150, 400, 500, 590]) {
+    it.off -= by;
+    const ages = await pass(3);
+    assert(ages.every((age) => Math.abs(age) <= 200), `${by}: ${ages}`);
+  }
 });
 
 test("a clock that ran ahead for a moment does not silence what follows", (t) => {

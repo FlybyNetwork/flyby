@@ -1553,7 +1553,7 @@ test("while the blocks wait for the computer's clock, only what brings money out
   await shows(async () => turnedAway, 50);
   await sleep(300);
   assert.equal(engine.asked, asked + 3);
-  assert.equal(await told({ hash: "out soon", isExit: true }, { "x-forwarded-for": "8.9.8.7" }), undefined);
+  assert.equal(await told({ hash: "out soon", isExit: true }), undefined);
   waits = 0;
   await over;
   assert.deepEqual([turnedAway, engine.asked], [50, asked + 104]);

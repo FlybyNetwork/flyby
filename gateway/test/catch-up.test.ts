@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { type TestContext, test } from "node:test";
 import type { ContractAddress } from "@thruputchain/client";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
-import { catchUp, OLDEST_MS } from "../src/catch-up.ts";
+import { allTook, catchUp, OLDEST_MS } from "../src/catch-up.ts";
 import { postPrices } from "../src/prices.ts";
 import { bothClocks } from "./clocks.ts";
 
@@ -108,6 +108,29 @@ test("a session without prices waits no longer than that either", async (t) => {
   assert.equal(it.ms(), 0);
   it.set(-5000);
   assert(Math.abs(await it.watch(20_000) - 5000 - OLDEST_MS) <= 120);
+});
+
+test("one feed's new price doesn't make up for another's old one, or for one that never had any", async (t) => {
+  const at: Record<number, bigint | undefined> = { 1: 5_000_999_999n, 2: 5_001_000_000n, 3: 9_000_000_000n };
+  t.mock.method(FlybyFeed.v0_1.quote, "view", (async ({ address }: { address: Uint8Array }) => ({ value: at[address[0]!] && { at: at[address[0]!] } })) as never);
+  const took = (...feeds: number[]) => allTook({} as never, feeds.map((n) => new Uint8Array(32).fill(n) as ContractAddress), 5000);
+  assert.deepEqual(await Promise.all([took(1), took(2), took(2, 3), took(1, 3), took(3, 1), took(3, 4)]), [false, true, true, false, false, false]);
+});
+
+test("it waits after a start also if the engine's first answer fails", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000 });
+  bothClocks(t);
+  let isAway = true;
+  const catching = await catchUp(async () => (isAway ? Promise.reject(new Error("away")) : 999_950), async () => false, () => {});
+  t.after(catching.stop);
+  isAway = false;
+  let waited = 0;
+  for (let i = 0; i < 300; i++) {
+    if (catching.ms()) waited += 10;
+    t.mock.timers.tick(10);
+    for (let k = 0; k < 8; k++) await Promise.resolve();
+  }
+  assert(Math.abs(waited - OLDEST_MS) <= 60, `${waited}`);
 });
 
 test("no contract of ours takes a bet at a price that still looks new after the wait", () => {

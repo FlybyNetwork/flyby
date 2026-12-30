@@ -135,6 +135,8 @@ const AWAY_MS = 3000;
 const DRIFT = 0.00005;
 /** One message with a wrong time makes those after it seem this much later at most. */
 const FALL_MS = 100;
+/** What was heard later than now by more than this was heard before this clock was set back. */
+const BACK_MS = 100;
 /** A coin that a market hung up on is asked for again after this long. */
 const REFUSED_MS = 3_600_000;
 /** One whose offers have not changed for this long is left out: trade there may have been halted. */
@@ -278,6 +280,10 @@ function follow(market: Market, coins: string[], isOutage: (coin: string) => boo
       // If it fell behind, the offers since then seemed quicker than any, which is no news of what is usual.
       if (usual !== undefined) least = (by < 0 ? Math.max(least, usual) : least) + by;
       if (least < Infinity) usual = least;
+    },
+    /** It would look new again once the clock is there, so the line counts as heard only from its next word on. */
+    forget: () => {
+      if (heard > Date.now() + BACK_MS) heard = 0;
     },
     said(coin: string, within: number) {
       const now = offers.get(coin);
@@ -446,6 +452,8 @@ export function exchanges(coins: string[], file?: string, onError: (error: unkno
     const price = blend(shares, (lacks) => void (why = lacks === "few" ? FEW : "The exchanges are too far apart")), learned = { at: kept[coin]?.at ?? 0 };
     let told: { price: number; at: number; isUnsettled: boolean } | undefined;
     const latest = () => {
+      for (const { forget } of all) forget();
+      if (told && told.at > Date.now() + BACK_MS) told = undefined;
       const now = usdt();
       why = "Too few exchanges say what USDT is worth, or they are too far apart";
       if (!now) return;

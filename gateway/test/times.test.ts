@@ -12,7 +12,7 @@ const RIGHT: Record<string, [times: number, what: string]> = {
   "change-main.ts": [1, "shows about when new keys count"],
   "clock.ts": [4, "the clock of tests and scripts, as whatever keeps a time has to be given one"],
   "council.ts": [1, "how long ago a member refused, by its own computer's word"],
-  "exchanges.ts": [5, "the age of prices in memory, and how old the usual distances in its file are: with a wrong one they are learned anew"],
+  "exchanges.ts": [7, "the age of prices in memory, and how old the usual distances in its file are: with a wrong one they are learned anew"],
   "index-price.ts": [1, "the age of a price, only in memory"],
   "line.ts": [2, "how long ago a member was heard, only shown"],
   "main.ts": [1, "its log"],
