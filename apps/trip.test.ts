@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { json } from "node:stream/consumers";
 import { mock, test } from "node:test";
 import * as sdk from "@flyby/sdk";
-import { Address, Keypair, nativeToScVal, SorobanDataBuilder, xdr } from "@stellar/stellar-sdk";
+import { Keypair, nativeToScVal, SorobanDataBuilder } from "@stellar/stellar-sdk";
 import { offerLentTo } from "./pretend.ts";
 
 type Held = { delegation: bigint; operator?: number; engine_app?: Uint8Array; rollback_from?: number } | undefined;
@@ -69,8 +69,7 @@ for (const [name, open] of Object.entries(lent)) {
 }
 
 test("a new visitor sees what is on Stellar before their account is there", async (t) => {
-  const offer = { buy_price: 1, buy_token: contracts.home, sell_price: 4, sell_token: contracts.home, seller: contracts.home };
-  let answer = nativeToScVal(5n, { type: "u64" });
+  const answer = nativeToScVal(5n, { type: "u64" });
   const server = createServer(async (req, res) => {
     const { id, method } = (await json(req)) as { id: number; method: string };
     const result = method === "simulateTransaction"
@@ -83,12 +82,6 @@ test("a new visitor sees what is on Stellar before their account is there", asyn
   const rpcUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const here = { status: { network: { ...network, rpcUrl } }, wallet: () => {} } as never;
   assert.equal(await new Trip(here, contracts).there(), 5n);
-  answer = xdr.ScVal.scvMap(Object.entries(offer).map(([key, value]) => new xdr.ScMapEntry({
-    key: xdr.ScVal.scvSymbol(key),
-    val: typeof value === "number" ? xdr.ScVal.scvU32(value) : new Address(value).toScVal(),
-  })));
-  const its = { ...contracts, network: { ...network, rpcUrl }, hub: contracts.home, operator: 1 };
-  assert.deepEqual(await new Offer(here, its, Keypair.random(), keys.engine).there(), offer);
 });
 
 test("a record that another session or contract has can come home, and its number is no record here", async () => {

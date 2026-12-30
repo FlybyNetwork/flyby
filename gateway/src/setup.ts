@@ -24,7 +24,12 @@ if (!isRight(await saysOf(thruput, []))) {
   const why = compiles ? undefined : await ready().catch((e: Error) => e.message.trim().split("\n")[0]);
   if (why !== undefined) console.log(`The finished compiler can't be used here (${why}), so cargo builds it. That takes some minutes.`);
   if (compiles || why !== undefined) {
-    const { status } = await go("cargo", ["install", "thruput", "--version", THRUPUT, "--locked", "--force", "--root", tools], { stdio: "inherit" });
+    const status = await inPart(async (part, signal) => {
+      // All that it writes goes there, or a stop would leave its build behind.
+      const { status } = await go("cargo", ["install", "thruput", "--version", THRUPUT, "--locked", "--root", part, "--target-dir", join(part, "target")], { stdio: "inherit" }, signal);
+      if (existsSync(join(part, "bin/thruput"))) renameSync(join(part, "bin/thruput"), thruput);
+      return status;
+    });
     if (status !== 0) process.exit(status ?? 1);
   }
   if (!isRight(await saysOf(thruput, stuck))) fail(`The compiler isn't ready${stuck.map((why) => `: ${why}`).join("")}. Run npm run setup again.`);
@@ -43,12 +48,7 @@ async function ready() {
   const build = BUILDS[system()];
   if (!build) throw new Error("there's none for this system");
   console.log(`Fetching the session's compiler (${build.mb} MB, once). \`npm run setup -- --compile\` builds it instead.`);
-  mkdirSync(join(tools, "bin"), { recursive: true });
-  // Its own, as another setup may be at work.
-  const part = mkdtempSync(join(tools, "part-"));
-  const stop = new AbortController(), { signal } = stop;
-  onStop = () => stop.abort();
-  try {
+  await inPart(async (part, signal) => {
     await ask("tar", ["-xzf", "-"], { cwd: part, input: await fetched(build, { signal }), signal });
     const version = await versionOf(join(part, "thruput"), undefined, signal).catch((e: Error) => {
       throw new Error(e.message.replaceAll(`${part}/`, ""));
@@ -56,19 +56,41 @@ async function ready() {
     if (!isRight(version)) throw new Error(`it's ${version.trim()}`);
     renameSync(join(part, "thruput"), thruput);
     for (const file of ["LICENSE", "THIRD-PARTY.txt"]) renameSync(join(part, file), join(tools, file));
+  });
+}
+
+/** Does `work` in a folder of its own, as another setup may be at work, and clears it, also after a stop. */
+async function inPart<T>(work: (part: string, signal: AbortSignal) => Promise<T>) {
+  mkdirSync(join(tools, "bin"), { recursive: true });
+  const part = mkdtempSync(join(tools, "part-"));
+  const stop = new AbortController(), { signal } = stop;
+  onStop = () => stop.abort();
+  try {
+    return await work(part, signal);
   } finally {
-    rmSync(part, { recursive: true, force: true });
+    try {
+      rmSync(part, { recursive: true, force: true, maxRetries: 5 });
+    } catch (e) {
+      console.error(`${part} can go: ${(e as Error).message}`);
+    }
     if (signal.aborted) process.exit(1);
     onStop = () => process.exit(1);
   }
 }
 
-/** Runs a command that shows what it does. It ends with this program. */
-async function go(command: string, args: string[], options: SpawnOptions) {
-  const child = spawn(command, args, options);
-  process.once("exit", () => child.kill());
+/** Runs a command that shows what it does. It ends with this program or a stop, and all that it started with it. */
+async function go(command: string, args: string[], options: SpawnOptions, signal?: AbortSignal) {
+  const child = spawn(command, args, { ...options, detached: true });
+  const end = () => {
+    try {
+      process.kill(-child.pid!, "SIGKILL");
+    } catch { /* It has ended. */ }
+  };
+  process.once("exit", end);
+  signal?.addEventListener("abort", end);
   const said = child.stdout ? text(child.stdout) : "";
   const status: number | null = await once(child, "close").then(([code]) => code, () => 1);
+  process.off("exit", end);
   return { said: await said, status };
 }
 
