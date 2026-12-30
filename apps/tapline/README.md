@@ -100,7 +100,7 @@ One operator runs the session and posts the prices. Read
   new market.
 - **If the computer's clock is set back, taps wait.** The time of the blocks stands still until the clock has caught up, and so does a tap
   that waits for its price. After that it counts at a new price, or its stake goes back.
-- **If the computer's clock was wrong,** the income page's days can be wrong. The total since the start stays right.
+- **If the computer's clock was wrong,** the income page can be wrong too, also for a time after the clock is right again.
 - **Both prices** are made from eleven exchanges, five of them with spot and futures, without the two highest and two lowest. Someone who
   pushes many at once can still move them. For XLM that's cheap: in our count it costs about $14 to move it by 0.027% for a moment, three
   of its smallest rows, with about $12,400 at hand ([output](../../evidence/push.txt)). That's enough to touch a square.
