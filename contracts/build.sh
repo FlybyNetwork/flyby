@@ -33,6 +33,10 @@ done
 if [ -n "$stellar" ]; then
   major=$(stellar --version 2>/dev/null | sed -n '1s/^stellar \([0-9]*\).*/\1/p')
   [ "${major:-0}" -ge 30 ] || {
+    if [ -z "$major" ] && at=$(command -v stellar) && ! why=$(stellar --version 2>&1); then
+      printf "%s doesn't start: %s\nIf that is libdbus, on Ubuntu or Debian: sudo apt install libdbus-1-3\n" "$at" "$why" >&2
+      exit 1
+    fi
     echo "The stellar command-line tool has to be version 30 or newer, and this one is ${major:-missing}${major:+, at $(command -v stellar)}. This puts a new one into the folder where we look first, beside any other: curl -fsSL https://github.com/stellar/stellar-cli/raw/main/install.sh | sh -s -- --dir=\"$PWD/.tools/bin\"" >&2
     exit 1
   }

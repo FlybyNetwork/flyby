@@ -93,7 +93,8 @@ between Stellar and a session (\`stellar/hub\`, \`engine/port\`), the gateway wi
 (\`sdk\`), and a counter that uses all of it: \`stellar/counter\`, \`engine/counter\` and its page in \`apps/starter\`. The rest is in
 [the repository](https://github.com/FlybyNetwork/flyby), and the documentation at <https://flyby.network/docs/>.
 
-It needs Node 22.18 or newer, Rust, and Docker for a Stellar network of its own.
+It needs Node 22.18 or newer, Rust, and Docker for a Stellar network of its own. The gateway's tests run up to six engines at once
+and need 8 GB of memory.
 
 \`\`\`sh
 npm ci
@@ -115,7 +116,7 @@ npm test                       # the gateway, its council and witness. Needs the
 \`\`\`
 
 \`npm run contracts\` builds the contracts again. They come out byte for byte the same on a Mac with an Apple chip, Rust 1.99.1 and \`stellar\` 30.0.1. It also needs \`stellar\`, Stellar's command-line tool, version 30 or newer, and
-\`rustup target add wasm32v1-none\`.
+\`rustup target add wasm32v1-none\`. On a bare Ubuntu or Debian, \`stellar\` itself needs \`sudo apt install libdbus-1-3\`.
 
 It is a testnet prototype that nobody has audited: <https://flyby.network/security/>. If you find a hole, press **Report a vulnerability**
 under the repository's [Security](https://github.com/FlybyNetwork/flyby/security) tab.
