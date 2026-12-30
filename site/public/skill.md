@@ -38,7 +38,8 @@ Then see what's there already, and install only what's missing:
 - Node 22.18 or newer: `node --version`
 - Rust 1.96 or newer, with `rustup`: `rustup --version` and `cargo --version`. An older one: `rustup update stable`
 - `rustup target list --installed` has `wasm32v1-none`
-- The `stellar` tool, 30 or newer: `stellar --version`
+- The `stellar` tool, 30 or newer: `stellar --version`. Leave an older one alone, drop the `stellar` line in step 2, and give the project its own after `npm run setup`:
+  `curl -fsSL https://github.com/stellar/stellar-cli/raw/main/install.sh | sh -s -- --dir="$PWD/.tools/bin"`
 - A C compiler: `cc --version`. On a Mac ask `xcode-select -p` instead, as `cc` opens a window if there's none.
 
 ### 2. Install what's missing
@@ -79,7 +80,7 @@ Never ask for a password, key or other secret, and never turn off a protection o
 
 ### 3. Make the project
 
-In a folder that is in no other npm project. The name is the app's:
+The name is the app's:
 
 ```sh
 npx --yes --allow-remote=root https://flyby.network/flyby-sdk.tgz garden
@@ -98,12 +99,16 @@ It worked if `setup` ends with `Done`, `contracts` with `Built`, and `dev` print
 - `linker cc not found`: the C compiler is missing.
 - A build is killed, or ends without an error of its own: too little memory. Put `CARGO_BUILD_JOBS=1` before it.
 - `cargo test` stops at `valid_indices_.size()`: your container may only use processor cores with high numbers. Give it those from 0, as in `--cpuset-cpus 0-1`.
+- `This folder is part of another npm project`: a folder above is an npm workspace. Go to one outside it.
+- `Too many faucet requests`: everybody behind your internet connection shares one allowance of test tokens. It holds up to 39 gifts, and one comes back every 24 minutes. Each start of `dev` takes up to three, and each new player on a page a third of one.
+  Wait as many minutes as it says. If the contracts are deployed and unchanged, you don't need `dev`: `(cd apps/garden && npx vite --host 127.0.0.1 --port 5180)` serves the page alone.
 - The session doesn't answer: look at https://session.flyby.network/status, and try again later.
 
 ### 4. Build what the user wants
 
 The app is in `apps/garden`: `stellar/src` (the contract on Stellar), `contract/src` (the one on the session), `src` (the page) and `deploy.ts`.
-Change it, run `npm run contracts` again after a change to a contract, and start `npm run dev` again, which deploys what changed. The tests:
+Change it, run `npm run contracts` again after a change to a contract, and start `npm run dev` again, which deploys what changed.
+Before you try the page, run `npm run check`: it finds, for example, a `number` where the session contract takes a `bigint`. If the page says to check your connection, the cause is often something else: read the browser's console. The tests:
 
 ```sh
 (cd engine && cargo test -p garden)
@@ -225,8 +230,8 @@ as the key. Pass what the session needs, such as how long it runs, in `data`. `a
 the timer that ends it. If you need no bids or money, start from the counter and copy how that does it.
 
 For one board that all share, use a fixed key, such as `b"room"`, and have whoever deploys the app lock it, at first and
-after each release. `apps/predict` does: its `deploy.ts` locks it with `join`, and `lends` says how it comes home, which
-`--stop` and `--replace` need. `apps/outgrow` is a whole game on one, with money in it.
+after each release. Copy [`apps/predict/deploy.ts`](https://github.com/FlybyNetwork/flyby/blob/main/apps/predict/deploy.ts): `join` locks it, and `lends` names its key and the two functions
+of your Stellar contract that bring it home, `close` (asks for the release) and `rollback` (if the session is gone). `--stop` and `--replace` need them. `apps/outgrow` is a whole game on one, with money in it.
 
 `get_caller()` says who plays, by a key the page makes with `flyby.wallet`. Keys are free, so one person can be many players.
 
@@ -256,6 +261,9 @@ await flyby.faucet(player.account.address); // test networks only
 const call = Counter.v0_1.increment.invocation(engineAddress(app), gas(), { delegation });
 await run(player, call);                    // signs, sends, waits
 ```
+
+One key may have many calls under way, so a page needn't wait for one answer before the next call: 50 at once all ran. They may run
+in any order. For all players behind one internet connection together, about 100 fit at once.
 
 Read the session, without a key:
 
