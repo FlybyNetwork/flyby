@@ -333,11 +333,13 @@ test("Ctrl-C before a new block came keeps what the engine has, on a slow line t
   const stellar = createServer(async (request, response) => void response.end(JSON.stringify(answer(await text(request))))).listen(0, "127.0.0.1");
   await once(stellar, "listening");
   t.after(() => void stellar.close());
+  let said = "";
   /** Runs it until it asks for blocks from `from` on or later, and stops it as a terminal does. */
   const run = async (from: number) => {
     [is.asked, is.from] = [0, 0];
     const child = spawn(process.execPath, [join(import.meta.dirname, "../src/witness-main.ts"), "--session", session, "--to", "4000", "--dir", dir,
-      "--port", String(port), "--rpc", `http://127.0.0.1:${(stellar.address() as AddressInfo).port}`], { detached: true, stdio: "ignore" });
+      "--port", String(port), "--rpc", `http://127.0.0.1:${(stellar.address() as AddressInfo).port}`], { detached: true, stdio: ["ignore", "pipe", "pipe"] });
+    for (const from of [child.stdout, child.stderr]) from.on("data", (part) => (said += part));
     const ended = once(child, "exit");
     for (let i = 0; !is.asked || is.from < from; i++) {
       assert(i < 600 && child.exitCode === null, `it asked from ${is.from}`);
@@ -350,7 +352,7 @@ test("Ctrl-C before a new block came keeps what the engine has, on a slow line t
   await run(390);
   [is.lagMs, is.statusLagMs] = [10_000, 500];
   const had = await run(2);
-  assert(had > 300, `it goes on from ${had}`);
+  assert(had > 300, `it goes on from ${had}. It said:\n${said}`);
   [is.lagMs, is.statusLagMs] = [0, 0];
   assert.equal(await run(2), had);
 });
