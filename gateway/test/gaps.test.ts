@@ -10,7 +10,7 @@ import { bothClocks } from "./clocks.ts";
 function session(t: TestContext) {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 1_000_000 });
   const set = bothClocks(t);
-  const it = { hears: true, takes: true, answers: true, rests: false, blockMs: 10, keeps: 4096, landMs: 10, isBetween: false };
+  const it = { hears: true, takes: true, answers: true, rests: false, blockMs: 10, keeps: 4096, landMs: 10, isBetween: false, asked: 0 };
   const landed: number[] = [], said: string[] = [];
   let block = 0;
   const execute = async () => {
@@ -21,6 +21,7 @@ function session(t: TestContext) {
   };
   const source = calm({ latest: () => (it.hears ? { price: 100, at: Date.now() } : undefined), why: () => (it.hears ? undefined : "Too few exchanges are heard"), stop: () => {} });
   const first = async (at: number) => {
+    it.asked = at;
     if (!it.answers) throw new Error("no answer");
     if (it.isBetween && at >= Date.now() - 500) {
       // The first price in a long time lands just before the newest one is asked for.
@@ -42,7 +43,7 @@ function session(t: TestContext) {
       await new Promise((done) => setImmediate(done));
     }
   };
-  return { it, said, pass, set, wake: () => { it.rests = false; void post(); } };
+  return { it, said, pass, set, landed, wake: () => { it.rests = false; void post(); } };
 }
 
 /** Both clocks go on, and no timer runs meanwhile. */
@@ -162,6 +163,33 @@ test("a feed that forgot the last price that was looked at is watched from the n
   it.answers = true;
   await pass(2000);
   assert.deepEqual(said, []);
+  it.hears = false;
+  await pass(1000);
+  it.hears = true;
+  await pass(2000);
+  assert.equal(said.length, 1, said.join("\n"));
+  assert.match(said[0]!, /its source had none/);
+});
+
+test("a feed that forgot the last price that was looked at, but not the next one, is watched on", async (t) => {
+  const { it, said, pass, landed } = session(t);
+  it.keeps = 100;
+  await pass(2000);
+  it.answers = false;
+  // Each look ends with a question for a price 400 ms after the last one.
+  const last = it.asked - 400;
+  while (landed.at(-1)! <= last) await pass(10);
+  it.hears = false;
+  await pass(1000);
+  it.hears = true;
+  while (landed[0]! <= last) await pass(10);
+  assert(landed[0]! < last + 400 && landed.find((at) => at >= last + 400)! > last + 500, "the feed knows of one before the gap, and not of the last one");
+  // It forgets no more until the next look.
+  [it.answers, it.takes] = [true, false];
+  await pass(500);
+  it.takes = true;
+  await pass(2000);
+  said.length = 0;
   it.hears = false;
   await pass(1000);
   it.hears = true;

@@ -75,8 +75,12 @@ export function tellGaps(
     for (let at; (at = await first(last.at + HOP_MS)) !== undefined; ) {
       let next = known(at);
       if (next.real - last.real > most) {
-        next = known((await first(last.at + 1))!);
-        if (next.real - last.real > most) tell(last.real, next.real, last.at);
+        const after = await first(last.at + 1);
+        // If the feed forgot that one, nobody knows how long it was, and the count starts anew.
+        if (after !== undefined) {
+          next = known(after);
+          if (next.real - last.real > most) tell(last.real, next.real, last.at);
+        }
       }
       last = next;
     }
