@@ -89,8 +89,17 @@ for (const pre of document.querySelectorAll("pre")) {
 const moved = MOVED[location.pathname]?.[location.hash.slice(1)];
 if (moved) location.replace(moved + location.hash);
 
+/** Goes to the part that the address names, and opens what is folded around it and in it. */
+function show() {
+  const part = document.getElementById(location.hash.slice(1));
+  if (!part) return;
+  for (let fold = part.closest("details"); fold; fold = fold.parentElement!.closest("details")) fold.open = true;
+  for (const fold of part.querySelectorAll<HTMLDetailsElement>(":scope > details")) fold.open = true;
+  part.scrollIntoView();
+}
+addEventListener("hashchange", show);
 // The blocks above push the page down after the browser has jumped to its anchor.
-if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
+show();
 
 const clock = document.getElementById("clock")!;
 const height = document.createElement("b");
