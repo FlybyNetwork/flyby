@@ -157,13 +157,15 @@ const RELEASE_MS = 120_000;
 /** In seconds, for a setup that waits for Stellar. */
 const HELD_S = 600;
 
+/** Loaded once: a setup holds several files, and each load takes as long as the computer is busy. */
+let sqlite: Promise<typeof import("node:sqlite")> | undefined;
 /** One setup at a time for each file, as the one that start.ts repeats would undo what an operator's does. The system lets go of it when
  * the process ends. */
 async function hold(file: string) {
   // It would print each time that this part of Node.js is new.
   const { emitWarning } = process;
   process.emitWarning = () => {};
-  const { DatabaseSync } = await import("node:sqlite").finally(() => { process.emitWarning = emitWarning; });
+  const { DatabaseSync } = await (sqlite ??= import("node:sqlite")).finally(() => { process.emitWarning = emitWarning; });
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   const lock = new DatabaseSync(`${file}.lock`), BUSY = 5;
   for (let tries = 0; ; tries++) {
@@ -437,9 +439,14 @@ async function setUp<Home, More>(given: App<Home, More>, keep: (free: () => void
     store();
   }
   if (values["go-on"] && saved.home) {
-    const now = await named();
-    if (now ? now.operator !== operator : saved.moved) fail(`Another session has ${name} now, so it doesn't go on here. To take it back, run deploy.ts here with --keep-stellar`);
+    const isOurs = async () => {
+      const now = await named();
+      if (now ? now.operator !== operator : saved.moved) fail(`Another session has ${name} now, so it doesn't go on here. To take it back, run deploy.ts here with --keep-stellar`);
+    };
+    await isOurs();
     await tellOthers(() => ({ lent: true }));
+    // This waited for a setup there, which may have taken it.
+    await isOurs();
     Object.assign(saved, { lent: false, joined: undefined });
   }
   if (values.stop || values["go-on"]) {
