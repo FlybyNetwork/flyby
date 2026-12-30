@@ -55,6 +55,8 @@ let altered: object = {};
 /** Another session answers at `moved/`, or this one, which gives its blocks only up to here. */
 let isMoved = false;
 let shownTo = Infinity;
+/** The block there that says it was made a moment later. */
+let bent: number | undefined;
 /** The block up to which a witness found it right. */
 let rightTo: number;
 let counter: Counter;
@@ -82,7 +84,7 @@ const server = createServer(async (request, response) => {
   const upTo = url.pathname === "/moved/blocks" ? shownTo : Infinity;
   if (url.pathname === "/moved/blocks" && isMoved) return void response.writeHead(409).end();
   const blocks = (await session.journal.blocks(Number(url.searchParams.get("from")), MOST_BLOCKS, Number(url.searchParams.get("call"))))
-    .filter(({ height }) => height <= upTo);
+    .filter(({ height }) => height <= upTo).map((block) => (block.height === bent && url.pathname === "/moved/blocks" ? { ...block, time: String(BigInt(block.time) + 1n) } : block));
   response.end(JSON.stringify(["/lies/blocks", "/altered/blocks"].includes(url.pathname) ? tamper(blocks) : blocks));
 });
 
@@ -382,6 +384,10 @@ test("what a player won from another is on the hub, with the council's signature
   // Signed ahead, they could answer for the operator when its members no longer do.
   await assert.rejects(post(3n * TOKEN, undefined, 2n), new RegExp(`The hub takes results ${number + 1n} next, not ${number + 2n}`));
   await assert.rejects(post(3n * TOKEN, undefined, 0n), /are on Stellar already/);
+  // One about a block that is counted already can't be told any more, and is kept all the same.
+  const past = { results: { number: number + 1n, tokens: [{ token: xlm().stellar, players: [{ player: Buffer.from(winner.account.address), result: 99n * TOKEN }] }], block: block - 1n } };
+  await assert.rejects(askCouncil(council, operator(), past, Buffer.alloc(1)), /are counted up to block \d+ already/);
+  await until("it is kept", () => ["one", "two"].every((name) => unsignedIn(join(root, name)).some(({ is, why, body }) => is === "unknown" && /counted up to/.test(why!) && body === toText(past))));
   // Two questions at once: the later one doesn't move the count on under the earlier.
   await run(wallet, ERC20.v0_1.transfer.invocation(xlm().engine, gas(), { receiver: winner.account.address, amount: TOKEN }));
   const books = openBooks("http://127.0.0.1:9664", join(root, "books.db"), session.tokens);
@@ -409,7 +415,7 @@ test("what a player won from another is on the hub, with the council's signature
 test("a member signs neither more than was cashed out nor another state", async () => {
   const council = { threshold: 3, members: members.map(({ url, key }) => ({ url, key })) };
   const out = { token: xlm().stellar, player: wallet.account.address, to: user, total: 23n * TOKEN, amount: TOKEN };
-  const keptBy = (name: string) => unsignedIn(join(root, name)).filter(({ why }) => why);
+  const keptBy = (name: string) => unsignedIn(join(root, name)).filter(({ is }) => is === "refused");
   const before = keptBy("one").length;
   // What the session says of its own blocks, or doesn't, hides nothing: only those that the member ran count.
   newest = 1e9;
@@ -457,6 +463,47 @@ test("a member that is behind raises no alarm, and one whose session's address l
     assert.equal(slow.state, "watching");
   } finally {
     [isMoved, altered, shownTo] = [false, {}, Infinity];
+    await slow.stop();
+  }
+});
+
+test("a member that runs its blocks again signs no results before it has come past all that it ever ran", async () => {
+  const dir = join(root, "slow");
+  /** As if it had come to block 60 before its engine was lost. */
+  const restart = async (sql = "") => {
+    const db = new DatabaseSync(join(dir, "seen.db"));
+    db.exec(`UPDATE note SET value = 'yes' WHERE name = 'spoiled'; UPDATE note SET value = '60' WHERE name = 'height'; DELETE FROM past WHERE height > 60; ${sql}`);
+    db.close();
+    shownTo = 40;
+    const slow = await watch("slow", 9668, { session: `${shown}moved/` });
+    await until("block 40 again", () => slow.report().block === 40);
+    return slow;
+  };
+  const { number } = (await session.hub.standing({ operator: session.operator })).result;
+  const ask = (member: typeof members[0], block: bigint, result?: bigint) => {
+    const tokens = result === undefined ? [] : [{ token: xlm().stellar, players: [{ player: Buffer.from(wallet.account.address), result }] }];
+    return askCouncil({ threshold: 2, members: [member!] }, operator(), { results: { number: number + 1n, tokens, block } }, Buffer.alloc(1));
+  };
+  let slow = await restart();
+  try {
+    await assert.rejects(ask(slow, 30n), /Not counted up to block 30/);
+    await assert.rejects(ask(slow, 35n, 1_000_000n * TOKEN), /Not counted up to block 35/);
+    assert.equal(slow.report().open, 2);
+    shownTo = Infinity;
+    await until("what it says of them", () => !slow.report().open);
+    assert.deepEqual(unsignedIn(dir).map(({ is, why }) => [is, /says something else of what .* won/.test(why!)]), [["refused", true]]);
+    // It would sign now, if the hub had its key.
+    await assert.rejects(ask(slow, BigInt(slow.report().block)), /The hub does not have/);
+    await slow.stop();
+    // Another history from so far back that it remembers only the end of its own.
+    bent = 20;
+    slow = await restart("DELETE FROM past WHERE height < 60");
+    await assert.rejects(ask(slow, 30n), /Not counted up to block 30/);
+    shownTo = Infinity;
+    await until("the end", () => slow.state === "stopped");
+    assert.match(slow.why!, /was another one before/);
+  } finally {
+    [shownTo, bent] = [Infinity, undefined];
     await slow.stop();
   }
 });
@@ -662,5 +709,7 @@ test("a deposit the operator makes up is never paid out", async () => {
   const { number } = (await session.hub.standing({ operator: session.operator })).result;
   const results = { number: number + 1n, tokens: [], block: (await session.client.getChainTip()).blockHeight - 1n };
   await assert.rejects(askCouncil(council, operator(), { results }, resultsMessage(session.hub, session.operator, results)), /Only 1 of 3 signatures; .*Signs nothing more/);
+  const kept = unsignedIn(join(root, "one")).at(-1)!;
+  assert.deepEqual([kept.is, /^Signs nothing more/.test(kept.why!), kept.body], ["open", true, toText({ results })]);
   assert.equal(await paid(friend, mallory), 0n);
 });

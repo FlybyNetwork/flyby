@@ -27,13 +27,15 @@ export interface CouncilReport {
   signs: boolean;
   /** By its own clock, in milliseconds. */
   time: number;
+  /** The contracts that it signs nothing more of, and why. It signs for all others. */
+  except?: string;
   /** What it signed last. */
   signed?: { what: "commit" | "cash-out" | "results"; time: number };
   /** The last time it was asked to sign something that its own engine did not get. */
   refused?: { why: string; time: number };
   /** Questions that it could not tell of yet, as its own engine hadn't come that far. */
   open?: number;
-  /** Questions that it didn't sign and could not keep, or not decide on. */
+  /** Questions that it didn't sign and that it can't decide on for some other reason, or had no room for. */
   left?: number;
   name?: string;
   /** Who runs it, and where. */
@@ -48,7 +50,7 @@ const isText = (value: unknown, most: number) => value === undefined || (typeof 
 /** Whether something that a member signed has all that a report needs, and nothing too long to show. */
 export function isCouncilReport(value: any): value is CouncilReport {
   return ["waiting", "watching", "stuck", "stopped"].includes(value?.state) && Number.isSafeInteger(value.block) && isTime(value.time) && typeof value.signs === "boolean"
-    && [value.from, value.open, value.left].every((n) => n === undefined || (Number.isSafeInteger(n) && n >= 0)) && [value.name, value.by, value.where].every((text) => isText(text, 60)) && isText(value.why, 1000)
+    && [value.from, value.open, value.left].every((n) => n === undefined || (Number.isSafeInteger(n) && n >= 0)) && [value.name, value.by, value.where].every((text) => isText(text, 60)) && isText(value.why, 1000) && isText(value.except, 1000)
     && (value.signed === undefined || (isTime(value.signed?.time) && ["commit", "cash-out", "results"].includes(value.signed.what)))
     && (value.refused === undefined || (isTime(value.refused?.time) && typeof value.refused.why === "string" && value.refused.why.length <= 1000));
 }

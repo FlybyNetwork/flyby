@@ -9,6 +9,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -87,11 +88,17 @@ const ask = async (script: string, ...args: string[]) => {
 test("a member shows what it didn't sign, goes back to its session by itself, and takes no password for its Stellar server", { timeout: 60_000 }, async (t) => {
   const dir = folder(t);
   const seen = new Seen(join(dir, "seen.db"));
-  seen.keepAsked({ header: "h", body: "b" }, "No such cash-out");
+  seen.end({ header: "h", body: "b" }, "refused", "No such cash-out");
   seen.close();
   const { code, out } = await ask("member-main.ts", "--dir", dir, "--refused");
   assert.equal(code, 0);
-  assert.partialDeepStrictEqual(JSON.parse(out), { why: "No such cash-out", header: "h", body: "b" });
+  assert.partialDeepStrictEqual(JSON.parse(out), { is: "refused", why: "No such cash-out", header: "h", body: "b" });
+  const old = new DatabaseSync(join(dir, "seen.db"));
+  old.exec("DROP TABLE asked");
+  old.close();
+  assert.deepEqual(await ask("member-main.ts", "--dir", dir, "--refused"), { code: 0, out: "", err: "" });
+  writeFileSync(join(dir, "refused.jsonl"), `${JSON.stringify({ at: "then", why: "No such commit", header: "h", body: "b" })}\n`);
+  assert.deepEqual(JSON.parse((await ask("member-main.ts", "--dir", dir, "--refused")).out), { is: "refused", at: "then", why: "No such commit", header: "h", body: "b" });
   const other = folder(t);
   assert.match((await ask("member-main.ts", "--dir", other)).err, /Name the session to watch over/);
   const { code: failed, err } = await ask("member-main.ts", "--dir", other, "--session", "http://127.0.0.1:9", "--rpc", "https://me:SECRET@rpc.example");
