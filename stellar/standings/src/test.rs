@@ -2,7 +2,10 @@ extern crate std;
 
 use super::*;
 use flyby_hub::testutils::TestHub;
-use soroban_sdk::testutils::{storage::Instance as _, Address as _, Ledger as _};
+use soroban_sdk::testutils::{
+    storage::Instance as _, Address as _, Deployer as _, Ledger as _, LedgerInfo,
+};
+use soroban_sdk::{IntoVal, Symbol, Val};
 
 struct World {
     chain: Env,
@@ -251,4 +254,100 @@ fn keeps_no_longer(w: World) {
     assert!(w.commit(room, 2, &w.ranked(&[10; 20]), true));
     assert!(is_cheap());
     assert_eq!(lives(), left);
+}
+
+/// Exchange's contract as it is shipped, which renews itself when the hub checks a commit, and a way to commit to it.
+struct Market {
+    chain: Env,
+    hub: TestHub,
+    book: Address,
+    session: u64,
+}
+
+impl Market {
+    fn new() -> Self {
+        const SHIPPED: &[u8] = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../contracts/stellar/flyby_exchange.wasm"
+        ));
+        let World { chain, hub, .. } = world();
+        chain.ledger().set_timestamp(990);
+        let made = (hub.hub.address.clone(), Address::generate(&chain));
+        let book = chain.register(SHIPPED, made);
+        let app = BytesN::from_array(&chain, &[9; 32]);
+        let args = (hub.operator, app).into_val(&chain);
+        let session = chain.invoke_contract(&book, &Symbol::new(&chain, "open"), args);
+        Self {
+            chain,
+            hub,
+            book,
+            session,
+        }
+    }
+
+    /// Whether Stellar takes the commit after so many trades, and whether it costs no more than an operator pays.
+    fn commit(&self, trades: u64, release: bool) -> (bool, bool) {
+        let mut state = Bytes::new(&self.chain);
+        for number in [990_u64, 940, trades, 980] {
+            state.extend_from_array(&number.to_be_bytes());
+        }
+        for amount in [12_i128, 13, 11, 500, 10, 14, 71, 70, 61, 60] {
+            state.extend_from_array(&amount.to_be_bytes());
+        }
+        let key = Bytes::from_slice(&self.chain, b"market");
+        let (hub, session) = (&self.hub, self.session);
+        let is_taken = hub.commit(&self.book, &key, session, trades, &state, release, None);
+        (is_taken, self.is_cheap())
+    }
+
+    fn is_cheap(&self) -> bool {
+        self.chain.cost_estimate().fee().total < 10_000_000
+    }
+
+    fn pass(&self, days: u32) {
+        let sequence = |l: &mut LedgerInfo| l.sequence_number += days * 17_280;
+        self.chain.ledger().with_mut(sequence);
+        // The operator keeps the hub itself.
+        self.chain.as_contract(&self.hub.hub.address, || {
+            let store = self.chain.storage().instance();
+            store.extend_ttl(518_400, 518_400);
+        });
+    }
+
+    /// As apps/renew.ts does, from an account of the app's.
+    fn renew(&self) {
+        let deployer = self.chain.deployer();
+        deployer.extend_ttl(self.book.clone(), 518_400, 518_400);
+    }
+}
+
+/// An operator pays 1 XLM for a commit at most.
+#[test]
+fn a_contract_that_is_renewed_each_week_costs_a_commit_nothing() {
+    let market = Market::new();
+    for week in 1..=8 {
+        market.pass(7);
+        market.renew();
+        assert_eq!(market.commit(week, false), (true, true), "week {week}");
+    }
+    market.pass(7);
+    assert_eq!(market.commit(9, true), (true, true));
+}
+
+/// Two weeks are left after 16 days, and after 31 Stellar has archived it. It takes the commit then too, at a price.
+#[test]
+fn one_that_nobody_renews_costs_a_commit_too_much_until_somebody_pays_for_a_call() {
+    for days in [16, 31] {
+        let market = Market::new();
+        market.pass(days);
+        assert_eq!(market.commit(1, false), (true, false), "{days} days");
+
+        let market = Market::new();
+        market.pass(days);
+        // Anybody may ask it, and pays for that.
+        let (chain, name) = (&market.chain, Symbol::new(&market.chain, "market"));
+        let _: Val = chain.invoke_contract(&market.book, &name, Vec::new(chain));
+        assert!(!market.is_cheap());
+        assert_eq!(market.commit(1, false), (true, true), "{days} days");
+    }
 }

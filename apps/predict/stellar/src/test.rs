@@ -2,7 +2,7 @@ extern crate std;
 
 use super::*;
 use flyby_hub::testutils::TestHub;
-use soroban_sdk::testutils::{storage::Instance as _, Address as _, Ledger as _};
+use soroban_sdk::testutils::{Address as _, Ledger as _};
 use soroban_sdk::Symbol;
 
 /// Says what it was told, and without a price fails as the guard does.
@@ -430,30 +430,4 @@ fn only_the_owner_moves_the_market_and_only_the_hub_writes_it() {
     let action = w.game.try_flyby_action(&w.game.address, &state);
     assert!(action.is_err());
     assert_eq!(w.game.market(), None);
-}
-
-/// An operator pays 1 XLM for a commit at most, and to keep a contract for longer costs more than that.
-#[test]
-fn what_the_hub_calls_keeps_the_contract_no_longer() {
-    let w = world();
-    let id = w.open();
-    let lives = || {
-        let read = || w.chain.storage().instance().get_ttl();
-        w.chain.as_contract(&w.game.address, read)
-    };
-    w.chain.ledger().with_mut(|l| {
-        l.min_persistent_entry_ttl = 518_400;
-        l.sequence_number += 400_000;
-    });
-    let left = lives();
-    assert!(left < 518_400 / 2);
-    assert!(w.commit(id, 1, &w.after(6), false));
-    assert_eq!(
-        w.chain
-            .as_contract(&w.game.address, || last(&w.chain))
-            .map(|m| number(&m, 0)),
-        Some(6)
-    );
-    assert!(w.commit(id, 2, &w.after(12), true));
-    assert_eq!(lives(), left);
 }

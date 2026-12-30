@@ -8,6 +8,7 @@ import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Client as Rounds } from "@flyby/sdk/bindings/stellar/outgrow/index.js";
 import { Keypair } from "@stellar/stellar-sdk";
 import { type Signs, silent } from "../../alive.ts";
+import { renew, renewer } from "../../renew.ts";
 import { closeRoom, openRoom, type Room, WASM } from "../../room.ts";
 import { load, save } from "../../saved.ts";
 import { Outgrow } from "../src/outgrow.ts";
@@ -35,8 +36,6 @@ const LOW = PURSE / 5n;
 const ALLOWED = 1_000_000n * TOKEN;
 /** Between two looks at what the session says of itself, and at whether the arena has stopped. */
 const LOOK_MS = 10_000;
-/** Stellar archives a contract that nobody renews for 30 days, and a call that reads the rounds renews theirs. */
-const RENEW_MS = 7 * 86_400_000;
 const temper = (n: number) => Object.values(TEMPERS)[n % Object.keys(TEMPERS).length]!;
 
 /** In the token's smallest unit, as text for the file. */
@@ -137,27 +136,16 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
     });
     return true;
   }
-  let renewAt = 0, missed = 0;
-  /** The rounds last for weeks without it, so one try that failed is nothing yet: it tells whether it's no more than that. */
-  async function renew() {
-    if (!rounds || Date.now() < renewAt) return missed < 2;
-    // It costs money, so one that failed is not tried again at once.
-    renewAt = Date.now() + 3_600_000;
-    missed++;
-    const read = await new Rounds({ ...clientOptions(network, owner), contractId: rounds }).rounds();
-    await read.signAndSend({ force: true });
-    [renewAt, missed] = [Date.now() + RENEW_MS, 0];
-    return true;
-  }
+  const renewal = renewer(() => renew(network, owner, [home, ...(rounds ? [rounds] : [])]), report);
   let isStocking = false;
   async function keepStocked() {
     if (isStocking || isShut) return;
     isStocking = true;
     // Each by itself, or a purse that cannot be filled would let the rounds be archived.
-    for (const [job, work] of Object.entries({ stock, renew })) {
+    for (const [job, work] of Object.entries({ stock, renew: renewal })) {
       signs.went(job, await work().then((is) => is !== false, (e) => {
         report({ kind: "retrying", job, why: e instanceof Error ? e.message : String(e) });
-        return job === "renew" && missed < 2;
+        return false;
       }));
     }
     isStocking = false;

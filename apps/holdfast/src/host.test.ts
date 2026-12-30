@@ -11,6 +11,7 @@ import { Holdfast } from "./holdfast.ts";
 const at = new Uint8Array(32).fill(9);
 mock.module(new URL("../../room.ts", import.meta.url).href, {
   namedExports: {
+    WASM: undefined,
     openRoom: async (_flyby: unknown, _saved: unknown, store: () => void, _report: unknown, { start }: { start: (home: unknown) => (at: unknown) => unknown }) => {
       store();
       start("home")(at);
@@ -18,6 +19,7 @@ mock.module(new URL("../../room.ts", import.meta.url).href, {
     },
   },
 });
+mock.module(new URL("../../renew.ts", import.meta.url).href, { namedExports: { keepRenewed: () => () => {}, renew: async () => {} } });
 const { startHost } = await import("../host/host.ts");
 
 test("the contract keeps the wins of a match's bots, and leaves out those that fill up an arena", async (t) => {

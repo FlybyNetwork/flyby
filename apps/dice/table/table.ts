@@ -4,6 +4,7 @@
 import { clientOptions, type Flyby, friendbot, lateBy, openHub, openRpc, readOptions, refill, TOKEN } from "@flyby/sdk";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/dice/index.js";
 import { Address, Keypair, scValToNative, xdr } from "@stellar/stellar-sdk";
+import { type Signs, silent } from "../../alive.ts";
 import { load, save } from "../../saved.ts";
 import { send } from "../../send.ts";
 
@@ -28,7 +29,7 @@ interface Saved {
   later?: string[];
 }
 
-export async function startTable({ status }: Pick<Flyby, "status">, home: string, file: string, report: (event: object) => void) {
+export async function startTable({ status }: Pick<Flyby, "status">, home: string, file: string, report: (event: object) => void, signs: Signs = silent) {
   const saved = load<Saved>(file, () => ({ stellar: Keypair.random().secret() }));
   const { network, hub, operator } = status;
   const key = Keypair.fromSecret(saved.stellar), me = key.publicKey();
@@ -107,7 +108,11 @@ export async function startTable({ status }: Pick<Flyby, "status">, home: string
   }
 
   let timer: ReturnType<typeof setTimeout> | undefined, isOver = false;
-  const again = () => look().catch((e) => report({ kind: "warning", why: String(e?.message ?? e) })).finally(() => {
+  const again = () => look().then(() => signs.went("look", true), (e) => {
+    signs.went("look", false);
+    report({ kind: "warning", why: String(e?.message ?? e) });
+  }).finally(() => {
+    signs.alive();
     if (!isOver) timer = setTimeout(again, LOOK_MS);
   });
   void again();

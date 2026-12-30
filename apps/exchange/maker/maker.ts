@@ -8,6 +8,7 @@ import { Keypair } from "@stellar/stellar-sdk";
 import { deploy, engineAddress, type Flyby, gas, lasting, oldestKept, run, toEngine, TOKEN } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { toBase58 } from "@thruputchain/client";
+import type { Signs } from "../../alive.ts";
 import { gather, load, sameCode, save } from "../../saved.ts";
 import { answers } from "../src/book.ts";
 import { Exchange, exchange } from "../src/exchange.ts";
@@ -67,9 +68,10 @@ export interface MakerOptions {
   /** Whether nobody is there to trade. It then offers nothing, but still answers an order that its price has come to. */
   isAlone?: () => boolean;
   report: (event: Record<string, unknown>) => void;
+  signs?: Signs;
 }
 
-export async function startMaker(flyby: Flyby, { file, app: joined, settings, stock, isAlone, report }: MakerOptions) {
+export async function startMaker(flyby: Flyby, { file, app: joined, settings, stock, isAlone, report, signs }: MakerOptions) {
   const { client, status } = flyby;
   const saved: Saved = load(file, () => {
     const seed = () => randomBytes(32).toString("hex");
@@ -352,7 +354,7 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
 
   // A book from before there was a record goes on without one.
   const endSaves = saved.home ? startSaver(flyby, {
-    wallet, app, home: saved.home, stellar: stellarOf(flyby, owner, saved.home, app, inTurn), isAlone, isPaying: () => !!saved.deposit, report,
+    wallet, app, home: saved.home, stellar: stellarOf(flyby, owner, saved.home, app, inTurn), isAlone, isPaying: () => !!saved.deposit, report, signs,
     hadIt: saved.lent === saved.app,
     came: () => {
       saved.lent = saved.app;

@@ -232,7 +232,7 @@ impl Auction {
     }
 
     pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) -> Result<(), Error> {
-        only_hub(&env);
+        hub(&env).address.require_auth();
         let (id, lot) = named(&env, &key)?;
         end(&env, id, lot, &state)
     }
@@ -268,12 +268,6 @@ fn stand_in(env: &Env, address: &Address) -> BytesN<32> {
     let mut named = Bytes::from_slice(env, b"flyby_stellar_v1");
     named.append(&address.clone().to_xdr(env));
     env.crypto().sha256(&named).to_bytes()
-}
-
-/// For what the hub calls. It keeps this contract no longer, as that would cost more than an operator pays for a commit.
-fn only_hub(env: &Env) {
-    let hub: Address = env.storage().instance().get(&Key::Hub).unwrap();
-    hub.require_auth();
 }
 
 fn hub(env: &Env) -> HubClient<'_> {

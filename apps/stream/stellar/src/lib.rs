@@ -178,16 +178,10 @@ impl Streams {
     }
 
     pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) -> Result<(), Error> {
-        only_hub(&env);
+        hub(&env).address.require_auth();
         let (id, stream) = named(&env, &key)?;
         close(&env, id, stream, &state)
     }
-}
-
-/// For what the hub calls. It keeps this contract no longer, as that would cost more than an operator pays for a commit.
-fn only_hub(env: &Env) {
-    let hub: Address = env.storage().instance().get(&Key::Hub).unwrap();
-    hub.require_auth();
 }
 
 fn hub(env: &Env) -> HubClient<'_> {

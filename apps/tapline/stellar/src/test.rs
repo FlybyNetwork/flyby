@@ -416,23 +416,3 @@ fn asking_for_the_totals_keeps_the_contract_from_being_archived() {
     w.book.totals();
     assert_eq!(left(), 518_400);
 }
-
-/// An operator pays 1 XLM for a commit at most, and to keep a contract for longer costs more than that.
-#[test]
-fn what_the_hub_calls_keeps_the_contract_no_longer() {
-    let w = world();
-    let id = w.open();
-    let lives = || {
-        let read = || w.chain.storage().instance().get_ttl();
-        w.chain.as_contract(&w.book.address, read)
-    };
-    w.chain.ledger().with_mut(|l| {
-        l.min_persistent_entry_ttl = 518_400;
-        l.sequence_number += 400_000;
-    });
-    let left = lives();
-    assert!(left < 518_400 / 2);
-    assert!(w.commit(id, 1, &w.after(6)));
-    assert!(w.release(id, 2, &w.bytes(&w.after(7))));
-    assert_eq!(lives(), left);
-}

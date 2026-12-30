@@ -244,7 +244,7 @@ impl Budgets {
     }
 
     pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) -> Result<(), Error> {
-        only_hub(&env);
+        hub(&env).address.require_auth();
         // What told the session to stop a program holds nothing.
         if Vec::<Val>::from_xdr(&env, &key).is_ok_and(|parts| parts.len() == 3) {
             return Ok(());
@@ -254,12 +254,6 @@ impl Budgets {
         close(&env, id, budget, Some(spent));
         Ok(())
     }
-}
-
-/// For what the hub calls. It keeps this contract no longer, as that would cost more than an operator pays for a commit.
-fn only_hub(env: &Env) {
-    let hub: Address = env.storage().instance().get(&Key::Hub).unwrap();
-    hub.require_auth();
 }
 
 fn hub(env: &Env) -> HubClient<'_> {

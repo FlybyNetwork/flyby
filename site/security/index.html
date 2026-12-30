@@ -63,7 +63,7 @@
           <li><b>The counter</b> and what <code>npm run new</code> makes: a count never goes down. A higher one that nobody tapped passes. The high score takes any higher number, as a check against the counts would let the same made-up ones through.</li>
           <li><b>Dice</b>: neither a player's score nor their best round goes down. Higher ones that nobody rolled pass.</li>
           <li><b>Coin flip</b>: each change to the count brings more coins, and none of its heads, tails and stakes go away. How a coin fell is the operator's word there.</li>
-          <li><b>Roulette</b>: spins don't get fewer, and the last round's number, bets and payout don't change until there's a newer round. What the bank has and what players are owed is the operator's word.</li>
+          <li><b>Roulette</b>: spins don't get fewer, and the last round's number, bets and payout don't change until there's a newer round with another spin. A newer round that nobody played passes. What the bank has and what players are owed is the operator's word.</li>
           <li><b>%CELL%</b> and <b>Holdfast</b>: no place in the standings gets a lower score than it had, and there are never more than 20 players. Stellar can't check who they are, or that they won.</li>
           <li><b>Budget</b>: no more than the owner signed for, and only from the program and to the address they named. That each payment was made is the operator's word.</li>
           <li><b>Stream</b>: no more than the rate allows by then. The record doesn't say who was paid, so Stellar can't check that.</li>
@@ -73,7 +73,11 @@
           <li><b>Tapline</b>: open taps never could win more than the market holds. Its totals and its time don't go back.</li>
         </ul>
         <p>
-          For those two, Stellar also <a href="/docs/prices/#guard">compares the prices with other oracles</a> after a commit, and for Tapline also what the market holds with what the hub has for everyone. If a price is too far off, or the hub has less, the contract keeps what it had.
+          Whether a record has a rule is settled when it's locked. The contracts of Dice, Coin flip, Roulette, %CELL% and Holdfast from before 30 December 2026 have none until they're replaced,
+          also if the one on Stellar was kept with <code>--keep-stellar</code>. The hub's <code>checked(app, key)</code> says it for any record.
+        </p>
+        <p>
+          For Up or down and Tapline, Stellar also <a href="/docs/prices/#guard">compares the prices with other oracles</a> after a commit, and for Tapline also what the market holds with what the hub has for everyone. If a price is too far off, or the hub has less, the contract keeps what it had.
         </p>
         <p>
           A session can also send <a href="/docs/commits/">an action</a> along with a commit. Those rules don't cover it, so the contract that gets one has to look for itself.

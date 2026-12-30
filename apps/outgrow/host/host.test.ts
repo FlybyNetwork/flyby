@@ -43,13 +43,9 @@ mock.module("../src/game.ts", { namedExports: { ...real, keptOf: async () => ({ 
 /** The contracts on Stellar that were renewed, and whether that fails. */
 const renewed: string[] = [];
 let isRefused = false;
-mock.module("@flyby/sdk/bindings/stellar/outgrow/index.js", { namedExports: { Client: class {
-  id: string;
-  constructor({ contractId }: { contractId: string }) { this.id = contractId; }
-  rounds = async () => ({ signAndSend: async () => {
-    if (isRefused) throw new Error("Stellar is away");
-    renewed.push(this.id);
-  } });
+mock.module("../../renew.ts", { namedExports: { ...(await import("../../renew.ts")), renew: async (_net: object, _payer: object, contracts: string[]) => {
+  if (isRefused) throw new Error("Stellar is away");
+  renewed.push(...contracts);
 } } });
 const { spend, startHost } = await import("./host.ts");
 let allowed = 0n, isAway = false;
@@ -143,23 +139,19 @@ test("so is one that came only after the host had stopped waiting for it", async
   });
 });
 
-test("the rounds on Stellar are renewed once a week, an hour after a try that failed, and also while the purse cannot be filled", async () => {
+test("the standings and the rounds on Stellar are looked at once an hour, also while the purse cannot be filled", async () => {
   [isAway, isRefused] = [true, true];
   await withPurse(480, undefined, async (at) => {
     isRefused = false;
     await at.after(6000);
     assert.deepEqual([renewed, at.told.filter((job) => job === "renew")], [[], ["renew"]]);
-    // One try that failed is no trouble yet, as the rounds last for weeks.
+    // One try that failed is no trouble yet, as they last for weeks.
     assert(!at.wrong.has("renew"));
-    // Only the clock moves on, or every timer would run through the week.
+    // Only the clock moves on, or every timer would run through the hour.
     const now = Date.now;
-    let later = 0;
-    const clock = mock.method(Date, "now", () => now() + later);
-    for (const [hours, times] of [[1, 1], [24 * 7, 1], [24 * 7 + 1, 2]] as const) {
-      later = hours * 3_600_000;
-      await at.after(6000);
-      assert.equal(renewed.length, times, `${hours} hours later`);
-    }
+    const clock = mock.method(Date, "now", () => now() + 3_600_000);
+    await at.after(6000);
+    assert.deepEqual(renewed, ["C1", "C2"]);
     clock.mock.restore();
     assert.ok(at.told.includes("stock"));
   }, [], "C2");

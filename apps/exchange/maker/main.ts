@@ -9,6 +9,7 @@ import { openFlyby } from "@flyby/sdk";
 import { toBase58 } from "@thruputchain/client";
 import { Exchange } from "../src/exchange.ts";
 import { holdFolder } from "../../../gateway/src/node.ts";
+import { signs } from "../../alive.ts";
 import { endAfter } from "../../ending.ts";
 import { watchRest } from "../../rest.ts";
 import { read, topUp } from "../../saved.ts";
@@ -35,6 +36,9 @@ const { hub, operator, network, tokens } = flyby.status;
 mkdirSync(values.dir, { recursive: true, mode: 0o700 });
 // Two with one key would take back each other's offers.
 process.once("exit", holdFolder(values.dir, "maker"));
+// On another's book nothing waits for it.
+const sign = values.app ? undefined : signs(log);
+if (sign) setInterval(sign.alive, 10_000);
 const maker = await startMaker(flyby, {
   file: join(values.dir, `maker-${flyby.status.port}.json`),
   app: values.app,
@@ -42,6 +46,7 @@ const maker = await startMaker(flyby, {
   stock: STOCK,
   isAlone: watchRest(values.gateway).rests,
   report: log,
+  signs: sign,
 });
 if (!values.app) {
   // The page reads this to find the book, and to tell our trades from everyone else's.

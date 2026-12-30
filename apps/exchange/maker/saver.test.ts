@@ -156,7 +156,7 @@ test("a session that sends the record back is not lent it again and again, and a
   assert(saves > 0);
 });
 
-test("a renewal comes an hour after the start, is tried again in an hour if it failed, and in a week if not", async (t) => {
+test("it looks once an hour whether its contract has to be renewed, from an hour after the start on", async (t) => {
   let works = false;
   const { asked, wait } = start(t, () => true, { renews: () => works });
   market = { tally, record: { delegation: 1n, saved: BigInt(Math.floor(Date.now() / 1000)) } };
@@ -165,6 +165,6 @@ test("a renewal comes an hour after the start, is tried again in an hour if it f
   await wait(3500);
   assert.equal(asked.renewed, 1);
   works = true;
-  await wait(8000);
+  await wait(3600);
   assert.equal(asked.renewed, 2);
 });

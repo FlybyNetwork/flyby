@@ -32,6 +32,7 @@ import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { instanceOf, recordOf } from "./lent.ts";
 import { answersFor, bringHome, minutes } from "./recall.ts";
 import { leftIn, type Owing } from "./owed.ts";
+import { renew, renewed } from "./renew.ts";
 import { load, save, topUp } from "./saved.ts";
 import { isStale } from "./stale.ts";
 
@@ -274,11 +275,11 @@ async function setUp<Home, More>(given: App<Home, More>, keep: (free: () => void
       : "The session that has its record hasn't let go of it yet. Run this again in a minute";
   }
   const told = (at: string) => (existsSync(at) ? JSON.parse(readFileSync(at, "utf8")) : {}) as Shown & { stopped?: boolean };
+  const builtPage = fileURLToPath(new URL(`dist/${basename(process.cwd())}/${basename(values.out)}`, root));
   const tell = (isOld: boolean, isShut: boolean) => {
     mkdirSync(dirname(values.out), { recursive: true });
-    const served = fileURLToPath(new URL(`dist/${basename(process.cwd())}/${basename(values.out)}`, root));
     // A page that is up was built with this one's contracts, so it hears of no others before it's built again.
-    for (const at of [values.out, ...(told(served).app === saved.app ? [served] : [])]) {
+    for (const at of [values.out, ...(told(builtPage).app === saved.app ? [builtPage] : [])]) {
       // At once, as a visitor may be reading it.
       writeFileSync(`${at}.new`, JSON.stringify({ network, hub, operator, tokens, home: saved.home, app: saved.app, waysOut: waysOut?.map((call) => toBase58(call.entrypoint)), ...(isOld && { old: true }), ...(isShut && { stopped: true }) }), { flush: true });
       renameSync(`${at}.new`, at);
@@ -432,6 +433,7 @@ async function setUp<Home, More>(given: App<Home, More>, keep: (free: () => void
     return { wasm: saved.hash === both ? ofWasm : undefined, keeps: undefined, session: undefined };
   }) : undefined;
   const isSilent = !!there && !there.keeps;
+  if (there && !isSilent) await renewed(() => renew(network, owner, [saved.home!]), [values.out, builtPage], !["house", "shop", "table"].some((folder) => existsSync(folder)));
   /** The contract on Stellar goes on with a new one on the session. Also after a try that ended before there was one. */
   const stays = keeps || (!!saved.kept && !!saved.home && !saved.app && !values.replace);
   const isNew = saved.code === ofCode && (stays || there?.wasm === ofWasm);

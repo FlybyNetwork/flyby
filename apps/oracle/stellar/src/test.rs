@@ -396,23 +396,3 @@ fn new_code_keeps_the_address_the_prices_and_the_session() {
     assert!(w.commit(session, 2, &w.saved([501, 90, 7, 90]), false));
     assert_eq!(w.last("BTC"), Some((501, 60)));
 }
-
-/// An operator pays 1 XLM for a commit at most, and to keep a contract for longer costs more than that.
-#[test]
-fn what_the_hub_calls_keeps_the_contract_no_longer() {
-    let w = world();
-    let session = w.open();
-    w.at(100);
-    let lives = || {
-        let read = || w.chain.storage().instance().get_ttl();
-        w.chain.as_contract(&w.oracle.address, read)
-    };
-    w.chain.ledger().with_mut(|l| {
-        l.min_persistent_entry_ttl = 518_400;
-        l.sequence_number += 400_000;
-    });
-    let left = lives();
-    assert!(left < 518_400 / 2);
-    assert!(w.commit(session, 1, &w.saved([500, 60, 7, 62]), true));
-    assert_eq!(lives(), left);
-}

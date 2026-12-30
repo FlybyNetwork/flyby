@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { engineAddress, openFlyby } from "@flyby/sdk";
+import { signs } from "../../alive.ts";
 import { ORPHANED } from "../../orphaned.ts";
 import { tellBots, topUp } from "../../saved.ts";
 import { openArena } from "./arena.ts";
@@ -19,9 +20,11 @@ const { values } = parseArgs({
 });
 const log = (event: object) => console.log(new Date().toISOString(), JSON.stringify(event));
 
+const sign = signs(log);
 const flyby = await openFlyby(values.gateway, { background: true });
 const room = join(values.dir, `host-${flyby.status.port}.json`);
-const { stop, ...game } = await openArena(room, (report) => startHost(flyby, room, report), log);
+const { stop, ...game } = await openArena(room, (report) => startHost(flyby, room, report, false, sign), log);
+setInterval(sign.alive, 10_000);
 
 // The page reads this to find the game.
 const { hub, operator, network, tokens } = flyby.status;

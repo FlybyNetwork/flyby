@@ -123,7 +123,7 @@ impl Counter {
     }
 
     pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) -> Result<(), Error> {
-        only_hub(&env);
+        hub(&env).address.require_auth();
         let user = Address::from_xdr(&env, &key).map_err(|_| Error::BadState)?;
         env.storage()
             .persistent()
@@ -132,7 +132,7 @@ impl Counter {
     }
 
     pub fn flyby_action(env: Env, app: Address, data: Bytes) -> Result<(), Error> {
-        only_hub(&env);
+        hub(&env).address.require_auth();
         if app != env.current_contract_address() {
             return Err(Error::NotAllowed);
         }
@@ -142,12 +142,6 @@ impl Counter {
         }
         Ok(())
     }
-}
-
-/// For what the hub calls. It keeps this contract no longer, as that would cost more than an operator pays for a commit.
-fn only_hub(env: &Env) {
-    let hub: Address = env.storage().instance().get(&Key::Hub).unwrap();
-    hub.require_auth();
 }
 
 fn hub(env: &Env) -> HubClient<'_> {

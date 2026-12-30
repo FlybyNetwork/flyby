@@ -1,6 +1,6 @@
 use super::*;
 use flyby_hub::testutils::TestHub;
-use soroban_sdk::testutils::{storage::Instance as _, Address as _, Ledger as _};
+use soroban_sdk::testutils::{Address as _, Ledger as _};
 
 struct World {
     chain: Env,
@@ -205,26 +205,4 @@ fn terms_have_to_make_sense() {
     // Longer than three days could outlast the session, and ten minutes of those are for the first money.
     assert_eq!(open(1, 258_601), Some(Error::BadTime));
     assert_eq!(open(MOST, LONGEST), None);
-}
-
-/// An operator pays 1 XLM for a commit at most, and to keep a contract for longer costs more than that.
-#[test]
-fn what_the_hub_calls_keeps_the_contract_no_longer() {
-    let w = world();
-    w.chain
-        .ledger()
-        .with_mut(|l| l.min_persistent_entry_ttl = 518_400);
-    let id = w.open();
-    let lives = || {
-        let read = || w.chain.storage().instance().get_ttl();
-        w.chain.as_contract(&w.streams.address, read)
-    };
-    w.chain.ledger().with_mut(|l| {
-        l.min_persistent_entry_ttl = 518_400;
-        l.sequence_number += 400_000;
-    });
-    let left = lives();
-    assert!(left < 518_400 / 2);
-    assert!(w.finish(id, 300));
-    assert_eq!(lives(), left);
 }

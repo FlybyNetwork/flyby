@@ -161,7 +161,7 @@ impl Predict {
     /// The market, right after it was committed. An error here is a refusal: the hub's `ActionRan` event says so, and `market`
     /// stays as it was.
     pub fn flyby_action(env: Env, app: Address, data: Bytes) -> Result<(), Error> {
-        only_hub(&env);
+        hub(&env).address.require_auth();
         if app != env.current_contract_address() {
             return Err(Error::NotAllowed);
         }
@@ -170,7 +170,7 @@ impl Predict {
 
     /// The hub asked `flyby_check` before. If a price is too far off, the market comes home and the one from before stays.
     pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) -> Result<(), Error> {
-        only_hub(&env);
+        hub(&env).address.require_auth();
         if key != market(&env) {
             return Err(Error::BadState);
         }
@@ -186,12 +186,6 @@ fn market(env: &Env) -> Bytes {
 /// Stellar archives a contract nobody renews: this gives it 30 more days.
 fn renew(env: &Env) {
     env.storage().instance().extend_ttl(518_400 / 2, 518_400);
-}
-
-/// For what the hub calls. It keeps this contract no longer, as that would cost more than an operator pays for a commit.
-fn only_hub(env: &Env) {
-    let hub: Address = env.storage().instance().get(&Key::Hub).unwrap();
-    hub.require_auth();
 }
 
 fn hub(env: &Env) -> HubClient<'_> {

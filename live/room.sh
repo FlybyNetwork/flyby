@@ -1,12 +1,13 @@
 #!/bin/sh
 # Says how many days a session's disk lasts at its pace of the last day, whether it pays out and has prices, and whether the programs of these
 # pages do their jobs: sh live/room.sh <gateway> <file for what it saw> [<page>…]. Each page with a program has alive.json, and Budget's has shop.json.
+# What npm start keeps on Stellar for a page is told by a file such as app-kept.json.
 # Run it every ten minutes, by cron for example. It needs node, and prints one line: "ok", "soon" or "now" first, and why.
 # What is used and then freed still counts as used, so big files that came and went can warn too early for up to a day.
 set -eu
 # At 10 GB a session slows down, and at 35% of its memory too. At 55% it takes only cash-outs: gateway/src/space.ts.
 SLOW_GB=10 SOON_DAYS=10 NOW_DAYS=5 NOW_GB=30 SOON_MEMORY=0.3 NOW_MEMORY=0.5
-[ $# -ge 2 ] || { sed -n '2,5p' "$0"; exit 1; }
+[ $# -ge 2 ] || { sed -n '2,6p' "$0"; exit 1; }
 gateway=$1 file=$2; shift 2
 command -v node > /dev/null || { echo "now: this needs node, so nobody looks after $gateway"; exit; }
 now=$(date +%s)
@@ -22,6 +23,8 @@ gb=$(of freeGb) memory=$(of memory)
 [ -n "$gb" ] || { echo "now: $gateway doesn't answer"; exit; }
 # In seconds. Cash-outs go one a ledger, so a minute or two is only a queue.
 SLOW=300
+# npm start renews what an app has on Stellar every 20 minutes if that is due, and weeks are left when it stops.
+RENEW=10800
 number() { of "$1" | grep . || echo 0; }
 late() { [ "$(number "$1")" -ge "$SLOW" ]; }
 stuck=
@@ -48,6 +51,16 @@ for page; do
   # A page that runs from its sources answers with itself for a file that isn't there.
   at=
   for of in alive shop; do [ -n "$at" ] || at=$(curl -fsS -m 20 "$page/$of.json" 2>/dev/null | flat | sed -n 's/^at=\([0-9]*\)$/\1/p'); done
+  kept= alone=
+  for of in app counter oracle; do
+    note=$(curl -fsS -m 20 "$page/$of-kept.json" 2>/dev/null | flat) one=
+    one=$(printf '%s\n' "$note" | sed -n 's/^at=\([0-9]*\)$/\1/p')
+    [ -n "$one" ] || continue
+    [ "${kept:-$one}" -lt "$one" ] || kept=$one
+    case $note in *alone=true*) alone=yes;; esac
+  done
+  [ -z "$kept" ] || [ $((now - kept / 1000)) -lt "$RENEW" ] || stuck="$stuck, the contracts of $page on Stellar were not renewed for three hours, which stops their commits in two weeks"
+  [ -z "$alone" ] || [ -n "$at" ] || continue
   # It's in milliseconds.
   [ $((now - ${at:-0} / 1000)) -lt "$SLOW" ] || stuck="$stuck, the program of $page hasn't done all its jobs for five minutes"
 done

@@ -45,6 +45,12 @@ mock.module("node:timers/promises", { namedExports: { setTimeout: async () => {}
 mock.module("./stale.ts", { namedExports: { isStale: () => stale } });
 mock.module("./owed.ts", { namedExports: { leftIn: async () => undefined } });
 mock.module("@flyby/sdk", { namedExports: { ...sdk, openFlyby: async () => flyby, deploy: async () => canDeploy ? address(3) : Promise.reject(new Error("no session")), lasting: async () => {}, uploadCode: async () => new Uint8Array(32), openHub: (_: unknown, hub: string) => ({ held: async () => ({ result: { records: areLent } }), record: async () => { const held = lentTo.get(hub); if (held instanceof Error) throw held; return { result: held }; } }), openRpc: () => ({ getContractData: async () => there ? toldOf(there.wasm, there.app === undefined ? undefined : { operator: 1, engine_app: address(there.app) }) : Promise.reject(isDown ? new Error("fetch failed") : { code: 404 }) }) } });
+/** What was renewed on Stellar, and whether that fails. */
+let renewed: string[] = [], canRenew = true;
+mock.module("./renew.ts", { namedExports: { ...(await import("./renew.ts")), renew: async (_net: object, _payer: object, contracts: string[]) => {
+  if (!canRenew) throw new Error("Stellar is away");
+  renewed.push(...contracts);
+} } });
 const { launch } = await import("./launch.ts");
 
 /** Runs the setup of an app whose contracts are on Stellar and on the session already. */
@@ -77,6 +83,17 @@ test("a page is told whether its contracts are older than the ones it would be b
   const at = { network: { rpcUrl: "http://127.0.0.1:1", passphrase: "Test" }, hub: HOME, operator: 1, tokens: flyby.status.tokens, home: HOME, app: toBase58(address(1)) };
   assert.deepEqual(await again({ hash: built }), at);
   assert.deepEqual(await again({ hash: "of other code" }), { ...at, old: true });
+});
+
+test("each setup renews the contract on Stellar that is there, and goes on if that fails", async (t) => {
+  renewed = [];
+  await again({ hash: built });
+  assert.deepEqual(renewed, [HOME]);
+  const said = t.mock.method(console, "error", () => {});
+  canRenew = false;
+  assert.equal((await again({ hash: built })).home, HOME);
+  canRenew = true;
+  assert.match(String(said.mock.calls[0]!.arguments[0]), /could not be renewed.*Stellar is away$/);
 });
 
 test("the contract on Stellar is told of the session unless it says that it knows it, whatever was saved", async () => {

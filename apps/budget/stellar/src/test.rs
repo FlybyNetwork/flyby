@@ -1,6 +1,6 @@
 use super::*;
 use flyby_hub::testutils::TestHub;
-use soroban_sdk::testutils::{storage::Instance as _, Address as _, Ledger as _};
+use soroban_sdk::testutils::{Address as _, Ledger as _};
 
 struct World {
     chain: Env,
@@ -395,26 +395,4 @@ fn a_budget_has_one_to_eight_programs_and_each_key_once() {
     assert_eq!(open(&[(3, 4, 1), (5, 4, 0)]), Some(Error::BadLimit));
     // As many as may be fit into what the hub takes.
     assert_eq!(open(&nine[..8]), None);
-}
-
-/// An operator pays 1 XLM for a commit at most, and to keep a contract for longer costs more than that.
-#[test]
-fn what_the_hub_calls_keeps_the_contract_no_longer() {
-    let w = world();
-    w.chain
-        .ledger()
-        .with_mut(|l| l.min_persistent_entry_ttl = 518_400);
-    let id = w.open();
-    let lives = || {
-        let read = || w.chain.storage().instance().get_ttl();
-        w.chain.as_contract(&w.budgets.address, read)
-    };
-    w.chain.ledger().with_mut(|l| {
-        l.min_persistent_entry_ttl = 518_400;
-        l.sequence_number += 400_000;
-    });
-    let left = lives();
-    assert!(left < 518_400 / 2);
-    assert!(w.finish(id, 420));
-    assert_eq!(lives(), left);
 }

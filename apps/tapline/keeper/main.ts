@@ -8,6 +8,7 @@ import { lasting, openFlyby } from "@flyby/sdk";
 import { toBase58 } from "@thruputchain/client";
 import { Tapline } from "../src/tapline.ts";
 import { DOLLAR, inUnits, type Pair, PAIRS, STAKES } from "../src/market.ts";
+import { signs } from "../../alive.ts";
 import { publish } from "../../bring.ts";
 import { endAfter } from "../../ending.ts";
 import { watchRest } from "../../rest.ts";
@@ -63,6 +64,8 @@ for (const [name, pair] of Object.entries(PAIRS)) {
 }
 
 const page = new URL("../public/", import.meta.url);
+const sign = signs(log);
+setInterval(sign.alive, 10_000);
 mkdirSync(page, { recursive: true });
 const keepers: Awaited<ReturnType<typeof startKeeper>>[] = [];
 const markets: { name: Board; app: (typeof keepers)[number]["app"] }[] = [];
@@ -79,6 +82,7 @@ async function open(name: string, pair: Pair) {
     leastStake: inUnits(Math.min(...STAKES)),
     pair,
     isAlone: rest.rests,
+    signs: sign,
     report: (event) => {
       isOld ||= event.kind === "old contract";
       // Its contract on Stellar may be made after the market is open.
