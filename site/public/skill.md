@@ -90,7 +90,7 @@ npm run contracts
 npm run dev
 ```
 
-It starts as a working counter. All of it, with everything from step 2 but Node, took 4 minutes on a PC with 4 threads, 5½ on 2 threads with 2 GB of memory, and 7 on a busy Mac ([each step](https://github.com/FlybyNetwork/flyby/blob/main/evidence/new-computer.txt)). Run `setup` and `contracts` in the background with their output in a file,
+It starts as a working counter. On 4 threads (2 cores) of an AMD Ryzen 7 9850X3D with 8 GB of memory, `setup` took 10 seconds and `contracts` 34. Where our compiler doesn't run, `setup` builds Thruput's own. All of it, with everything from step 2 but Node, then took 4 minutes on 4 threads there, 5½ on 2 threads with 2 GB, and 7 on a busy Mac ([each step](https://github.com/FlybyNetwork/flyby/blob/main/evidence/new-computer.txt)). Run `setup` and `contracts` in the background with their output in a file,
 and look at it now and then. `dev` deploys the app and then goes on serving the page, so it stays in the background.
 
 It worked if `setup` ends with `Done`, `contracts` with `Built`, and `dev` prints `Contracts: C…` and `Local: http://127.0.0.1:5180/`, or another port if that one is taken. Ignore npm's warnings about `allow-remote`.
@@ -147,7 +147,7 @@ It's ready when it prints `Ctrl-C stops everything.` Its address is http://127.0
 
 The counter's record is defined once, in `apps/garden/stellar/src/record.rs` (the five apps above have their own encoding). Both contracts compile that file, and `record!` gives it `to_state` and
 `from_state` with the same bytes on both sides. Fields: whole numbers from `u32` to `i128`, `bool`, `Address`, `BytesN<32>` or another record.
-768 bytes at most, or it doesn't build. Put rules that need no storage there too. To add a field, change this file only, then build the contracts.
+768 bytes at most, or it doesn't build. Put rules that need no storage there too. To add a field, change this file only, then build the contracts. On Stellar, the counter's `flyby_check` looks at `total` only, so a new field that may not go down needs its own rule there.
 A contract upgraded in place can't read rows stored with the old fields: give the new record a storage key of its own, and make it from the old one where missing.
 
 If the user has a Soroban contract, follow https://flyby.network/docs/from-soroban/ and `apps/offer`.

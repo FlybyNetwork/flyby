@@ -91,7 +91,7 @@ Run the first two lines only once. They get the part of [Rust](https://rustup.rs
 They are the same on a Mac, on Linux and on Windows inside Ubuntu. On Ubuntu, first run `sudo apt install -y build-essential curl libdbus-1-3`.
 With `npm start` running in another terminal, the others make `apps/garden`, build its two contracts, deploy them and open the page on port 5180.
 
-The [quickstart](https://flyby.network/docs/quickstart/) has the tools you need, and how to do it without this repository on our public session, in about 4 to 7 minutes.
+The [quickstart](https://flyby.network/docs/quickstart/) has the tools you need, and how to do it without this repository on our public session, in a few minutes.
 [Your first app](https://flyby.network/docs/first-app/) goes on from there. If you have a Soroban contract, [lend one of its records](https://flyby.network/docs/from-soroban/).
 
 ## On testnet
