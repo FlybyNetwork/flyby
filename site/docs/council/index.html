@@ -121,12 +121,12 @@
     <table class="few">
       <thead><tr><th>What was sent to Stellar</th><th>What the hub did</th></tr></thead>
       <tbody>
-        <tr><td>A commit of 5, signed by the operator and three members</td><td><a href="https://testnet.steexp.com/tx/e821c9fe6fb649eeafd291b16f2029df14184e9e4022de29504474f656059637">Took it</a></td></tr>
-        <tr><td>A commit with one member off</td><td><a href="https://testnet.steexp.com/tx/4e1d0951a29ed16e991f434789b19f4f8daa19b1884250b2ad24f254d5089c61">Took it</a></td></tr>
-        <tr><td>A count of 1,000,000 instead of 21, which all four members refused to sign</td><td><a href="https://testnet.steexp.com/tx/386a0652df78268a221d90b9ba50f381dbb044c8019d1ca16f1b0b217d20abc2">Refused it</a>: <code>NotEnoughSignatures</code></td></tr>
-        <tr><td>The same with three forged signatures</td><td><a href="https://testnet.steexp.com/tx/69eaf245a95de4f419507e68d49baf86859856a3aa08cec3a299080dc9333042">Refused it</a></td></tr>
-        <tr><td>Everybody's deposits, signed by the operator alone</td><td><a href="https://testnet.steexp.com/tx/f17220f57980348c14d366399cd9c47ecd4d73c4ab6f1d31aff4cee63c9da09b">Refused it</a>: <code>NotEnoughSignatures</code></td></tr>
-        <tr><td>The release, signed by the operator and three members</td><td><a href="https://testnet.steexp.com/tx/10b3b8b6a20b35d57dace5a694bce23a1ab040beb9a09f6fe8868ef12ed1dc2e">Took it</a></td></tr>
+        <tr><td>A commit of 5, signed by the operator and three members</td><td><a href="https://testnet.steexp.com/tx/bc912f26d100590f868cf0a29e3a34176d5c79207ec31f1e4b333358a771ef18">Took it</a></td></tr>
+        <tr><td>A commit with one member off</td><td><a href="https://testnet.steexp.com/tx/edc10de2bf30d8d9d86773add6b6ea5bdff2e973f78de9727b3f62db2df1877b">Took it</a></td></tr>
+        <tr><td>A count of 1,000,000 instead of 21, which all four members refused to sign</td><td><a href="https://testnet.steexp.com/tx/019445896a6364c2c482f719ce3e5c5d8de4b8d8dd6d204c4a291ec4eb463240">Refused it</a>: <code>NotEnoughSignatures</code></td></tr>
+        <tr><td>The same with three forged signatures</td><td><a href="https://testnet.steexp.com/tx/ad73b3d252b9db65a9cb35258111ebe94d7962289fe08e11e0cd91c9a9ebef7f">Refused it</a></td></tr>
+        <tr><td>Everybody's deposits, signed by the operator alone</td><td><a href="https://testnet.steexp.com/tx/7f686eac45239296fe292cc47fa7a98586f36cb424134f57ed7461c6ebf509e9">Refused it</a>: <code>NotEnoughSignatures</code></td></tr>
+        <tr><td>The release, signed by the operator and three members</td><td><a href="https://testnet.steexp.com/tx/00541f2e844b578a02d97d2837769a632c6f81edaaaaed93a550e44ad3fd3bce">Took it</a></td></tr>
       </tbody>
     </table>
     <p>Each transaction lists its signatures by number: 0 is the operator, 1 to 4 are the members. The hub's
@@ -134,8 +134,9 @@
       twelve minutes, with new keys and a block every 100 ms. It needs <a href="/docs/operator/#our-engine">our engine</a>, <code>flyby.2</code> or newer, which <code>npm start</code> fetches:</p>
     <pre data-name="In the repository, after npm start"><code>node evidence/council.ts</code></pre>
     <p>The run in the table made a block every 10 ms, with <code>evidence/council.ts 9881 10</code>.
-      The members kept up. They ran <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/council.txt">100 blocks a second</a>, and answered in 12 ms at the median and 880 at most.
-      None of the engines waited for the disk, not even the session's own. When they did, the members ran 21 a second on that PC, and the session slowed down for them.</p>
+      The members kept up. They ran <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/council.txt">108 blocks a second</a>, about as many as such a session makes, and answered in 78 ms at the median and 864 at most.
+      The PC had other work beside it, and the session and its members shared six of its 16 threads.
+      None of the engines waited for the disk, not even the session's own. When they did, the day before and on all 16 threads, the members ran 21 a second, and the session slowed down for them.</p>
     <h3 id="disk">Which part may skip the disk</h3>
     <p>Only a member's engine. It can make its blocks again. The member itself has to wait, as <code>seen.db</code> holds what its key signed. If a power cut took the
       last of that, it could sign another history. So never put <code>eatmydata</code> before <code>npm run member</code>, as a witness may. On Linux, with <code>eatmydata</code> installed and our engine in <code>.engine</code>:</p>
@@ -144,7 +145,7 @@ ln -s ../hog-devnode .engine/quick/
 printf '#!/bin/sh\nexec eatmydata "%s/.engine/thruput" "$@"\n' "$PWD" &gt; .engine/quick/thruput
 chmod +x .engine/quick/thruput</code></pre>
     <p>Then put <code>FLYBY_ENGINE=$PWD/.engine/quick</code> before the command that starts the member. After a power cut its engine may have to run every block again, and the member can't
-      sign what it hasn't reached. An engine that waits for the disk ran <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/witness-speed.txt">57 blocks a second</a> on a desktop PC. A busy session makes more than that, so such a member may never catch up. The session's own engine skipped the disk in that test too. Never do that for a session
+      sign what it hasn't reached. An engine that waits for the disk ran <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/witness-speed.txt">57 blocks a second</a> on a desktop PC with little else to do, and 15 to 17 while that PC was busy. A member whose engine didn't wait ran 176 a second on it then. A busy session makes more than 57, so a member whose engine waits may never catch up. The session's own engine skipped the disk in that test too. Never do that for a session
       that people use: its engine's data says what they own there, and nobody can make it again.</p>
   </section>
   <section id="when-a-member-is-away">
