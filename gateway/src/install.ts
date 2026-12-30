@@ -1,9 +1,9 @@
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, realpathSync } from "node:fs";
 import { delimiter, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { ask, folderIn, ourBuild, versionOf, works } from "./build.ts";
+import { ask, folderIn, ourBuild, saysOf, works } from "./build.ts";
 import { CORE, THRUPUT } from "./version.ts";
 
 const root = join(import.meta.dirname, "../..");
@@ -36,41 +36,43 @@ export interface Engine {
 export const buildOf = ({ version }: Engine) => Number(/\bflyby\.(\d+)/.exec(version)?.[1] ?? 0);
 
 /** The engine in this folder. With `release` it's none with patches, or with a core of its own, which could have some. */
-async function engineIn(folder: string, release: boolean): Promise<Engine | undefined> {
+async function engineIn(folder: string, release: boolean, stuck: string[]): Promise<Engine | undefined> {
   const [file, own] = [join(folder, "thruput"), join(folder, "hog-devnode")];
-  const [found, hasCore] = [existsSync(file) ? (await versionOf(file).catch(() => "")).trim() : "", existsSync(own)];
+  const [found, hasCore] = [await saysOf(file, stuck), existsSync(own)];
   if (!found.includes(` ${THRUPUT} `) || (release && hasCore)) return;
-  const core = hasCore ? (await versionOf(own).catch(() => "")).trim() : `hog-devnode ${CORE}`;
+  const core = hasCore ? await saysOf(own, stuck) : `hog-devnode ${CORE}`;
   const engine = { folder, version: `${found} with ${core}`, core: hasCore ? ["--hog-devnode-binary", realpathSync(own)] : ["--hog-devnode-version", CORE] };
   return core.includes(` ${CORE}`) && (hasCore || !buildOf(engine)) ? engine : undefined;
 }
 
-/** Why an engine that is there doesn't start, in the system's own words. */
-function stuck(folder: string) {
-  for (const name of ["thruput", "hog-devnode"]) {
-    const file = join(folder, name);
-    if (!existsSync(file)) continue;
-    const { status, signal, error, stderr } = spawnSync(file, ["--version"], { encoding: "utf8" });
-    if (status !== 0) return `its ${name} doesn't start: ${error?.message ?? (stderr.trim() || `it ended with ${signal ?? status}`)}`;
-  }
-}
-
 /** The engine that everything in this repository runs, if there is one: the one that FLYBY_ENGINE names, our build, or another one. With `release`
  * it's Thruput's own. What's in .tools/bin or on the PATH is somebody else's, and is never changed. */
-export async function findEngine(release = false) {
+export async function findEngine(release = false, stuck: string[] = []) {
   if (process.env.FLYBY_ENGINE) {
     const named = resolve(process.env.FLYBY_ENGINE);
-    const found = await engineIn(named, release);
+    const found = await engineIn(named, release, stuck);
     if (found) return found;
-    const why = stuck(named);
-    if (why) throw new Error(`FLYBY_ENGINE names ${named}, and ${why}`);
+    if (stuck.length) throw new Error(`FLYBY_ENGINE names ${named}, but ${stuck.join(", and ")}`);
     throw new Error(`FLYBY_ENGINE names ${named}, which has no thruput ${THRUPUT}, or not the hog-devnode that belongs to it. Build it again from engine-patches, or start without it.`);
   }
   const ours = folderIn(tools);
   const others = (process.env.PATH ?? "").split(delimiter).filter(Boolean).map((dir) => resolve(dir));
-  for (const folder of [...(!release && ours && (await works(ours)) ? [ours] : []), join(tools, "bin"), ...others, RELEASE]) {
-    const found = await engineIn(folder, release);
+  for (const folder of new Set([...(!release && ours && (await works(ours, stuck)) ? [ours] : []), join(tools, "bin"), ...others, RELEASE])) {
+    const found = await engineIn(folder, release, stuck);
     if (found) return found;
+  }
+}
+
+/** For `npm run contracts`: prints the folder of the engine that is there, and of each that doesn't start why. */
+export async function tellEngine() {
+  const stuck: string[] = [];
+  try {
+    const found = await findEngine(false, stuck);
+    if (!found) stuck.forEach((one) => console.error(one));
+    console.log(found?.folder ?? "");
+  } catch (e) {
+    console.error((e as Error).message);
+    process.exitCode = 1;
   }
 }
 
@@ -85,9 +87,10 @@ export const about = (engine: Engine, { release = false, named = false } = {}) =
  * One older than `least` of our builds is taken only if that can't be fetched. `signal` ends it. */
 export async function getEngine(say: (text: string) => void, { release = false, fetches = false, least = 0, instead = "", signal }: { release?: boolean; fetches?: boolean; least?: number; instead?: string; signal?: AbortSignal } = {}) {
   signal?.throwIfAborted();
-  const ours = folderIn(tools);
-  if (!release && !process.env.FLYBY_ENGINE && ours && existsSync(ours) && !(await works(ours))) say(`The engine in ${ours} lacks some of its files, or they were changed, so it isn't used. \`npm start\` alone fetches it again.`);
-  const found = await findEngine(release);
+  const ours = folderIn(tools), stuck: string[] = [];
+  const found = await findEngine(release, stuck);
+  if (!release && !process.env.FLYBY_ENGINE && ours && existsSync(ours) && !stuck.some((one) => one.startsWith(ours)) && !(await works(ours))) say(`The engine in ${ours} lacks some of its files, or they were changed, so it isn't used. \`npm start\` alone fetches it again.`);
+  for (const one of stuck) say(one);
   if (found && (buildOf(found) >= least || process.env.FLYBY_ENGINE)) return found;
   const why = unfit();
   if (why) throw new Error(`${why}. Use Linux or a Mac with an Apple chip.`);
@@ -121,9 +124,10 @@ export async function getEngine(say: (text: string) => void, { release = false, 
     await ending;
     signal?.throwIfAborted();
     if (by) throw new Error(`The install of Thruput ${THRUPUT} was stopped. The same command begins it again`);
-    const made = code === 0 && (await findEngine(release));
-    const why = !made && code === 0 && stuck(RELEASE);
-    if (why) throw new Error(`Thruput ${THRUPUT} is in ${RELEASE} now, and ${why}`);
+    const still: string[] = [];
+    const made = code === 0 && (await findEngine(release, still));
+    const why = still.find((one) => one.startsWith(RELEASE));
+    if (!made && why) throw new Error(`Thruput ${THRUPUT} is installed, but ${why}`);
     if (!made) throw new Error(`Thruput ${THRUPUT} couldn't be installed. What cargo says about it is above`);
     return made;
   } finally {

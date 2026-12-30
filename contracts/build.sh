@@ -8,14 +8,24 @@ set -eu
 unset CDPATH
 cd "$(dirname "$0")/.."
 export PATH="$PWD/.tools/bin:$PATH"
+# Why a tool that is there doesn't start.
+stuck() {
+  at=$(command -v "$1") || return 0
+  why=$("$1" --version 2>&1) || echo "$at doesn't start: ${why:-it ended with $?}"
+}
 # FLYBY_ENGINE is a folder with the engine to take before any other. Only its thruput: a stellar beside it may be an old one.
 thruput=thruput
 if [ -n "${FLYBY_ENGINE:-}" ]; then thruput=$(cd "$FLYBY_ENGINE" 2>/dev/null && pwd)/thruput || :; fi
 version=$(sed -n 's/^export const THRUPUT = "\(.*\)";/\1/p' gateway/src/version.ts)
 "$thruput" --version 2>/dev/null | grep -qF " $version " || {
-  if at=$(command -v "$thruput") && ! why=$("$thruput" --version 2>&1); then printf "%s doesn't start: %s\n" "$at" "$why" >&2; exit 1; fi
-  [ -z "${FLYBY_ENGINE:-}" ] || { echo "FLYBY_ENGINE names $FLYBY_ENGINE, which has no thruput $version. Name another folder, or none." >&2; exit 1; }
-  echo "This needs version $version of the session engine: cargo install thruput --version $version --locked --root .tools" >&2
+  why=$(stuck "$thruput")
+  # `npm run contracts` has looked in more places, and said so already.
+  [ -z "$why" ] || [ -n "${FLYBY_ENGINE_SAID:-}" ] || echo "$why" >&2
+  if [ -n "${FLYBY_ENGINE:-}" ]; then
+    [ -n "$why" ] || echo "FLYBY_ENGINE names $FLYBY_ENGINE, which has no thruput $version. Name another folder, or none." >&2
+    exit 1
+  fi
+  echo "This needs version $version of the session engine: cargo install thruput --version $version --locked --force --root .tools" >&2
   exit 1
 }
 
@@ -34,8 +44,9 @@ done
 if [ -n "$stellar" ]; then
   major=$(stellar --version 2>/dev/null | sed -n '1s/^stellar \([0-9]*\).*/\1/p')
   [ "${major:-0}" -ge 30 ] || {
-    if [ -z "$major" ] && at=$(command -v stellar) && ! why=$(stellar --version 2>&1); then
-      printf "%s doesn't start: %s\nIf that is libdbus, on Ubuntu or Debian: sudo apt install libdbus-1-3\n" "$at" "$why" >&2
+    why=$(stuck stellar)
+    if [ -n "$why" ]; then
+      printf '%s\nIf that is libdbus, on Ubuntu or Debian: sudo apt install libdbus-1-3\n' "$why" >&2
       exit 1
     fi
     echo "The stellar command-line tool has to be version 30 or newer, and this one is ${major:-missing}${major:+, at $(command -v stellar)}. This puts a new one into the folder where we look first, beside any other: curl -fsSL https://github.com/stellar/stellar-cli/raw/main/install.sh | sh -s -- --dir=\"$PWD/.tools/bin\"" >&2

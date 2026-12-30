@@ -84,16 +84,18 @@ test("a build that doesn't run here, or is of another version, isn't used, and i
   const { tools, get, asked } = await release(t, "0.1.0");
   const { at, said } = await get();
   assert.equal(at, undefined);
-  const why = /^Our build of the engine doesn't run on this computer\. Going on without it\. To try it once more, delete (.*)$/m;
+  const why = /^Our build of the engine doesn't run on this computer(, as its thruput doesn't start: cannot open it)?\. Going on without it\. To try it once more, delete (.*)$/m;
   assert.match(said, why);
   const again = await get();
   assert.deepEqual([again.at, asked(), why.exec(again.said)?.[0]], [undefined, 1, again.said]);
-  const [, mark] = why.exec(said)!;
+  const [, , mark] = why.exec(said)!;
   assert.deepEqual([hasBuild(tools, mark!.replace(/\.fails$/, "")), hasBuild(tools, "elsewhere"), hasBuild(tools, undefined)], [false, true, hasBuild(tools)]);
   // Another version of the system may run it.
   writeFileSync(mark!, "1.0.0");
   await get();
   assert.equal(asked(), 2);
+  const stuck = await release(t, THRUPUT, 'case "$0" in *thruput) echo "cannot open it" >&2; exit 127;; esac');
+  for (const _ of ["at first", "again"]) assert.ok(why.exec((await stuck.get()).said)?.[1]);
 });
 
 test("a build with a run that was killed is used all the same, also later", async (t) => {

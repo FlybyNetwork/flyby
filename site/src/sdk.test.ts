@@ -264,7 +264,8 @@ test("setting up says what comes next, and an old stellar how to get a new one t
   writeFileSync(join(own, "thruput"), "#!/bin/sh\necho 'cannot open libssl.so.3' >&2; exit 127\n", { mode: 0o755 });
   for (const FLYBY_ENGINE of ["", own]) {
     const { status, stderr } = spawnSync("sh", ["contracts/build.sh"], { cwd: project, env: { ...withTools, PATH: "/usr/bin:/bin", FLYBY_ENGINE }, encoding: "utf8" });
-    assert.deepEqual([status, stderr], [1, `${join(realpathSync(own), "thruput")} doesn't start: cannot open libssl.so.3\n`]);
+    const then = FLYBY_ENGINE ? "" : early.stderr;
+    assert.deepEqual([status, stderr], [1, `${join(realpathSync(own), "thruput")} doesn't start: cannot open libssl.so.3\n${then}`]);
   }
   writeFileSync(join(own, "thruput"), `#!/bin/sh\necho "thruput ${THRUPUT} (test)"\n`, { mode: 0o755 });
   tool("stellar", "echo stellar 28.1.0");
@@ -285,6 +286,8 @@ test("setting up says what comes next, and an old stellar how to get a new one t
   tool("stellar", "echo 'stellar: cannot open shared object file: libdbus-1.so.3' >&2; exit 127");
   const stuck = spawnSync("sh", ["contracts/build.sh"], { cwd: project, env: withTools, encoding: "utf8" });
   assert.deepEqual([stuck.status, stuck.stderr], [1, `${join(tools, "stellar")} doesn't start: stellar: cannot open shared object file: libdbus-1.so.3\nIf that is libdbus, on Ubuntu or Debian: sudo apt install libdbus-1-3\n`]);
+  tool("stellar", "exit 3");
+  assert.match(spawnSync("sh", ["contracts/build.sh"], { cwd: project, env: withTools, encoding: "utf8" }).stderr, /tools\/stellar doesn't start: it ended with 3\n/);
   rmSync(join(tools, "stellar"));
   assert.equal(status, 1);
   assert(stderr.includes(`this one is 28, at ${join(tools, "stellar")}. `) && stderr.trimEnd().endsWith(`| sh -s -- --dir="${realpathSync(project)}/.tools/bin"`), stderr);

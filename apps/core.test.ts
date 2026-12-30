@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { coreFiles, kept, SCRIPTS, tracesIn } from "../core.ts";
+import { changed, coreFiles, kept, SCRIPTS, tracesIn } from "../core.ts";
 import * as install from "../gateway/src/install.ts";
 import { command, notesOf, whyNot } from "../release.ts";
 
@@ -24,14 +24,18 @@ test("the core's archive has all that its files import, and nothing of another a
 });
 
 test("the archive's commands call what is there, and build contracts with the engine that its setup installs", () => {
-  const [, called] = /\bit\.(\w+)\(/.exec(SCRIPTS.setup)!;
+  const [, called] = /\bit\.(\w+)\(/.exec(SCRIPTS.setup!)!;
   assert.equal(typeof install[called as keyof typeof install], "function", called);
   assert.equal(SCRIPTS.contracts, JSON.parse(text("package.json")).scripts.contracts);
   const files = coreFiles(all);
   // A project's own commands are in sdk/src/create.ts.
   for (const file of files.filter((file) => /^(gateway\/src|examples)\//.test(file))) {
     for (const [, name] of text(file).matchAll(/`?npm run ([a-z][\w:-]*)/g)) assert(name! in SCRIPTS, `${file} names npm run ${name}`);
+    // What isn't here is said to be the repository's.
+    const said = changed(file, text(file)).replace(/^\s*(\/\/|\/?\*).*$/gm, "");
+    for (const [path] of said.matchAll(/(?<!repository's |[\w./"])(?:(?:apps|evidence|live|site)\/[\w./-]*\w|engine-patches)/g)) assert(files.includes(path), `${file} names ${path}`);
   }
+  for (const name of ["setup", "start", "operator", "member"]) assert.equal(SCRIPTS[`pre${name}`], "node old-node.cjs");
   for (const script of Object.values(SCRIPTS)) {
     const [, at = ""] = /^cd (\S+) && /.exec(script) ?? [];
     for (const [file] of script.matchAll(/(?<=[\s"']|\.\/)\w[\w/-]*\.(?:c?js|ts|sh)\b/g)) assert(files.includes(join(at, file)), file);
@@ -75,11 +79,17 @@ test("an archive that shows who made it or where, or has a link that leads out o
   link("../a.txt");
   writeFileSync(join(at, "one/a.txt"), `${"x".repeat(2000)} /home/${"somebody"}/code`);
   assert.deepEqual(tar(...anybody), ["one/a.txt names /home/somebody"]);
-  for (const path of ["/root/code", "/Volumes/disk", "/private/tmp/work", "/private/var/folders/x", "/var/folders/ab/T"]) {
+  for (const path of ["/root/code", "/Volumes/disk", "/private/tmp/work", "/private/var/folders/x", "/var/folders/ab/T", "/tmp/flyby-x/y", "/home/\u00e9lan", "C:\\Users\\somebody", "C:\\\\Users\\\\somebody"]) {
     writeFileSync(join(at, "one/a.txt"), `in ${path}`);
-    assert.match(tar(...anybody)[0]!, new RegExp(`^one/a\\.txt names ${path.slice(0, 8)}`), path);
+    assert.deepEqual(tar(...anybody), [`one/a.txt names ${path}`]);
   }
   writeFileSync(join(at, "one/a.txt"), "crates/serde/src/private/de.rs");
+  if (process.platform === "darwin") {
+    execFileSync("xattr", ["-w", "user.note", "mine", join(at, "one/a.txt")]);
+    assert.match(tar("--format", "pax", ...anybody).join(), /^one\/a\.txt has .*xattr\.user\.note$/);
+    assert.deepEqual(tar("--no-xattrs", ...anybody), []);
+    execFileSync("xattr", ["-c", join(at, "one/a.txt")]);
+  }
   // Names too long for a tar's header, in each of the ways to write them.
   const deep = `one/in/${"d".repeat(60)}/${"e".repeat(60)}`, far = `/opt/${"z".repeat(120)}`;
   mkdirSync(join(at, deep), { recursive: true });

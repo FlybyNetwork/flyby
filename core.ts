@@ -3,7 +3,7 @@
 
 import { execFileSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, normalize, relative } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { WITHOUT_WALLET } from "./apps/renamed.ts";
@@ -45,7 +45,9 @@ const CUTS: Record<string, [from: string | RegExp, to: string][]> = {
   ],
 };
 /** Throws if the text has nothing to change there, as it was written for an older one. */
-function changed(file: string, text: string, changes = CUTS[file] ?? []) {
+export function changed(file: string, text: string, changes = CUTS[file] ?? []) {
+  // Not in an import or an address.
+  text = text.replace(/(?<![\w./"])live\/(member\.sh|compose\.yaml)/g, "the repository's live/$1");
   for (const [from, to] of changes) {
     const before = text;
     text = text.replace(from, to);
@@ -69,7 +71,8 @@ export function coreFiles(all: string[], read = (file: string) => readFileSync(j
       ...[...text.matchAll(/"(flyby_\w+)"/g)].map(([, name]) => `contracts/stellar/${name}.wasm`),
     ];
     for (const needs of named) {
-      if (!there.has(needs)) continue;
+      // It has a package.json of its own.
+      if (!there.has(needs) || needs === "package.json") continue;
       // The files right in apps/ come along, but for the wallets and their hundreds of packages.
       if (!files.has(needs) && !/^apps\/(?!wallet)[^/]+$/.test(needs)) throw new Error(`${file} needs ${needs}, which the core's archive doesn't have. See core.ts`);
       files.add(needs);
@@ -94,7 +97,7 @@ between Stellar and a session (\`stellar/hub\`, \`engine/port\`), the gateway wi
 [the repository](https://github.com/FlybyNetwork/flyby), and the documentation at <https://flyby.network/docs/>.
 
 It needs Node 22.18 or newer, Rust, and Docker for a Stellar network of its own. The gateway's tests run up to six engines at once
-and need 8 GB of memory.
+and need 8 GB of memory. On a bare Ubuntu or Debian, first: \`sudo apt install build-essential curl git libdbus-1-3\`.
 
 \`\`\`sh
 npm ci
@@ -119,26 +122,26 @@ The repository's CI runs the types and the two \`cargo test\` from this archive 
 takes about an hour. Most of the hour are the tests that start an engine: \`npm run test:engine -w @flyby/gateway\`. For every change they run in the repository.
 
 \`npm run contracts\` builds the contracts again. They come out byte for byte the same on a Mac with an Apple chip, Rust 1.99.1 and \`stellar\` 30.0.1. It also needs \`stellar\`, Stellar's command-line tool, version 30 or newer, and
-\`rustup target add wasm32v1-none\`. On a bare Ubuntu or Debian, \`stellar\` itself needs \`sudo apt install libdbus-1-3\`.
+\`rustup target add wasm32v1-none\`.
 
 It is a testnet prototype that nobody has audited: <https://flyby.network/security/>. If you find a hole, press **Report a vulnerability**
 under the repository's [Security](https://github.com/FlybyNetwork/flyby/security) tab.
 `;
 
-/** These are as in the repository. */
-const SAME = ["contracts", "operator", "member", "witness", "backup", "leave"] as const;
-export const SCRIPTS = {
+const COMMANDS: Record<string, string> = {
   setup: `node -e "import('./gateway/src/install.ts').then((it) => it.getEngine(console.log))"`,
   stellar: "docker start flyby-stellar || docker run -d --name flyby-stellar -p 127.0.0.1:8400:8000 stellar/quickstart:latest --local --enable rpc",
-  prestart: "node old-node.cjs",
   start: "node gateway/src/main.ts",
   example: "node examples/counter.ts",
   dev: "npm run dev -w @flyby/starter",
-  ...Object.fromEntries(SAME.map((name) => [name, scripts[name]])) as Record<(typeof SAME)[number], string>,
+  ...Object.fromEntries(["contracts", "operator", "member", "witness", "backup", "leave"].map((name) => [name, scripts[name]])),
   check: "tsc",
   test: `node --test --experimental-test-module-mocks "apps/*.test.ts" && npm test -w @flyby/gateway`,
 };
+export const SCRIPTS = Object.fromEntries(Object.entries(COMMANDS).flatMap(([name, does]) => [[`pre${name}`, "node old-node.cjs"], [name, does]]));
 
+/** Folders of somebody's own on a Mac, Linux or Windows. */
+const OWN = /\/(?:Users|home|root|Volumes)\/[\p{L}\p{N}_][\p{L}\p{N}_.-]*|\/(?:private\/(?:var|tmp)|var\/folders|tmp)\/[\p{L}\p{N}_./-]*|\b[A-Z]:\\+Users\\+[\p{L}\p{N}_.-]+/u;
 /** What everybody would get to see of this computer in a .tar.gz: who made it, where, and links that lead out of it. */
 export function tracesIn(file: string) {
   const tar = gunzipSync(readFileSync(file)), found: string[] = [];
@@ -166,11 +169,15 @@ export function tracesIn(file: string) {
       }
       continue;
     }
+    // What a Mac keeps with a file besides what is in it.
+    const attribute = Object.keys(more).find((key) => /xattr/i.test(key));
     more = {};
     if (owner) found.push(`${name} belongs to ${owner}`);
     if (link && (link.startsWith("/") || normalize(join(dirname(name), link)).split("/")[0] !== name.split("/")[0])) found.push(`${name} leads to ${link}`);
-    const [path] = /\/(?:(?:Users|home|root|Volumes)\/\w[\w.-]*|(?:private\/(?:var|tmp)|var\/folders)\/[\w./-]*)/.exec(body.toString("latin1")) ?? [];
+    const text = body.toString();
+    const path = OWN.exec(text)?.[0] ?? [tmpdir(), homedir()].find((dir) => dir.length > 1 && text.includes(dir));
     if (path) found.push(`${name} names ${path}`);
+    if (attribute) found.push(`${name} has ${attribute}`);
   }
   return found;
 }
@@ -196,7 +203,7 @@ export function makeCore(commit = commitHere()) {
       overrides: { axios: overrides.axios }, devDependencies,
     }, null, 2)}\n`);
     change("gateway/package.json", ...LEFT_OUT.filter((file) => file.startsWith("gateway/test/")).map((file): [string, string] => [` ${relative("gateway", file)}`, ""]));
-    for (const file of Object.keys(CUTS)) change(file, ...CUTS[file]!);
+    for (const file of coreFiles(kept())) if (/\.ts$/.test(file)) change(file, ...(CUTS[file] ?? []));
     change("stellar/Cargo.toml", [/# Its test snapshots .*\nexclude = .*\n/, ""]);
     for (const side of ["engine", "stellar"]) change(`${side}/Cargo.toml`, [/, "apps\/\*\/\w+"\]\n# `apps` .*\n/, "]\n"]);
     // The list of hashes is for our own CI, and needs git.
@@ -207,7 +214,7 @@ export function makeCore(commit = commitHere()) {
     for (const side of ["engine", "stellar"]) run("cargo", ["metadata", "--format-version", "1", "--quiet"], join(out, side));
     mkdirSync(join(root, "dist"), { recursive: true });
     const file = join(root, "dist", `${name}.tar.gz`);
-    run("tar", ["--owner=0", "--group=0", "--numeric-owner", "-czf", file, name], at);
+    run("tar", ["--owner=0", "--group=0", "--numeric-owner", "--no-xattrs", "-czf", file, name], at);
     const traces = tracesIn(file);
     if (traces.length) throw new Error(`Everybody would see this in ${file}:\n${traces.join("\n")}`);
     const count = readdirSync(out, { recursive: true, withFileTypes: true }).filter((one) => one.isFile()).length;
