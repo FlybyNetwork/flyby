@@ -3,15 +3,16 @@ import { mock, test } from "node:test";
 import { type StellarNetwork, type StellarSigner, TOKEN } from "@flyby/sdk";
 import type { SignedIn } from "./signin.ts";
 import { Account, Asset, contract, Keypair, rpc, type Transaction, TransactionBuilder, type xdr } from "@stellar/stellar-sdk";
+import { Told } from "./money.ts";
 import { localStorage } from "./pretend.ts";
-import { heldThere, isTrusting, payable, trust } from "./trust.ts";
+import { checkFrozen, heldThere, isTrusting, payable, roomFor, trust } from "./trust.ts";
 
 const net: StellarNetwork = { rpcUrl: "http://127.0.0.1:1", passphrase: "Test SDF Network ; September 2015", friendbot: "http://127.0.0.1:1/friendbot" };
 const asset = new Asset("TESTUSD", Keypair.random().publicKey());
 const token = asset.contractId(net.passphrase);
 
 /** Stellar as far as `trust` sees it. */
-function stellar({ balance = 10n ** 11n, holds = 0, exists = true, trusts = false, hasMemo = false, limit = 2n ** 63n - 1n, buying = 0n, ext = { type: "v0" } as object, name = `TESTUSD:${asset.getIssuer()}` } = {}) {
+function stellar({ balance = 10n ** 11n, holds = 0, exists = true, trusts = false, hasMemo = false, limit = 2n ** 63n - 1n, flags = 1, buying = 0n, ext = { type: "v0" } as object, name = `TESTUSD:${asset.getIssuer()}` } = {}) {
   const seen = { made: 0, sent: 0, asked: 0 };
   const now = () => Math.floor(Date.now() / 1000);
   mock.method(contract.AssembledTransaction, "build", async () => ({ result: name }));
@@ -26,7 +27,7 @@ function stellar({ balance = 10n ** 11n, holds = 0, exists = true, trusts = fals
   });
   mock.method(rpc.Server.prototype, "getAccountEntry", async () => ({ balance, numSubEntries: holds, ext }));
   mock.method(rpc.Server.prototype, "getLatestLedger", async () => ({ closeTime: String(now()) }));
-  mock.method(rpc.Server.prototype, "getLedgerEntries", async (key: xdr.LedgerKey) => ({ entries: (key.type === "account" ? exists : key.type === "data" ? hasMemo : trusts) ? [{ val: { value: { balance: 990n, flags: 1, limit, ext: buying ? { type: "v1", v1: { liabilities: { buying, selling: 0n } } } : { type: "v0" } } } }] : [] }));
+  mock.method(rpc.Server.prototype, "getLedgerEntries", async (key: xdr.LedgerKey) => ({ entries: (key.type === "account" ? exists : key.type === "data" ? hasMemo : trusts) ? [{ val: { value: { balance: 990n, flags, limit, ext: buying ? { type: "v1", v1: { liabilities: { buying, selling: 0n } } } : { type: "v0" } } } }] : [] }));
   mock.method(rpc.Server.prototype, "getTransaction", async () => ({ status: trusts ? "SUCCESS" : "NOT_FOUND", latestLedgerCloseTime: now() }));
   mock.method(rpc.Server.prototype, "sendTransaction", async () => {
     seen.sent++;
@@ -160,6 +161,75 @@ test("an account that dropped its trustline is not one that can be paid, and a c
   assert.deepEqual([await isTrusting(net, owner, XLM, TOKEN - 1n), await isTrusting(net, owner, XLM, TOKEN)], [false, true], "one more opens it");
 });
 
+test("a trustline that its issuer has frozen is told from a missing one, and nothing is asked or sent", async () => {
+  // Not allowed at all, or only to keep the offers it has.
+  for (const flags of [0, 2]) {
+    const seen = stellar({ trusts: true, flags }), owner = wallet(seen);
+    const who = { address: owner.address, how: "wallet" as const, signer: async () => owner };
+    assert.equal(await roomFor(net, owner.address, token), "frozen");
+    assert.equal(await isTrusting(net, owner.address, token), false);
+    await assert.rejects(trust(net, owner, token), (e) => e instanceof Told && /issuer .*frozen/.test(e.message) && !/sent/.test(e.message));
+    await assert.rejects(payable(net, who, token, () => {}), /issuer .*frozen/);
+    await assert.rejects(payable(net, who, token, () => {}, true), /issuer .*frozen.*Nothing was sent\. Withdraw to another address\.$/);
+    await assert.rejects(checkFrozen(net, who, token), (e) => e instanceof Told && /issuer .*frozen.*Nothing was sent/.test(e.message));
+    assert.deepEqual([seen.asked, seen.sent], [0, 0]);
+  }
+  const seen = stellar(), owner = wallet(seen);
+  assert.equal(await roomFor(net, owner.address, token), undefined);
+  await trust(net, owner, token);
+  assert.equal(seen.sent, 1);
+});
+
+test("a trustline that comes frozen, as its issuer allows each by hand, ends with that answer and isn't approved again", async () => {
+  const seen = stellar({ flags: 0 }), owner = wallet(seen);
+  // A withdrawal would wait at the hub for the issuer.
+  await assert.rejects(payable(net, { address: owner.address, how: "wallet", signer: async () => owner }, token, () => {}, true), /issuer .*frozen.*Nothing was sent\. Withdraw to another address\.$/);
+  await assert.rejects(trust(net, owner, token), /issuer .*frozen/);
+  assert.deepEqual([seen.asked, seen.sent], [1, 1]);
+});
+
+test("a deposit is only kept back if the coin is known to be frozen", async () => {
+  const check = (how: SignedIn["how"] = "wallet", what = token) => checkFrozen(net, { how, address: Keypair.random().publicKey() }, what);
+  stellar({ trusts: true });
+  await check();
+  stellar();
+  await check();
+  mock.method(rpc.Server.prototype, "getLedgerEntries", async () => { throw new Error("503"); });
+  await check();
+  mock.timers.enable({ apis: ["setTimeout"] });
+  mock.method(rpc.Server.prototype, "getLedgerEntries", () => new Promise(() => {}));
+  const slow = check();
+  for (let i = 0; i < 10; i++) await new Promise((done) => setImmediate(done));
+  mock.timers.tick(5000);
+  await slow;
+  mock.timers.reset();
+  // Neither has a trustline.
+  await check("passkey");
+  await check("wallet", Asset.native().contractId(net.passphrase));
+});
+
+test("a trustline that was approved and doesn't show ends with that, as it may have come frozen", async () => {
+  for (const answer of ["none", "error", "never"]) {
+    const seen = stellar(), owner = wallet(seen), entries = rpc.Server.prototype.getLedgerEntries as unknown as (...key: xdr.LedgerKey[]) => Promise<object>;
+    mock.method(rpc.Server.prototype, "getLedgerEntries", async (key: xdr.LedgerKey) => {
+      if (!seen.sent || key.type !== "trustline" || answer === "none") return key.type === "trustline" ? { entries: [] } : entries(key);
+      return answer === "error" ? Promise.reject(new Error("503")) : new Promise(() => {});
+    });
+    mock.timers.enable({ apis: ["setTimeout"] });
+    let ended = "";
+    void payable(net, { address: owner.address, how: "wallet", signer: async () => owner }, token, () => {}, true).then(() => (ended = "sent"), (e: Error) => (ended = e.message));
+    let ms = 0;
+    for (; !ended && ms < 60_000; ms += 500) {
+      for (let i = 0; i < 20; i++) await new Promise((done) => setImmediate(done));
+      mock.timers.tick(500);
+    }
+    mock.timers.reset();
+    assert.equal(ended, "You approved it, but Stellar doesn't show it on your account yet, so nothing was sent. Try again in a moment.", answer);
+    assert(ms < 20_000, `${answer} took ${ms} ms`);
+    assert.equal(seen.asked, 1);
+  }
+});
+
 test("no trustline is nothing, and no answer from Stellar is not", async () => {
   const seen = stellar();
   const owner = wallet(seen);
@@ -189,10 +259,10 @@ test("whoever signed in with a passkey is paid once their account is made, and a
   assert.equal(asked, 1);
   assert(isMade);
   assert.equal(seen.sent, 0);
-  const owner = wallet(seen);
+  const theirs = stellar(), owner = wallet(theirs);
   const steps: string[] = [];
   await payable(net, { address: owner.address, how: "wallet", signer: async () => owner }, token, (text) => steps.push(text));
-  assert.deepEqual([seen.asked, seen.sent], [1, 1]);
+  assert.deepEqual([theirs.asked, theirs.sent], [1, 1]);
   assert.match(steps.at(-1)!, /Approve one thing/);
 });
 

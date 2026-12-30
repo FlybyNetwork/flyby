@@ -50,6 +50,7 @@
 <tr><td>invalid transaction: …</td><td>The engine won't run it as it is, for example because it asks for too much gas</td></tr>
 <tr><td>The engine cannot run this contract: …</td><td>You deployed something that isn't a built contract, or is one for another engine</td></tr>
 <tr><td>… has no trustline for …</td><td>From <code>withdraw</code>. The account's owner adds a trustline on Stellar, then you call it again. With <code>{ check: false }</code> the tokens leave at once and wait for one</td></tr>
+<tr><td>… has a frozen trustline for …</td><td>From <code>withdraw</code>. The token's issuer has frozen it in that account, or has to allow each account first. Only the issuer can change that, so use another account</td></tr>
 <tr><td>The faucet refused: …</td><td>The gateway says why</td></tr>
 <tr><td>It is too large for the gateway</td><td>The contract is over its <a href="/docs/reference/limits/">limit</a>, or the call over 1 MB</td></tr>
 </tbody></table></div>

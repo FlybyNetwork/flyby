@@ -3,6 +3,13 @@
 <article>
 <h1>Changelog</h1>
 <p class="lede">Newest first. A <a href="/docs/project/#versions">version</a> has all that is below it, and its files are <a href="https://github.com/FlybyNetwork/flyby/releases">on GitHub</a>. After an update, rebuild your contracts and deploy them again.</p>
+<section id="1-january-2027">
+<h2>1 January 2027</h2>
+<ul>
+<li><a href="/docs/reference/typescript/"><code>flyby.withdraw</code></a> also throws <code>NotTaken</code> if the token's issuer has frozen the account's trustline, or hasn't allowed it yet. <code>lacksTrustline</code> is <code>true</code> then too, and the new <code>trustlineTrouble</code> says which it is: <code>missing</code> or <code>frozen</code>. Only the issuer can end a freeze, so ask for another account.</li>
+<li>What <code>leave</code> couldn't pay has a <code>kind</code> if it's the account that can't take it: <code>missing</code>, <code>frozen</code>, <code>full</code> or <code>reserve</code>.</li>
+</ul>
+</section>
 <section id="v0-1-0">
 <h2>0.1.0</h2>
 <p>The first version with a number. It's a testnet prototype that nobody has audited.</p>

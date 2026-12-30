@@ -194,34 +194,45 @@ export function openHub(net: StellarNetwork, contractId: string, key?: Keypair |
 }
 
 /** What Stellar's own token contract says most. */
-const TOKEN_ERRORS: Record<number, string> = { 10: "the balance is too low", 11: "the account may not use it", 13: "the account has no trustline for it", 14: "there is no account yet, and it takes 1 XLM or more to open it" };
+/** What keeps an account from being paid a token: it has no trustline, its issuer has frozen that or not allowed it yet, its trustline has no
+ * room, or there is no account and less than the 1 XLM that opens one. */
+export type Trouble = "missing" | "frozen" | "full" | "reserve";
+const TOKEN_ERRORS: Record<number, [why: string, kind: Trouble]> = {
+  10: ["the balance is too low", "full"], 11: ["the account may not use it", "frozen"], 13: ["the account has no trustline for it", "missing"],
+  14: ["there is no account yet, and it takes 1 XLM or more to open it", "reserve"],
+};
 
 /** The number of the error that a contract refused the call with, if one did. */
 export const errorCode = (error: string) => Number(/Error\(Contract, #(\d+)\)/.exec(error)?.[1]);
 
-/** Whether an account has no trustline for a token, by the token's address on Stellar, so that it cannot be paid. False also if
- * Stellar's first answer fails or takes over ten seconds, as that must keep nobody from cashing out. Once it said that there is
- * none, it is asked again after five seconds, and only that there is one undoes it. So true takes 5 to 25 seconds. */
-export async function lacksTrustline(net: StellarNetwork, token: string, account: string) {
-  if (!StrKey.isValidEd25519PublicKey(account) || token === Asset.native().contractId(net.passphrase)) return false;
+/** Why an account can't be paid a token, by the token's address on Stellar: it has no trustline for it, or its issuer has frozen that or
+ * hasn't allowed it yet. Undefined also if Stellar's first answer fails or takes over ten seconds, as that must keep nobody from cashing out.
+ * Once it said so, it is asked again after five seconds, and only that all is well undoes it. So a reason takes 5 to 25 seconds. */
+export async function trustlineTrouble(net: StellarNetwork, token: string, account: string): Promise<"missing" | "frozen" | undefined> {
+  if (!StrKey.isValidEd25519PublicKey(account) || token === Asset.native().contractId(net.passphrase)) return;
   const look = async () => {
-    const { simulation } = await contract.AssembledTransaction.build({
-      ...readOptions(net), contractId: token, method: "balance", args: [new Address(account).toScVal()], parseResultXdr: scValToNative,
+    const asked = await contract.AssembledTransaction.build<boolean>({
+      ...readOptions(net), contractId: token, method: "authorized", args: [new Address(account).toScVal()], parseResultXdr: scValToNative,
     });
-    if (!simulation || !("error" in simulation)) return "has one";
-    return errorCode(simulation.error) === 13 ? "has none" : undefined;
+    if (asked.simulation && "error" in asked.simulation) return errorCode(asked.simulation.error) === 13 ? "missing" : undefined;
+    return asked.result ? "fine" : "frozen";
   };
   const inTime = () => new Promise<Awaited<ReturnType<typeof look>>>((done) => {
     const timer = setTimeout(done, 10_000, undefined);
     void look().catch(() => undefined).then(done).finally(() => clearTimeout(timer));
   });
-  if ((await inTime()) !== "has none") return false;
-  // This server may not have heard yet of one made a ledger ago. Only that it is there undoes what it said.
+  const first = await inTime();
+  if (!first || first === "fine") return;
+  // This server may not have heard yet of what changed a ledger ago.
   await new Promise((done) => setTimeout(done, 5000));
-  return (await inTime()) !== "has one";
+  const then = (await inTime()) ?? first;
+  return then === "fine" ? undefined : then;
 }
 
-/** Throws why Stellar would refuse the call, by the name of the hub's error if it is one. */
+/** Whether an account has no trustline for a token that it could be paid with. See `trustlineTrouble` for why, and how long it takes. */
+export const lacksTrustline = async (net: StellarNetwork, token: string, account: string) => !!(await trustlineTrouble(net, token, account));
+
+/** Throws why Stellar would refuse the call, by the name of the hub's error if it is one. A token's has its `Trouble` in `kind`. */
 export function checkHub({ simulation, result, options }: contract.AssembledTransaction<contract.Result<unknown>>) {
   // The library's own message comes from the contract's comments, and these have none.
   const error = simulation && "error" in simulation ? simulation.error : "";
@@ -230,7 +241,8 @@ export function checkHub({ simulation, result, options }: contract.AssembledTran
   const refused = simulation?.events.map(({ event }) => event).find(({ body }) => scValToNative(body.v0.topics[0]!) === "error");
   const by = refused?.contractId && StrKey.encodeContract(Uint8Array.from(String(refused.contractId).match(/../g)!, (byte) => parseInt(byte, 16)));
   if (by && by !== options.contractId) {
-    throw new Error(`The token refused: ${TOKEN_ERRORS[code] ?? `error ${code}`}`, { cause: error });
+    const [why, kind] = TOKEN_ERRORS[code] ?? [`error ${code}`];
+    throw Object.assign(new Error(`The token refused: ${why}`, { cause: error }), { kind });
   }
   const known = HUB_ERRORS[code as keyof typeof HUB_ERRORS];
   if (known) throw new Error(`The hub refused: ${known.message}`, { cause: error });

@@ -70,6 +70,7 @@ export async function canReceive(to: string, { net, token, symbol, amount, befor
   }
   if (isStuck) throw new Told(`${LOCKED} Use another address.`);
   if (!isXlm(net, token)) {
+    if (room === "frozen") throw new Told(`The issuer of ${symbol} doesn't let that account take it. Nothing was sent. Use another address.`);
     if (room === undefined) throw new Told(`That account can't hold ${symbol} yet. Its owner has to add ${symbol} in their wallet first.`);
     if (room < amount + before) throw new Told(`That account can't take that much ${symbol}${before ? " with what's on its way there already" : ""}.`);
   }

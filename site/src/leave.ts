@@ -1,6 +1,6 @@
 // Takes a player's money out of a session whose operator has gone silent.
 
-import { type Due, dueTo, friendbot, leave, type Left, NETWORKS, openHub } from "@flyby/sdk";
+import { type Due, dueTo, friendbot, leave, type Leaving, type Left, NETWORKS, openHub } from "@flyby/sdk";
 import { Asset, Keypair, StrKey } from "@stellar/stellar-sdk";
 import { Told } from "../../apps/money.ts";
 import { onlyTheirs, takesPayment, whoseIs } from "../../apps/passkey.ts";
@@ -8,7 +8,7 @@ import { addressIn, OPENS, OPENS_IT, passkeyAt } from "../../apps/recipient.ts";
 import { entryOf, inTime, isXlm, NEEDED_MS } from "../../apps/trust.ts";
 import { isRefused } from "../../apps/who.ts";
 import { WalletError } from "../../apps/wallet.ts";
-import { TOO_SMALL, whyNot } from "../../apps/why.ts";
+import { forRest, FROZEN, TOO_SMALL, whyNot } from "../../apps/why.ts";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const [file, to, go] = [$<HTMLInputElement>("file"), $<HTMLInputElement>("to"), $<HTMLButtonElement>("go")];
@@ -18,16 +18,21 @@ const MEMO = "That account asks for a note with each payment, as an exchange's d
 const KEPT = "What an app's contract kept for it waits in the hub until then.";
 const why = (e: unknown) => {
   if (/needs a memo/.test(String(e))) return `${MEMO} ${/waits there/.test(String(e)) ? "What an app's contract kept for it waits in the hub and can go nowhere else. Take the account's entry config.memo_required away, then come back. Your own money can go to another account of yours." : "Enter another account of yours."}`;
-  if (/1 XLM or more.*waits there/.test(String(e))) return `${TOO_SMALL} ${KEPT}`;
-  if (/trustline has no room/.test(String(e))) return "Your account has a limit for it that is too low, so nothing was sent. Raise the limit in your wallet, then come back.";
-  if (/trustline/.test(String(e))) return "Your account can't hold it yet, so nothing was sent. Add a trustline for it in your wallet, then come back.";
   return whyNot(e, {}, "That didn't work. Check your connection and try again: nobody is paid twice.");
 };
 
 const DECLINED = "Your passkey didn't confirm it, so nothing was sent. Try again, or enter another account of yours that starts with G.";
 
 /** The same beside something that did go out, or was asked for. */
-const whyRest = (e: unknown) => (e instanceof WalletError ? DECLINED : why(e)).replace(/, so nothing (?:was|is) sent(?: to it)?\./, ".").replace(/ Nothing was sent\./, "");
+const whyRest = (e: unknown) => forRest(e instanceof WalletError ? DECLINED : why(e));
+type Failed = Leaving["failed"][number];
+const TROUBLES: Record<NonNullable<Failed["kind"]>, string> = {
+  missing: "Your account can't hold it yet. Add a trustline for it in your wallet, then come back.",
+  frozen: `${FROZEN} Your own money can go to another account of yours.`,
+  full: "Your account has a limit for it that is too low. Raise the limit in your wallet, then come back.",
+  reserve: TOO_SMALL,
+};
+const whyFailed = ({ why, kind }: Failed) => (kind ? `${TROUBLES[kind]}${/waits there/.test(why) ? ` ${KEPT}` : ""}` : whyRest(new Error(why)));
 
 /** An address without an account that the player was told of: the next press means it. */
 let meant = "";
@@ -170,15 +175,15 @@ $("leave").onsubmit = async (event) => {
     await friendbot(session.network, payer.publicKey());
     if (sendsOwn) onlyTheirs(account);
     const { waitFor, paid, failed } = await leave(session, { seed: sendsOwn ? seed : undefined, to: account, payer });
-    const isYet = ({ why }: { why: string }) => /trustline|1 XLM or more/.test(why), stays = waitFor && failed.find((f) => !isYet(f));
-    if (stays) rest = whyRest(new Error(stays.why));
+    const stays = waitFor && failed.find(({ kind }) => !kind);
+    if (stays) rest = whyFailed(stays);
     const at = new Date(Date.now() + (waitFor?.seconds ?? 0) * 1000).toLocaleString("en", { dateStyle: "medium", timeStyle: "short" });
     says([
       waitFor ? `The operator has until about ${at} to answer. Come back then with the same file.`
       : [...paid.map((p) => `${amount(p.amount)} ${nameOf(p.token)} went to your account.`),
-        ...failed.map((f) => `${paid.some((p) => p.token === f.token) ? "The rest of your" : "Your"} ${called(f.token)} hasn't arrived. ${whyRest(new Error(f.why))}`)].join(" ") || "Nothing is due any more.",
+        ...failed.map((f) => `${paid.some((p) => p.token === f.token) ? "The rest of your" : "Your"} ${called(f.token)} hasn't arrived. ${whyFailed(f)}`)].join(" ") || "Nothing is due any more.",
       rest && `${waitFor ? "For now only a part of your money could go there." : "The rest is still in the hub."} ${rest}`,
-      ...(waitFor ? failed.filter(isYet).map((f) => `As your account is now, your ${called(f.token)} couldn't go there. ${whyRest(new Error(f.why))}`) : []),
+      ...(waitFor ? failed.filter(({ kind }) => kind).map((f) => `As your account is now, your ${called(f.token)} couldn't go there. ${whyFailed(f)}`) : []),
       note,
     ].filter(Boolean).join(" "));
     // What it said stands, whether or not this gets an answer.

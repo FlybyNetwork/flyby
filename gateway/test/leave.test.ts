@@ -150,7 +150,7 @@ test("a missing trustline, or too little to open the account, is told with the f
   const [hub, dollars] = [1, 2].map((n) => StrKey.encodeContract(new Uint8Array(32).fill(n))) as [string, string], network = NETWORKS.testnet;
   const xlm = Asset.native().contractId(network.passphrase), to = Keypair.random().publicKey(), payer = Keypair.random(), seed = new Uint8Array(32).fill(7);
   const session = { network, hub, operator: 1, tokens: [dollars, xlm] }, sent: string[] = [];
-  let [due, isOpen, isTrusted, isDown, closed] = [50n, true, false, false, false];
+  let [due, isOpen, isTrusted, isFrozen, isDown, closed] = [50n, true, false, false, false, false];
   /** What becomes of a press to close it: `lost` if somebody else was first. */
   let close = "";
   const refuses = (code: number) => ({ options: { contractId: hub }, simulation: { error: `HostError: Error(Contract, #${code})`, events: [{ event: {
@@ -160,9 +160,9 @@ test("a missing trustline, or too little to open the account, is told with the f
   t.mock.method(rpc.Server.prototype, "getLedgerEntries", async (key: { type: string }) => ({ entries: isOpen && key.type === "account"
     ? [{ val: { type: "account", account: { thresholds: { toBytes: () => [1, 0, 0, 0] }, signers: [] } } }] : [] }));
   t.mock.method(contract.AssembledTransaction, "build", async ({ method, contractId }: { method: string; contractId: string }) => {
-    if (method === "balance") {
+    if (method === "authorized") {
       if (isDown) throw new Error("503");
-      return isTrusted ? { simulation: {} } : refuses(13);
+      return isTrusted ? { simulation: {}, result: !isFrozen } : refuses(13);
     }
     if (method === "standing") return { simulation: {}, result: { closed, close_from: closed ? null : sent.length ? 20 : null } };
     if (method === "account") return { result: { deposited: due, result: 0n, paid: 0n } };
@@ -185,16 +185,18 @@ test("a missing trustline, or too little to open the account, is told with the f
     }
     return left;
   };
-  const none = "The account has no trustline for it yet, and can't be paid without one";
-  assert.deepEqual(await go(), { waitFor: { ledger: 20, seconds: 50 }, paid: [], failed: [{ token: dollars, why: none }] });
+  const none = { token: dollars, kind: "missing", why: "The account has no trustline for it yet, and can't be paid without one" };
+  assert.deepEqual(await go(), { waitFor: { ledger: 20, seconds: 50 }, paid: [], failed: [none] });
   assert.deepEqual(sent, ["request_closing"]);
   isOpen = false;
-  assert.deepEqual((await go()).failed, [{ token: dollars, why: none }, { token: xlm, why: "There is no account yet, and it takes 1 XLM or more to open it" }]);
+  assert.deepEqual((await go()).failed, [none, { token: xlm, kind: "reserve", why: "There is no account yet, and it takes 1 XLM or more to open it" }]);
   due = 10_000_000n;
-  assert.deepEqual((await go()).failed, [{ token: dollars, why: none }], "that opens it");
+  assert.deepEqual((await go()).failed, [none], "that opens it");
   isDown = true;
   assert.deepEqual((await go()).failed, [], "Stellar doesn't say");
-  [isDown, isOpen, isTrusted] = [false, true, true];
+  [isDown, isOpen, isTrusted, isFrozen] = [false, true, true, true];
+  assert.deepEqual((await go()).failed, [{ token: dollars, kind: "frozen", why: "The issuer has frozen it in that account or hasn't allowed the account yet, and it can't be paid until the issuer changes that" }]);
+  isFrozen = false;
   assert.deepEqual((await go()).failed, []);
 
   // Closed by somebody else at the same moment, it pays all the same. One that isn't closed doesn't.
@@ -204,5 +206,5 @@ test("a missing trustline, or too little to open the account, is told with the f
   assert.deepEqual((await go()).failed, []);
   // Stellar's token calls a trustline that is full a balance outside its limits.
   isTrusted = false;
-  assert.equal((await go()).failed[0]!.why, "The token refused: the account's trustline has no room for it");
+  assert.deepEqual((await go()).failed[0], { token: dollars, kind: "full", why: "The token refused: the account's trustline has no room for it" });
 });

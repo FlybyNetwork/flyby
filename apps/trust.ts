@@ -3,6 +3,7 @@ import { addressOf, friendbot, isLocked, lateBy, needsMemo, NotTaken, openRpc, r
 import type { SignedIn } from "./signin.ts";
 import { Told } from "./money.ts";
 import { brief } from "./who.ts";
+import { FROZEN } from "./why.ts";
 
 const RESERVE = TOKEN / 2n;
 /** The XLM that an account can't use: half of one for each thing it holds and two for itself, and what it offers for sale. */
@@ -36,7 +37,7 @@ export async function isTrusting(net: StellarNetwork, address: string, token: st
   if (address.startsWith("C")) return true;
   if (isXlm(net, token)) return amount >= TOKEN || !!(await entryOf(net, address));
   const room = await roomFor(net, address, token);
-  return room !== undefined && room >= amount;
+  return typeof room === "bigint" && room >= amount;
 }
 
 /** What an account on Stellar can send of a token. Without a trustline for it that is nothing. */
@@ -57,11 +58,20 @@ export async function entryOf(net: StellarNetwork, address: string) {
   return entry && (entry.val.value as xdr.AccountEntry);
 }
 
-/** How much more of a token an account can take, or undefined without a trustline that is in force. */
-export async function roomFor(net: StellarNetwork, address: string, token: string) {
+/** How much more of a token an account can take, or undefined without a trustline. One that the issuer has frozen, or not allowed yet, takes nothing. */
+export async function roomFor(net: StellarNetwork, address: string, token: string): Promise<bigint | "frozen" | undefined> {
   const line = await lineOf(net, address, await assetOf(net, token));
-  if (!line || !(line.flags & 1)) return undefined;
+  if (!line) return undefined;
+  if (isFrozen(line)) return "frozen";
   return line.limit - line.balance - (line.ext.type === "v1" ? line.ext.v1.liabilities.buying : 0n);
+}
+
+const isFrozen = ({ flags }: xdr.TrustLineEntry) => !(flags & 1);
+const frozen = (isWithdrawal: boolean) => new Told(isWithdrawal ? `${FROZEN} Nothing was sent. Withdraw to another address.` : FROZEN);
+/** Keeps a deposit from asking for a signature that can't lead to anything. Without Stellar's answer it goes on, as nothing is lost by it. */
+export async function checkFrozen(net: StellarNetwork, { how, address }: Pick<SignedIn, "how" | "address">, token: string) {
+  if (how === "passkey" || isXlm(net, token)) return;
+  if ((await inTime(roomFor(net, address, token)).catch(() => undefined)) === "frozen") throw new Told(`${FROZEN} Nothing was sent.`);
 }
 
 /** An account's trustline, if it has one. Not with `getTrustline`, which says "not found" also when Stellar did not answer. */
@@ -72,13 +82,15 @@ async function lineOf(net: StellarNetwork, address: string, asset: Asset) {
 }
 
 /** Sees to it that an account on the test network can be paid a token: makes it if it is new, and gives it a trustline with room,
- * which its owner has to approve once. `asks` is called just before. A contract's account needs none of this. */
-export async function trust(net: StellarNetwork, owner: Keypair | StellarSigner, token: string, asks = () => {}) {
+ * which its owner has to approve once. `asks` is called just before. A contract's account needs none of this. Throws if the issuer lets nobody
+ * pay that account, also if that only shows once the trustline is there, and if Stellar doesn't show the trustline soon. */
+export async function trust(net: StellarNetwork, owner: Keypair | StellarSigner, token: string, asks = () => {}, isWithdrawal = false) {
   const address = addressOf(owner);
   const server = openRpc(net);
   if (!(await entryOf(net, address))) await friendbot(net, address);
   const asset = await assetOf(net, token);
   const line = await lineOf(net, address, asset);
+  if (line && isFrozen(line)) throw frozen(isWithdrawal);
   const [made, raised] = ["trustline", "trustline-room"].map((what) => `${what}-${address}-${token}`) as [string, string];
   const buying = line?.ext.type === "v1" ? line.ext.v1.liabilities.buying : 0n;
   if (line && line.limit - line.balance - buying >= ROOM) {
@@ -116,10 +128,20 @@ export async function trust(net: StellarNetwork, owner: Keypair | StellarSigner,
     set: (xdr) => (xdr ? localStorage.setItem(place, xdr) : localStorage.removeItem(place)),
   });
   for (const one of [made, raised]) localStorage.removeItem(one);
-  if (!isLeft) return;
   // This server may not have heard of it yet, and would have it approved again. Or its owner has changed the trustline since.
-  for (let tries = 5; tries && ((await roomFor(net, address, token)) ?? 0n) < ROOM; tries--) await new Promise((done) => setTimeout(done, 1000));
-  await trust(net, owner, token, asks);
+  let room: Awaited<ReturnType<typeof roomFor>>;
+  const look = async () => {
+    for (let tries = 5; tries; tries--) {
+      room = await roomFor(net, address, token).catch(() => undefined);
+      if (room === "frozen" || (room !== undefined && (!isLeft || room >= ROOM))) return;
+      await new Promise((done) => setTimeout(done, 1000));
+    }
+  };
+  await inTime(look(), NEEDED_MS).catch(() => {});
+  if (room === "frozen") throw frozen(isWithdrawal);
+  // It may be there and frozen.
+  if (room === undefined) throw new Told(`You approved it, but Stellar doesn't show it on your account yet${isWithdrawal ? ", so nothing was sent" : ""}. Try again in a moment.`);
+  if (isLeft) await trust(net, owner, token, asks, isWithdrawal);
 }
 
 /** How long a person waits for what Stellar only might tell. */
@@ -173,7 +195,9 @@ export async function payable(net: StellarNetwork, who: SignedIn, token: string,
     await (isWithdrawal && made ? inTime(made, FRIENDBOT_MS).catch(unsaid("that the account was made")) : made);
     return;
   }
-  if (isWithdrawal && (!line || line.room !== undefined)) return line?.room;
+  const room = line?.room;
+  if (room === "frozen") throw frozen(isWithdrawal);
+  if (isWithdrawal && (!line || room !== undefined)) return room;
   const owner = (await who.signer()) as StellarSigner;
-  await trust(net, owner, token, () => step("Approve one thing in your wallet: that your account may hold this token"));
+  await trust(net, owner, token, () => step("Approve one thing in your wallet: that your account may hold this token"), isWithdrawal);
 }

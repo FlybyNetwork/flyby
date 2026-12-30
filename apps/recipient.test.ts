@@ -72,7 +72,7 @@ test("test dollars go only to an account that can hold that many", async () => {
   stellar();
   await assert.rejects(ask("TESTUSD", TOKEN), /can't hold TESTUSD yet/);
   stellar({ line: { balance: 0n, limit: 10n * TOKEN, flags: 0 } });
-  await assert.rejects(ask("TESTUSD", TOKEN), /can't hold TESTUSD yet/, "its issuer has not allowed it");
+  await assert.rejects(ask("TESTUSD", TOKEN), /issuer of TESTUSD doesn't let that account take it\. Nothing was sent/);
   stellar({ line: { balance: 4n * TOKEN, limit: 10n * TOKEN, flags: 1, buying: 5n * TOKEN } });
   assert.deepEqual(await ask("TESTUSD", TOKEN), { opens: false });
   await assert.rejects(ask("TESTUSD", TOKEN + 1n), /can't take that much TESTUSD\./);

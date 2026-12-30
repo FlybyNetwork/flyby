@@ -10,9 +10,10 @@ import { neverPaid, SILENT, whyLate } from "./payouts.ts";
 import { amountOf, Before, type Coin, Elsewhere, hasEnd, isUnknown, NoWord, type Out, Purse, stillComing, sumOf, unsent } from "./purse.ts";
 import { addressIn, canReceive, OPENS_IT } from "./recipient.ts";
 import { el, NotSignedIn, pageOf, type SignIn, txPage } from "./signin.ts";
-import { CONFIRM, inTime, isTrusting, payable } from "./trust.ts";
+import { checkFrozen, CONFIRM, inTime, isTrusting, payable } from "./trust.ts";
 import { saveWayOut } from "./wayout.ts";
 import { brief, isKnown, isRefused, know } from "./who.ts";
+import { forRest } from "./why.ts";
 
 /** How often both sides are read while the panel is open. */
 const [HERE_MS, THERE_MS] = [1000, 5000];
@@ -340,7 +341,7 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
         await readWaiting();
         if (waiting.has(keyOf(out))) return { text: "Stellar doesn't show yet that your account can take it. If that stays so, whoever issues this coin has to allow your account first." };
         return { text: `Your account can take it now. ${purse.from(out) ? "It arrives if that earlier session still pays out." : late(out.symbol)?.text ?? "What waits arrives within ten minutes."}` };
-      }) }, "Let my account take it"));
+      }, true) }, "Let my account take it"));
       if (goes && (old || purse.isLost(out))) look.push(remove(`${sumOf(out)} to ${to}`, () => purse.dismiss(out.id)));
       const when = new Date(out.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
       return el("li", {}, `${when} `, says, unkept, ...look.flatMap((one) => [one, " "]));
@@ -421,8 +422,8 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     }
   }
 
-  /** One at a time, and what went wrong is said. */
-  async function at(work: () => Promise<typeof word | void>) {
+  /** One at a time, and what went wrong is said. After a withdrawal `hasLeft`, never that nothing was sent. */
+  async function at(work: () => Promise<typeof word | void>, hasLeft = false) {
     if (isBusy) return;
     [isBusy, word, news, pressed] = [true, {}, [], openings];
     draw();
@@ -430,7 +431,7 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
       word = (await work()) ?? {};
     } catch (e) {
       // Of what may have left the purse says so itself. Only of a deposit Stellar may not know it, which `whyNot` has words for.
-      const text = whyNot(way === "Withdraw" ? unsent(e) : e, {}, "That didn't go through, and nothing was sent. Try again.");
+      const why = whyNot(hasLeft || way === "Withdraw" ? unsent(e) : e, {}, "That didn't go through, and nothing was sent. Try again."), text = hasLeft ? forRest(why) : why;
       const isOpen = e instanceof NoWord, isAdded = isOpen && way === "Add money" && purse.coming(coin);
       word = { text, out: isOpen || e instanceof Before ? e.out : undefined, symbol: isAdded ? coin.symbol : undefined, isOpen, isShort: e instanceof Elsewhere };
     } finally {
@@ -546,6 +547,7 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     tell("Getting your account on Stellar ready");
     try {
       const isHere = await purse.bring(who, bringing, sum, {
+        prepare: () => checkFrozen(network, who, bringing.stellar),
         proves: () => {
           stillOpen();
           tell(CONFIRM);
