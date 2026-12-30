@@ -115,7 +115,7 @@ mock.module("../src/exchange.ts", {
 });
 const saved: Record<string, string | undefined> = { stellar: "11".repeat(32), engine: "22".repeat(32), app: XLM, approved: XLM };
 /** What it wrote down last. */
-let file: { day?: { whole?: { began?: object }; block?: string } } = {};
+let file: { day?: { began?: object | null; whole?: { began?: object }; block?: string } } = {};
 mock.module("../../saved.ts", {
   namedExports: { load: () => saved, save: (_: string, its: typeof file) => (file = structuredClone(its)), gather: async () => {}, sameCode: () => {} },
 });
@@ -273,14 +273,17 @@ test("one that ends just after it fell asleep loses no day either, stopped or ki
 });
 
 test("a note that nothing can trade counts for nothing once an earlier version went on from that file", async (t) => {
-  await loseAndEnd(t);
-  // That one reads and writes what it knows, and leaves the rest as it is.
-  const its = file.day!;
-  assert(its.whole!.began);
-  (saved as { day?: unknown }).day = structuredClone({ ...its, began: its.whole!.began });
-  const { said } = await start(t);
-  await until("the stop", () => said.includes("stopped for today"));
-  assert.deepEqual([open.length, said.includes("uncounted")], [0, true]);
+  // That one reads and writes what it knows, and leaves the rest as it is. It writes its funds before it trades, and takes them out to refill.
+  for (const isRefilling of [false, true]) {
+    await loseAndEnd(t);
+    const { began: _, ...its } = file.day!;
+    assert(its.whole!.began);
+    (saved as { day?: unknown }).day = structuredClone(isRefilling ? its : { ...its, began: its.whole!.began });
+    const { said, stop } = await start(t);
+    await until("the stop", () => said.includes("stopped for today"));
+    assert.deepEqual([open.length, said.includes("uncounted")], [0, true]);
+    await stop();
+  }
 });
 
 test("a block that can still get a trade is not taken for counted", async (t) => {
@@ -373,10 +376,16 @@ test("one that was killed has what it wrote down last, and none of the losses th
 });
 
 test("one that was killed with offers out stops for the day if the blocks after that are gone", async (t) => {
-  for (const isLater of [false, true]) {
+  t.after(() => (pricedAt = () => Date.now()));
+  for (const [isLater, waits] of [[false, false], [false, true], [true, false], [true, true]]) {
     await loseAndEnd(t, true);
     if (isLater) day().date = "2026-01-01";
+    const at = Date.now() - 6000;
+    if (waits) pricedAt = () => at;
     const { said, stop } = await start(t);
+    // The first price it finds can be an old one.
+    if (waits) await until("no price", () => said.includes("no fresh price"));
+    pricedAt = () => Date.now();
     await until("the stop", () => said.includes("stopped for today"));
     assert.deepEqual([open.length, said.includes("quoting"), said.includes("uncounted")], [0, false, true]);
     // The day after starts where this one ended.

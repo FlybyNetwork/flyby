@@ -75,8 +75,8 @@ interface Saved {
     unseen?: Sum;
     /** Both with the newest blocks too, while it has nothing in the book. Then no trade is missing, even if the blocks after them are gone. */
     whole?: { all: Sum; unseen: Sum; began?: Funds };
-    /** The funds its loss is a part of. */
-    began?: Funds;
+    /** The funds its loss is a part of. In a file with `whole` they are in there, and this is null. */
+    began?: Funds | null;
     stopped?: boolean;
   };
 }
@@ -95,6 +95,8 @@ export interface MakerOptions {
   signs?: Signs;
 }
 
+const today = () => new Date().toISOString().slice(0, 10);
+
 export async function startMaker(flyby: Flyby, { file, app: joined, settings, stock, isAlone, report, signs }: MakerOptions) {
   const { client, status } = flyby;
   const saved: Saved = load(file, () => {
@@ -105,13 +107,13 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
   let isEmptyNoted = !!saved.day?.whole;
   const store = () => {
     const { day } = saved;
-    // An earlier version doesn't know `whole` and would leave it there. But it writes `began` before it trades, and that tells.
-    save(file, day?.whole ? { ...saved, day: { ...day, began: undefined, whole: { ...day.whole, began: day.began } } } : saved);
+    // An earlier version doesn't know `whole` and leaves it there. But it puts funds in place of this null before it trades, and never a null.
+    save(file, day?.whole ? { ...saved, day: { ...day, began: null, whole: { ...day.whole, began: day.began } } } : saved);
     isEmptyNoted = !!day?.whole;
   };
   if (saved.day?.whole) {
-    if (saved.day.began) saved.day.whole = undefined;
-    else saved.day.began = saved.day.whole.began;
+    if (saved.day.began === null) saved.day.began = saved.day.whole.began;
+    else saved.day.whole = undefined;
   }
   let last: Promise<unknown> = Promise.resolve();
   /** One transaction of `owner` after the other, as two at once would have the same number. */
@@ -242,6 +244,8 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
           const after = (sum: Sum) => (BigInt(sum.next) < oldest ? { ...sum, next: String(oldest) } : sum);
           [day.all, day.unseen] = [after(day.whole.all), after(day.whole.unseen)];
         } else if (oldest !== undefined && oldest > from) {
+          // While it waits this can still be an earlier day, whose stop would not hold it up today.
+          if (day.date !== today()) throw e;
           report({ kind: "uncounted", from: Number(from), until: Number(oldest) });
           day.stopped = true;
           store();
@@ -353,7 +357,7 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
     }
     missed = 0;
     const { open, funds } = held;
-    const date = new Date().toISOString().slice(0, 10);
+    const date = today();
     if (saved.day?.date !== date) {
       // Its offers can trade while it is away, so a new day has what the last one did not count.
       const last = saved.day?.stopped ? undefined : saved.day;
