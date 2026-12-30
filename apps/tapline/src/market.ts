@@ -1,5 +1,6 @@
 import type { Status } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
+import type { tapline } from "./tapline.ts";
 
 /** Seconds a column lasts, and how many are on sale; see `contract/src/lib.rs`. */
 export const COLUMN = 5;
@@ -61,6 +62,8 @@ export const PAIRS = {
   /** XLM has no record long enough to fit odds on. `backtest/replay.ts` tests these on what there is. */
   xlm: { feed: "XLM/USD", name: "XLM", row: 1000n, more: 150n, thin: 60n, lean: 100n, near: 0n, likely: 0n, jumpy: 300n, most: 5000n, wild: 691n, cut: 5n, wildest: 990n, apart: 10n, mostLost: 2_000, digits: 6, file: "market-xlm.json" },
 } satisfies Record<string, Pair>;
+/** A pair as this market has it: one keeps the numbers that it was made with, whatever new ones get. */
+export const playedOn = (pair: Pair, { row, share, wildest }: Pick<tapline.v0_1.Config, "row" | "share" | "wildest">): Pair => ({ ...pair, ...share, row, wildest });
 /** A test dollar, in its smallest unit. */
 export const DOLLAR = 10_000_000n;
 /** What all taps of a player on one square pay together at most, in dollars. The market has it from here. */

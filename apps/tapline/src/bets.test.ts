@@ -402,3 +402,21 @@ test("a tap that came back says since when the session had it", () => {
   wait(1000);
   assert.equal(bets.refuse(settled(DOLLAR))!.since, 1000);
 });
+
+test("what a second tap on a square counts at is told in hundredths, however sums of dollars come out", () => {
+  const units = (amount: bigint) => Number(amount) / Number(DOLLAR);
+  for (const stakes of [[1, 1], [1, 0.1], [0.1, 5], [5, 0.1], [0.1, 0.1]]) for (let pays = 105; pays <= 1000; pays++) for (const late of [false, true]) {
+    const { bets } = page();
+    const [first, second] = stakes.map(inUnits) as [bigint, bigint];
+    const its = (stake: bigint) => (stake * BigInt(pays)) / 100n;
+    const tap = (stake: bigint, all: bigint, payout: bigint) => {
+      bets.send(C, SQUARE, units(stake), units(its(stake)));
+      const { fields, ...event } = placed();
+      bets.open({ ...event, fields: { ...fields, stake } } as Placed);
+      return bets.land(landed(SQUARE, me, payout, all))!.landed;
+    };
+    tap(first, first, its(first));
+    const told = tap(second, first + second, its(first) + (late ? second : its(second)));
+    assert.deepEqual(told, { seen: pays / 100, pays: late ? 1 : pays / 100 });
+  }
+});

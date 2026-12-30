@@ -127,7 +127,8 @@ export class Bets {
     const more = units(stake) - (mark?.counts.stake ?? 0);
     if (!mark?.came || mark.dropped || more <= NEXT_TO_NOTHING) return;
     const seen = this.take(mark, more);
-    mark.landed = { seen: seen / more, pays: (units(payout) - mark.counts.payout) / more };
+    const times = (won: number) => Math.round((won / more) * 100) / 100;
+    mark.landed = { seen: times(seen), pays: times(units(payout) - mark.counts.payout) };
     this.count(mark, { stake: units(stake), payout: units(payout) });
     return mark;
   }

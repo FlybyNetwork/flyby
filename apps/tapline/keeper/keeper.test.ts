@@ -460,7 +460,7 @@ test("a square stays open when a tap on top of what counts there is given back, 
   assert.equal(keeper.openTaps(), 0);
 });
 
-test("on a session whose feed is too old no market is made or gone on with, and it says so", async (t) => {
+test("on a session whose feed is too old no market is made, and the one there is only settled, and it says so", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "keeper-"));
   t.after(() => rmSync(dir, { recursive: true }));
   const seen: string[] = [];
@@ -469,19 +469,20 @@ test("on a session whose feed is too old no market is made or gone on with, and 
     wallet: () => new Proxy({}, { get: (_, asked) => (seen.push(String(asked)), undefined) }),
     client: {},
   } as unknown as Flyby;
+  const said: Record<string, unknown>[] = [];
   const start = (saved: object) => {
     const file = join(dir, "keeper.json");
     writeFileSync(file, JSON.stringify({ stellar: "11".repeat(32), engine: "22".repeat(32), ...saved }));
-    return startKeeper(flyby, { file, pair: PAIRS.btc, pool: 0n, leastStake: 1n, report: () => {} });
+    return startKeeper(flyby, { file, pair: PAIRS.btc, pool: 0n, leastStake: 1n, report: (e) => void said.push(e) });
   };
   let isDown = false;
   t.mock.method(FlybyMoments.v0_1.seenSince, "view", (async () => Promise.reject(new Error("no such call"))) as never);
   t.mock.method(FlybyFeed.v0_1.quote, "view", (async () => (isDown ? Promise.reject(new Error("no answer")) : { value: undefined })) as never);
   await assert.rejects(start({}), /price feed is too old for Tapline/);
-  await assert.rejects(start({ app: toBase58(address(1)), funded: true }), /price feed is too old for Tapline/);
   isDown = true;
   await assert.rejects(start({}), /no answer/);
-  assert.deepEqual(seen, [], "nothing was sent");
+  await assert.rejects(start({ app: toBase58(address(1)), funded: true }), /no answer/, "that says nothing of the feed");
+  assert.deepEqual([seen, said], [[], []], "nothing was sent");
 });
 
 test("the pool is stocked from the faucet, and a keeper stopped halfway asks only for the rest", async (t) => {
@@ -524,7 +525,7 @@ test("the pool is stocked from the faucet, and a keeper stopped halfway asks onl
   assert.equal(gifts, 7, "a pool that is there is not filled twice");
 });
 
-test("a market that is ending opens nothing, and is done once its last bet is settled", async (t) => {
+for (const isOld of [false, true]) test(`a market that is ending opens nothing, and is done once its last bet is settled${isOld ? ", also if its feed is too old to go on with" : ""}`, async (t) => {
   const clock = Date.now;
   const ahead = 600_000 - (clock() % 3_600_000);
   t.mock.method(Date, "now", () => clock() + ahead);
@@ -534,7 +535,9 @@ test("a market that is ending opens nothing, and is done once its last bet is se
   t.after(() => rmSync(dir, { recursive: true }));
   writeFileSync(file, JSON.stringify({ stellar: "11".repeat(32), engine: "22".repeat(32), app, funded: true }));
   const ended = BigInt(Math.floor(Date.now() / 5000) - 10);
-  const calls: number[] = [];
+  const [calls, said]: [number[], Record<string, unknown>[]] = [[], []];
+  t.mock.method(FlybyMoments.v0_1.seenSince, "view", (async () => Promise.reject(new Error("no such call"))) as never);
+  t.mock.method(FlybyFeed.v0_1.quote, "view", (async () => ({ value: undefined })) as never);
   t.mock.method(Tapline.v0_1.tapOf, "view", (async () => (calls.length ? { value: undefined, stateBlockHeight: 9n } : square(true, 0, 7n))) as never);
   let stream!: Pick<Parameters<Flyby["follow"]>[0], "connected" | "take">;
   const flyby = {
@@ -547,7 +550,7 @@ test("a market that is ending opens nothing, and is done once its last bet is se
     client: { getEvents: async () => ({ events: [event("TapEvent", 1, ended), event("LandEvent", 1, ended)], nextCursor: null }) },
     follow: (options: typeof stream) => ((stream = options), () => {}),
   } as unknown as Flyby;
-  const keeper = await startKeeper(flyby, { file, pair: PAIRS.btc, pool: 0n, leastStake: 0n, ending: true, report: () => {} });
+  const keeper = await startKeeper(flyby, { file, pair: PAIRS.btc, pool: 0n, leastStake: 0n, ...(isOld ? {} : { ending: true }), report: (e) => void said.push(e) });
   await new Promise((done) => setTimeout(done, 600));
   assert(!keeper.isDone() && !calls.length, "it cannot know before it has read what is open");
   stream.connected!();
@@ -560,6 +563,7 @@ test("a market that is ending opens nothing, and is done once its last bet is se
   await keeper.stop();
   assert(keeper.isDone());
   assert.equal(calls.length, 1, "the settlement alone");
+  assert.deepEqual(said.filter(({ kind }) => kind === "warning").map(({ why }) => /price feed is too old for Tapline/.test(String(why))), isOld ? [true] : []);
 });
 
 test("a keeper that was away longer than the session keeps its events says so, and settles what it can still see", async (t) => {

@@ -92,8 +92,16 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
   };
   const wallet = flyby.wallet(Buffer.from(saved.engine, "hex"));
   const feed = engineAddress(flyby.status.feeds.find((feed) => feed.name === options.pair.feed)!.engine);
-  if (!options.ending) await knowsMoments(flyby, feed);
-  const app = options.ending ? engineAddress(saved.app!) : await setUp(flyby, wallet, feed, saved, options, store);
+  let { ending = false } = options;
+  if (!ending) try {
+    await knowsMoments(flyby, feed);
+  } catch (e) {
+    if (!(e instanceof OldFeed) || !saved.app) throw e;
+    // What players have open there is still settled.
+    ending = true;
+    options.report({ kind: "warning", why: e.message });
+  }
+  const app = ending ? engineAddress(saved.app!) : await setUp(flyby, wallet, feed, saved, options, store);
   const { client } = flyby;
   const view = { client, address: app };
 
@@ -339,7 +347,7 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
     const first = rules ? 1 + Math.ceil(Number(rules.lead) / COLUMN) : Infinity;
     // The first who comes waits for one, and the engine runs calls on one pool one by one: the nearest gets a head start.
     const isFirst = ![...columns.keys()].some((c) => c >= now + first) && ![...busy].some((job) => job.startsWith("open"));
-    for (let column = now + first; column <= now + COLUMNS && !options.ending; column++) {
+    for (let column = now + first; column <= now + COLUMNS && !ending; column++) {
       if (columns.has(column) || Date.now() < Math.max(resting, unheard) || isRefused() || options.isAlone?.()) continue;
       const open = Tapline.v0_1.open.invocation(app, gas(), { column: BigInt(column) });
       void once(`open ${column}`, open, () => {
@@ -390,7 +398,7 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
   let wait = 0;
   /** Hears what Stellar said to the reports, whoever sent them. */
   async function look() {
-    if (isLooking || options.ending || !saved.home) return;
+    if (isLooking || ending || !saved.home) return;
     isLooking = true;
     const before = isRefused();
     try {
@@ -420,11 +428,11 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
         kept = await keepOnStellar(flyby, wallet, app, saved, options.pair, store);
         report({ kind: "kept", home: saved.home });
       }
-      const isEmpty = !!options.ending && caughtUp && !taps.size && !columns.size && !(await Tapline.v0_1.free.view({ ...view, args: undefined })).value;
+      const isEmpty = ending && caughtUp && !taps.size && !columns.size && !(await Tapline.v0_1.free.view({ ...view, args: undefined })).value;
       let { value: isTold } = await Tapline.v0_1.isTold.view({ ...view, args: undefined });
       // The session takes what Stellar refused for told, and with no new bets nothing would change that. Money that the owner
       // moves does, so this takes the least there is. Each time later, as with a hand-over.
-      if (isTold && isRefused() && !options.ending && wait-- <= 0) {
+      if (isTold && isRefused() && !ending && wait-- <= 0) {
         wait = Math.min(2 ** anew++, 60) - 1;
         await run(wallet, Tapline.v0_1.withdraw.invocation(app, gas(), { amount: 1n }), Tapline.v0_1.withdraw);
         isTold = false;
@@ -453,7 +461,7 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
       telling = false;
     }
   }
-  const keeps = !!(options.ending ? saved.home : saved.owner);
+  const keeps = !!(ending ? saved.home : saved.owner);
   const teller = keeps ? setInterval(() => void tell(), REPORT_MS) : undefined;
   const looker = keeps ? setInterval(() => looks-- > 0 && void look(), ANSWER_MS) : undefined;
   if (keeps) void tell();
@@ -503,6 +511,8 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
 }
 
 /** A feed from before it kept when its prices were seen can't say which one a tap counts at. */
+class OldFeed extends Error {}
+
 async function knowsMoments({ client }: Flyby, feed: ContractAddress) {
   for (let tries = 1; ; tries++) {
     try {
@@ -510,7 +520,7 @@ async function knowsMoments({ client }: Flyby, feed: ContractAddress) {
     } catch (cause) {
       // An old one answers this all the same. If it doesn't, the session is what fails.
       await FlybyFeed.v0_1.quote.view({ client, address: feed, args: undefined });
-      if (tries === 3) throw new Error("This session's price feed is too old for Tapline, so its board stays closed. It needs a new session", { cause });
+      if (tries === 3) throw new OldFeed("This session's price feed is too old for Tapline, so its board stays closed. It needs a new session", { cause });
       await sleep(200);
     }
   }

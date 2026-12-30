@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test, type TestContext } from "node:test";
 import { type Board, Chart, eased, firstOnSale, follow, refusedFor, renewed, ROWS, squaresOn } from "./chart.ts";
-import { COLUMN, COLUMNS, Heights, PAIRS } from "./market.ts";
+import { COLUMN, COLUMNS, Heights, PAIRS, playedOn } from "./market.ts";
 import { multiplier } from "./odds.ts";
 import { countdown } from "./panel.ts";
 
@@ -193,4 +194,25 @@ test("a square that closed meanwhile is not said to pay too little", () => {
   assert.equal(refusedFor(21, 21, 0, 140), "OddsMoved");
   assert.equal(refusedFor(21, 21, 175, 140), undefined);
   assert.equal(refusedFor(21, 21, 174, 140), "OddsMoved");
+});
+
+test("the board shows what a market pays by the numbers that it was made with, and not by those of new ones", () => {
+  // The contract's own tests hold it to these.
+  const lines = readFileSync(new URL("../contract/tests/btc.txt", import.meta.url), "utf8").trim().split("\n").map((line) => line.split(" ").map(Number));
+  let differ = 0;
+  for (const line of lines) {
+    const [price, fast, slow, low, high, ...rest] = line as [number, number, number, number, number, ...number[]];
+    const [starts, wait, row, height, ...share] = rest.slice(6) as [number, number, number, number, ...number[]];
+    const [more, thin, lean, near, likely, jumpy, most, wild, cut] = share.map(BigInt) as [bigint, bigint, bigint, bigint, bigint, bigint, bigint, bigint, bigint];
+    const pays = line.at(-1)!;
+    if (!pays) continue;
+    const market = { price, fast, slow, low, high, then: rest.slice(0, 6), apart: false };
+    const board: Board = { column: starts / COLUMN, lines: [{ height, row, pays: [105] }] };
+    const shows = (pair: Parameters<typeof renewed>[3]) => renewed(board, market, starts * 1000 - wait, pair).lines[0]!.pays[0];
+    const its = { row: PAIRS.btc.row, wildest: 990n, share: { more, thin, lean, near, likely, jumpy, most, wild, cut, apart: 10n } };
+    assert.equal(shows(playedOn(PAIRS.btc, its)), pays, line.join(" "));
+    assert.equal(playedOn(PAIRS.btc, its).wildest, 990n);
+    if (shows(PAIRS.btc) !== pays) differ++;
+  }
+  assert(differ > 100);
 });

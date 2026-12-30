@@ -14,7 +14,7 @@ import { past } from "../../past.ts";
 import { type SignIn, startSignIn } from "../../signin.ts";
 import { Bets } from "./bets.ts";
 import { type Board, Chart, firstOnSale, isSelling, type Mark, PAST, payAt, refusedFor, renewed, ROWS } from "./chart.ts";
-import { COLUMN, COLUMNS, columnAt, DOLLAR, dollars, exactly, fillIn, Heights, inUnits, LEAD, leastFor, linkTo, marketIn, MOST_PAYOUT, PAIRS, PATIENCE, remember, SLIPS, STAKES, WAIT } from "./market.ts";
+import { COLUMN, COLUMNS, columnAt, DOLLAR, dollars, exactly, fillIn, Heights, inUnits, LEAD, leastFor, linkTo, marketIn, MOST_PAYOUT, PAIRS, PATIENCE, playedOn, remember, SLIPS, STAKES, WAIT } from "./market.ts";
 import { cameBack, logInFirst } from "./enter.ts";
 import { Book } from "./feed.ts";
 import { isCut, LOOKS, type Market } from "./odds.ts";
@@ -691,6 +691,7 @@ async function open() {
   // Bets on the other board go on, and are paid into the same balance.
   const [other, { value: rules }] = await Promise.all([marketIn(otherPair.file), Tapline.v0_1.config.view({ client, address: app, args: undefined })]);
   lead = Number(rules.lead);
+  const played = playedOn(pair, rules);
   $("pairs").hidden = !other;
   const elsewhere = signIn && other && new Player(flyby, engineAddress(other.app));
   /** What the stream missed of the other board, as each is a page of its own and a square may win while one makes way
@@ -802,7 +803,7 @@ async function open() {
     }
     const { value } = await FlybyFeed.v0_1.quote.view({ client, address: feed, args: undefined });
     if (refusal.is) refusal.look();
-    const paused = whyPaused({ silent: performance.now() - heard, isRefused: refusal.is, quote: value, now: engineNow(), wildest: pair.wildest });
+    const paused = whyPaused({ silent: performance.now() - heard, isRefused: refusal.is, quote: value, now: engineNow(), wildest: played.wildest });
     if (paused) return paused;
     // The first column that still takes taps.
     const next = firstOnSale(engineNow(), closing());
@@ -876,13 +877,13 @@ async function open() {
     const then = LOOKS.slice(0, 2).map((back) => book.middle(second - back, Math.floor(back / 2)));
     if (!board || !isKnown || !ago || then.includes(undefined)) return;
     const { low, high } = book.range(second - 4, 5);
-    board = renewed(board, { price: book.price, fast: Math.round(book.fast), slow: Math.round(book.slow), low, high, then: [...then, ...ago], apart: isApart }, engineNow(), pair);
+    board = renewed(board, { price: book.price, fast: Math.round(book.fast), slow: Math.round(book.slow), low, high, then: [...then, ...ago], apart: isApart }, engineNow(), played);
   };
   const askThen = async () => {
     if (document.hidden || !prices.length) return;
     await flyby.turn();
     const quote = await FlybyFeed.v0_1.quote.view({ client, address: feed, args: undefined });
-    lower = quote.value && isCut(quote.value, pair) ? WILD : isApart ? UNSURE : "";
+    lower = quote.value && isCut(quote.value, played) ? WILD : isApart ? UNSURE : "";
     const { at = 0n, since, fast, slow } = quote.value ?? {};
     // An answer from a second before would undo what this page has counted since.
     if (Math.floor(Number(at / 1_000_000n) / 1000) === Math.floor(book.at / 1000)) {
