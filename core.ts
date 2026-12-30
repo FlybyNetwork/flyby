@@ -13,7 +13,7 @@ const { version, engines, overrides, devDependencies, scripts } = JSON.parse(rea
 const CORE = /^(gateway|sdk\/src|examples|apps\/starter|(engine|stellar)\/.+)\/|^(engine|stellar)\/[^/]+\.toml$|^(engine|stellar)\/Cargo\.lock$|^contracts\/(build\.sh|(engine|stellar)\/)|^(LICENSE|\.gitignore|old-node\.cjs|tsconfig\.json|sdk\/package\.json)$/;
 /** Tests that go through an app, or look at what all apps have. */
 const LEFT_OUT = [
-  ...["auction", "budget", "coinflip", "exchange", "memory", "offer", "predict", "rest", "room", "roulette", "stream", "tapline", "unsettled"].map((name) => `gateway/test/${name}.test.ts`),
+  ...["auction", "budget", "coinflip", "exchange", "memory", "offer", "predict", "rest", "room", "roulette", "rush", "stream", "tapline", "unsettled"].map((name) => `gateway/test/${name}.test.ts`),
   "gateway/scripts/draws.ts", "apps/launch.test.ts", "apps/owed.test.ts", "apps/preview.test.ts", "apps/stale.test.ts", "apps/why.test.ts",
 ];
 /** What goes out of a file that is needed: the wallets, and single tests that use an app. */
