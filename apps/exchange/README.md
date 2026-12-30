@@ -2,7 +2,7 @@
 
 An order book for test XLM and TESTUSD, a dollar we made up. One contract on a session holds the book and matches the orders.
 
-From a home, an offer took 65 ms to place and 68 ms to cancel: medians of 20 on our public session, on 28 December 2026, from before the
+From a home, an offer took 65 and 69 ms to place and 68 ms to cancel: medians of 20 on our public session, on 28 and 30 December 2026, from before the
 call was signed until its result was known. [Every transaction](../../evidence/offers.txt), and [the script](../../evidence/offers.ts), which
 sends the same offers to Stellar's own order book too.
 
