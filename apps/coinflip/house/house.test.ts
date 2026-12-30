@@ -55,6 +55,8 @@ interface World {
   isMute?: boolean;
   /** Whether only its first page of seats comes. */
   isTorn?: boolean;
+  /** Coins on the first of those pages. */
+  recent?: { player: { address: ContractAddress }; at: bigint }[];
   /** Empty pages before the coins. */
   pages?: number;
   /** When the session's oldest block began, if it let older ones go. */
@@ -131,7 +133,7 @@ async function house(t: TestContext, left: object, world: World) {
         if (seats && cursor) throw new Error("no more pages");
         if (seats) return { events: (world.sat ?? []).map((event) => ({ event, blockHeight: 1n })), nextCursor: world.isTorn ? "1" : null, oldestIndexedBlockHeight: world.oldest ? 5n : 1n };
         const page = Number(cursor ?? 0), last = world.pages ?? 1;
-        const events = page < last ? [] : (world.isForgotten ? [] : world.tossed ?? []).filter((flip) => Number(flip.at / 1_000_000n) <= Date.now() - (world.behind ?? 0)).map((event) => ({ event, blockHeight: 1n }));
+        const events = page < last ? (page ? [] : world.recent ?? []).map((event) => ({ event, blockHeight: 1n })) : (world.isForgotten ? [] : world.tossed ?? []).filter((flip) => Number(flip.at / 1_000_000n) <= Date.now() - (world.behind ?? 0)).map((event) => ({ event, blockHeight: 1n }));
         return { events, nextCursor: page < last ? String(page + 1) : null, oldestIndexedBlockHeight: world.oldest ? 5n : 1n, latestIndexedBlockHeight: 9n };
       },
       getBlockByHeight: async ({ blockHeight }: { blockHeight: bigint }) => ({ blockTimepoint: BigInt(blockHeight === 5n ? world.oldest! : Date.now() - (world.behind ?? 0)) * 1_000_000n }),
@@ -321,7 +323,23 @@ test("a contract that refuses to give a stake back hides no gap", async (t) => {
   const seats = [{ player: address(2), heads: true, stake: 5n * TOKEN }];
   const it = await house(t, { down: { app: OLD, at: Date.now() - LOST_MS } }, { ...calm, isOld: true, isOpen: false, isOlder: true, seats, oldest: Date.now() - 5_000_000 });
   for (let i = 0; i < 20; i++) await turn(3_600_000);
-  assert.deepEqual(it.reports.filter(({ kind }) => kind !== "retrying"), [{ kind: "unseen", job: `seats of ${OLD}` }, { kind: "left", job: `seats of ${OLD}` }]);
+  assert.deepEqual(it.reports.filter(({ kind }) => kind !== "retrying"), [{ kind: "unseen", job: `seats of ${OLD}` }, { kind: "left", job: `seats of ${OLD}`, left: [{ player: names(2)[0], stake: 5, side: "heads" }] }]);
+});
+
+test("a contract that the house watched from its beginning has no gap", async (t) => {
+  const turn = clock(t);
+  const fresh = { app: undefined, down: undefined }, recent = [{ player: { address: address(4) }, at: ago(5000) }];
+  // The first look ends at other apps' events, or it finds that coins went up here before.
+  for (const [world, said] of [[{}, []], [{ recent }, [{ kind: "cut", job: `lost of ${APP}` }]]] as const) {
+    const it = await house(t, fresh, { ...calm, pages: 30, ...world } as World);
+    assert.deepEqual([it.reports, it.saved().down.isUnseen], [said, said.length ? true : undefined]);
+  }
+  // No look went well before it was replaced, and the session let go of what was before it.
+  const since = Date.now() - LOST_MS;
+  const it = await house(t, { down: { app: OLD, at: 0, since } }, { ...calm, isOld: true, isOpen: false, sat: [], oldest: since - 60_000, runs: true });
+  await turn(LOST_MS);
+  for (let i = 0; i < 30; i++) await turn();
+  assert.deepEqual([it.reports, it.saved().old], [[], []]);
 });
 
 test("a contract whose list of events the house didn't look through to the end is kept once it is replaced", async (t) => {
@@ -387,7 +405,7 @@ test("a contract that gives no stakes back is asked ever less often, and then le
   assert.equal(asked(), 4, "after 5, 15 and 35 seconds");
   assert.deepEqual([...it.wrong], [`seats of ${OLD}`], "also between two tries that failed");
   for (let i = 0; i < 24; i++) await turn(3_600_000);
-  assert.deepEqual([asked(), it.reports.filter(({ kind }) => kind === "left")], [12, [{ kind: "left", job: `seats of ${OLD}` }]]);
+  assert.deepEqual([asked(), it.reports.filter(({ kind }) => kind === "left")], [12, [{ kind: "left", job: `seats of ${OLD}`, left: [{ player: names(2)[0], stake: 5, side: "heads" }] }]]);
   assert.deepEqual(it.saved().old.map((one: { app: string }) => one.app), [OLD]);
   // A session that is away refuses nothing.
   const away = await house(t, { app: OLD, down: undefined }, { ...world, isOlder: false, why: "crowded" });

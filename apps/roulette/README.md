@@ -54,7 +54,8 @@ A ledger can take until the next round's bets are open. The ball then runs on, a
   players got back. They can still collect those on the session.
 - A player who left has their winnings paid out by our computer, also at a table that was replaced. It finds them by their bets on the
   session. If the session has let go of those by then, or of some, our computer says so, and the winnings wait until the player's own
-  page collects them or somebody calls `clear`. If the table refuses that, it stops after about four hours of trying and says so too.
+  page collects them or somebody calls `clear`. If the table refuses that or gives no answer, it stops after about four hours of
+  trying and says who is left. A ball that it can't bring to an end it tries again without end.
 
 This is an unaudited prototype on a test network. Use test money only.
 

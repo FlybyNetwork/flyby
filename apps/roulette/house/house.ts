@@ -42,8 +42,10 @@ const A_TURN = 5;
 export const AGAIN_MS = 60_000;
 /** With so many of them it isn't the rounds, so it goes no further back until some are cleared. */
 const MOST_ASIDE = 100;
-/** A table that refuses to clear a round is asked again after ever longer pauses, for about four hours in all. */
+/** A table that refuses to clear a round, or gives no answer, is asked again after ever longer pauses, for about four hours in all. */
 const MOST_TRIES = 8;
+/** After so many calls of a round that got no answer it is the next one's turn, as each can take 20 seconds. */
+const MOST_MISSES = 2;
 /** Bets that it clears in one call, and pages of a round's bets that it reads. */
 const PER_CALL = 50;
 const MOST_PAGES = 1000;
@@ -221,7 +223,9 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
   const tried = new Map<string, number>();
   /** Those that it couldn't clear the last time it tried, as something failed. */
   const failing = new Set<string>();
-  /** How often a table refused to clear one. */
+  /** The players on a round whose last call got no answer, the latest last. They come after the others and alone, or those would wait too. */
+  const unheard = new Map<string, Set<string>>();
+  /** How often not all of one could be cleared. */
   const refusals = new Map<string, number>();
   const nameOf = (one: Left) => `${one.app}/${one.round}`;
   const jobOf = (one: Left) => `clear ${one.round}${one.app === app ? "" : ` of ${one.app}`}`;
@@ -245,16 +249,12 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
         failing.add(nameOf(one));
       }
       if (left?.isUnseen) report({ kind: "unseen", job });
-      // An older version of the contract may let only the players themselves collect.
-      else if (left && refusals.get(nameOf(one)) === MOST_TRIES) {
-        report({ kind: "left", job });
-        failing.delete(nameOf(one));
-      }
+      else if (left && refusals.get(nameOf(one)) === MOST_TRIES) failing.delete(nameOf(one));
       pass();
       // At the end, for those behind it to have their turn first.
       saved.aside = [...aside().filter((other) => nameOf(other) !== nameOf(one)), ...(left ? [left] : [])];
       if (left) tried.set(nameOf(one), Date.now());
-      else [tried, refusals].forEach((map) => map.delete(nameOf(one)));
+      else [tried, refusals, unheard].forEach((map) => map.delete(nameOf(one)));
     }
     let isWell = true;
     for (const range of old) {
@@ -312,28 +312,43 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     const ours = new Set(players.map(({ account }) => toBase58(account.address)));
     const places = new Map(bets.map(({ player, spot }) => [`${toBase58(player)}/${spot}`, { player, spot }]));
     const all = [...places.values()].filter(({ player }) => !ours.has(toBase58(player)));
-    let refused: Error | undefined;
-    /** Gives back why the table refused it. */
-    const send = (left: { player: ContractAddress; spots: bigint[] }[]) => run(owner, clear.invocation(address, gas(), { round: BigInt(round), left }), clear).then(() => undefined, (e: Error) => {
-      // Their own pages were first.
-      if (e.message === "NothingToCollect") return;
-      // If one gets no answer, each of the others could wait as long for none.
-      if (!refusal(e)) throw e;
-      return e;
-    });
-    for (let i = 0; i < all.length; i += PER_CALL) {
-      const left = [...Map.groupBy(all.slice(i, i + PER_CALL), ({ player }) => toBase58(player)).values()].map((some) => ({ player: some[0]!.player, spots: some.map(({ spot }) => spot) }));
-      const no = await send(left);
-      if (left.length === 1) refused = no ?? refused;
+    const name = nameOf({ app, round }), idOf = ({ player }: { player: ContractAddress }) => toBase58(player);
+    const silent = unheard.get(name) ?? new Set<string>();
+    unheard.set(name, silent);
+    const byPlayer = (some: typeof all) => [...Map.groupBy(some, idOf).values()].map((its) => ({ player: its[0]!.player, spots: its.map(({ spot }) => spot) }));
+    const others = all.filter((one) => !silent.has(idOf(one)));
+    const calls = Array.from({ length: Math.ceil(others.length / PER_CALL) }, (_, i) => byPlayer(others.slice(i * PER_CALL, (i + 1) * PER_CALL)));
+    for (const who of silent) calls.push(byPlayer(all.filter((one) => idOf(one) === who)));
+    const unpaid = new Set<string>();
+    let failure: unknown, misses = 0;
+    for (const left of calls) {
+      if (misses === MOST_MISSES) {
+        for (const one of left) unpaid.add(idOf(one));
+        continue;
+      }
+      // Their own pages may have been first.
+      const e = await run(owner, clear.invocation(address, gas(), { round: BigInt(round), left }), clear).then(() => undefined, (e: Error) => (e.message === "NothingToCollect" ? undefined : e));
+      const isSilent = e && !refusal(e);
+      for (const one of left) {
+        silent.delete(idOf(one));
+        if (isSilent) silent.add(idOf(one));
+        if (e && left.length === 1) unpaid.add(idOf(one));
+      }
+      if (!e) continue;
+      failure = e;
+      if (isSilent) misses++;
       // One of them can be the reason, and the others get theirs.
-      else if (no) for (const one of left) refused = (await send([one])) ?? refused;
+      if (left.length > 1) calls.push(...left.map((one) => [one]));
     }
-    if (refused) {
-      const name = nameOf({ app, round });
-      refusals.set(name, (refusals.get(name) ?? 0) + 1);
-      // Said once, with its last try.
-      if ((isGone || isCut) && refusals.get(name) === MOST_TRIES) report({ kind: "unseen", job: jobOf({ app, round }) });
-      throw refused;
+    if (unpaid.size) {
+      const tries = (refusals.get(name) ?? 0) + 1, job = jobOf({ app, round });
+      refusals.set(name, tries);
+      if (tries === MOST_TRIES) {
+        if (isGone || isCut) report({ kind: "unseen", job });
+        // An older version of the contract may let only the players themselves collect.
+        report({ kind: "left", job, app, players: [...unpaid] });
+      }
+      throw failure;
     }
     if (all.length) await lasting(flyby);
     return !isGone && !isCut;

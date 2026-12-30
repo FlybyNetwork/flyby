@@ -144,6 +144,8 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
       store();
     }
 
+    /** Whether something can be missing if the session's oldest block began then: nobody came before there was a contract. */
+    const isGap = (oldest: number) => oldest > (one.since ?? 0) - SPARE_MS;
     /** What this contract refused: how often, and when it is asked again. */
     const refused = new Map<string, { times: number; next: number }>();
     const isDue = (what: string) => Date.now() >= (refused.get(what)?.next ?? 0);
@@ -167,7 +169,8 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
       const now = Date.now();
       if (isEmptied || now < next || !isDue("seats")) return !isTrying("seats");
       goneAt ||= now;
-      let failed: unknown, isRefused = false, until = 0, oldest = 0n, isGone = false;
+      const left: object[] = [];
+      let failed: unknown, until = 0, oldest = 0n, isGone = false;
       // The stakes that it knows of don't wait for a list that doesn't answer.
       try {
         until = await listed();
@@ -176,18 +179,17 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
           if (stake) stakes.add(stake);
           return stake;
         }, () => false, Infinity, undefined, undefined, (block) => { oldest = block; });
-        // Nobody sat down before there was a contract.
-        isGone = oldest > 0n && (await beganAt(client, oldest)) > (one.since ?? 0) - SPARE_MS;
+        isGone = oldest > 0n && isGap(await beganAt(client, oldest));
       } catch (e) {
         failed = e;
       }
       const known = [...stakes];
       for (let i = 0; i < known.length; i += STAKES_A_LOOK) {
         const seats = await view(known.slice(i, i + STAKES_A_LOOK)).then((seen) => seen.seats, (e) => { failed = e; return []; });
-        for (const { stake, heads } of seats) {
+        for (const { player, stake, heads } of seats) {
           await run(wallet, leave.invocation(at.address, gas(), { heads, stake }), leave).catch((e) => {
             failed = e;
-            isRefused ||= refusal(e);
+            if (refusal(e)) left.push({ player: toBase58(player), stake: Number(stake) / Number(TOKEN), side: heads ? "heads" : "tails" });
           });
         }
       }
@@ -196,7 +198,7 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
         isShort = true;
         unseen(seats);
       }
-      if (isRefused) refuse("seats", seats);
+      if (left.length) refuse("seats", { ...seats, left });
       if (failed) throw failed;
       refused.delete("seats");
       // Once more after a minute, until the list has all from before it went home.
@@ -222,10 +224,11 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
       const late = Date.now() - LOST_MS - SPARE_MS;
       /** Notes those that the list tells of, and says until when it goes. */
       async function told() {
-        let oldest = undefined as bigint | undefined;
+        let oldest = undefined as bigint | undefined, isUsed = false;
         const until = await listed();
         await past(client, [TossEvent.filter({ addresses: [at.address] })], (e) => {
           const flip = TossEvent.decode(e)?.fields.flip;
+          isUsed ||= !!flip;
           if (flip && began(flip) >= down) {
             const name = toBase58(flip.player.address);
             tossed.set(name, Math.max(tossed.get(name) ?? 0, began(flip)));
@@ -233,10 +236,13 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
           return flip;
         }, (seen) => began(seen.at(-1)!) < down,
           // One that was away looks through all that the session still has since then. A new one leaves the oldest to their players.
-          down ? Infinity : undefined, () => unseen({ kind: "cut", job }), undefined, (block) => { oldest = block; });
+          down ? Infinity : undefined, () => {
+            // Other apps' events fill pages too, and a new contract has none before those.
+            if (isUsed || !one.since) unseen({ kind: "cut", job });
+          }, undefined, (block) => { oldest = block; });
         const from = down && oldest !== undefined ? await beganAt(client, oldest) : 0;
         // Both in the session's time, as `down` is. Coins from in between are left to their players.
-        if (from > down) {
+        if (from > down && isGap(from)) {
           unseen({ job, from: down, until: from });
           down = from;
         }
