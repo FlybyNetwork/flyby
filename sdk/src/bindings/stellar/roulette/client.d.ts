@@ -22,7 +22,7 @@ export interface Client {
      */
     rollback(options?: MethodOptions): Promise<AssembledTransaction<void>>;
     /**
-     * The rule that Stellar holds a session to: spins are never fewer, and the last round stays as it was until a newer one.
+     * The rule that Stellar holds a session to: spins are never fewer, and the last round stays as it was until a newer one, which takes one more spin.
      */
     flyby_check(args: {
         key: Uint8Array;
