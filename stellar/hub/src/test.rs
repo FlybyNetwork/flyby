@@ -1284,6 +1284,33 @@ fn nobody_is_paid_more_than_they_hold() {
     assert_eq!(w.balance(&w.hub.address), 0);
 }
 
+/// Posted results never add up to more than was lost, so only a mistake of the hub itself could count too much for anyone.
+#[test]
+fn even_a_wrong_account_takes_nothing_from_another_operators_players() {
+    let w = world();
+    let (op, other) = (w.operator(1, 1), w.operator(1, 1));
+    let (to, home) = (Address::generate(&w.env), Address::generate(&w.env));
+    w.put(op, 0, 100);
+    w.put(other, 2, 900);
+    assert_eq!(w.pay_player(op, 0, &to, 40), Ok(40));
+    w.env.as_contract(&w.hub.address, || {
+        let wrong = Account {
+            result: 80,
+            ..Default::default()
+        };
+        save(
+            &w.env,
+            &Key::Account(op, w.token.clone(), w.player(1)),
+            &wrong,
+        );
+    });
+    w.close(op);
+    assert_eq!(w.leave(op, 1, &to), Err(Some(Error::Underfunded)));
+    assert_eq!(w.balance(&w.hub.address), 960);
+    assert_eq!(w.leave(op, 0, &to), Ok(60));
+    assert_eq!(w.pay_player(other, 2, &home, 900), Ok(900));
+}
+
 #[test]
 fn a_cash_out_and_the_way_out_never_pay_the_same_twice() {
     let w = world();
