@@ -18,7 +18,7 @@ const QUIET_MS = 15_000;
 
 /** Which build runs here. A Node for Intel on a Mac with an Apple chip gets the chip's. It needs macOS 26, whose kernel is 25, and the one for
  * Linux glibc 2.39. */
-function system() {
+export function system() {
   if (process.platform === "darwin") return parseInt(release()) >= 25 ? "darwin-arm64" : "";
   if (process.platform !== "linux") return "";
   const { glibcVersionRuntime: glibc = "0.0" } = (process.report.getReport() as { header: { glibcVersionRuntime?: string } }).header;

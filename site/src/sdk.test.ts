@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { isBuiltin } from "node:module";
 import type { AddressInfo } from "node:net";
@@ -11,8 +11,9 @@ import { text } from "node:stream/consumers";
 import { after, test, type TestContext } from "node:test";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { THRUPUT } from "../../gateway/src/version.ts";
-import { cratesOf, isOurs, pack, publicCommit, release, revOf } from "../../sdk/pack.ts";
-import { FILE, fileOf, whyNotCalled } from "../../sdk/src/project.ts";
+import { cratesOf, isOurs, pack, PARTS, publicCommit, release, revOf } from "../../sdk/pack.ts";
+import { FILE, fileOf, NAME, whyNotCalled } from "../../sdk/src/project.ts";
+import { until } from "../../sdk/src/index.ts";
 import { createServer as createVite } from "vite";
 import { snippets } from "./snippets.ts";
 
@@ -121,6 +122,19 @@ test("its page goes to the public session, built or not, unless told another", (
   // So a counter from the repository can be copied into a project.
   assert.equal(read("src/main.ts"), readFileSync(join(root, "apps/starter/src/main.ts"), "utf8"));
   for (const file of readdirSync(join(template, "apps/yourapp/src"))) assert.doesNotMatch(read(`src/${file}`), /127\.0\.0\.1/, file);
+});
+
+test("its contract has the counter's own tests, and none that are about the port or the token alone", () => {
+  const tests = readFileSync(join(template, "apps/yourapp/contract/tests/session.rs"), "utf8");
+  assert.deepEqual([...tests.matchAll(/#\[test\]\nfn (\w+)/g)].map(([, name]) => name), [
+    "a_record_runs_commits_and_goes_home",
+    "a_count_at_its_limit_stays_there_and_still_goes_home",
+    "an_increment_cannot_be_lost_to_a_release_in_its_block",
+    "an_increment_in_the_block_of_a_commit_is_not_left_out_of_it",
+    "two_commits_in_a_block_cannot_share_a_number",
+    "only_the_right_caller_gets_through",
+    "only_the_services_call_back",
+  ]);
 });
 
 test("files with keys are not in a new project, and one that gets there anyway stops the packing", () => {
@@ -255,7 +269,7 @@ test("a project takes another app, and keeps nothing of one that failed", () => 
   }
 });
 
-/** A project whose setup fetches this archive from a server here, with a cargo and a rustc that only say what they were asked. */
+/** A project whose setup fetches this archive from a server here, with a rustc that only says where it is, and a cargo that says what it was asked and makes a compiler of a line. */
 async function toSetUp(t: TestContext, name: string, says: string, { sha256 = "", hasBuild = true } = {}) {
   const project = join(at, name), tools = join(at, `${name}-tools`), packed = join(at, `${name}-packed`), src = join(tools, "lib/rustlib/src/rust/library");
   cpSync(template, project, { recursive: true });
@@ -270,10 +284,16 @@ async function toSetUp(t: TestContext, name: string, says: string, { sha256 = ""
   const file = join(project, "contracts/setup/build.ts"), code = readFileSync(file, "utf8");
   const build = `{ file: "e.tgz", sha256: "${sha256 || createHash("sha256").update(archive).digest("hex")}", mb: 1 }`;
   const made = code.replace(/^const FROM = .*$/m, `const FROM = "http://127.0.0.1:${(server.address() as AddressInfo).port}/";`)
-    .replace(/^(export const BUILDS.*= \{)\n[^]*?^\};$/m, `$1 ${hasBuild ? `"${process.platform}-${process.arch}": ${build}` : ""} };`);
+    .replace(/^(export const BUILDS.*= \{)\n[^]*?^\};$/m, `$1 ${hasBuild ? `here: ${build}` : ""} };`).replace(/^(export function system\(\) \{)$/m, '$1\n  if (1 < 2) return "here";');
   assert(!made.includes("github.com/FlybyNetwork"));
   writeFileSync(file, made);
-  writeFileSync(join(tools, "cargo"), '#!/bin/sh\n[ "$1" = --version ] || echo "cargo $*"\n', { mode: 0o755 });
+  writeFileSync(join(tools, "cargo"), `#!/bin/sh
+[ "$1" = --version ] && exit
+echo "cargo $*"
+mkdir -p .tools/bin
+printf '#!/bin/sh\\necho "thruput ${THRUPUT} (test)"\\n' > .tools/bin/thruput
+chmod +x .tools/bin/thruput
+`, { mode: 0o755 });
   // As with rustup, the folder's file decides which Rust it is.
   writeFileSync(join(tools, "rustc"), `#!/bin/sh\n[ -f rust-toolchain.toml ] && echo "${tools}"\n`, { mode: 0o755 });
   writeFileSync(join(src, "Cargo.lock"), "");
@@ -282,7 +302,7 @@ async function toSetUp(t: TestContext, name: string, says: string, { sha256 = ""
     const [stdout, stderr, [status]] = await Promise.all([text(child.stdout), text(child.stderr), once(child, "close")]);
     return { status, stdout, stderr };
   };
-  return { project, src, setUp, asked: () => asked };
+  return { project, tools, src, setUp, asked: () => asked };
 }
 const DONE = "Done, and your PATH can stay as it is. Next: npm run contracts\n";
 
@@ -296,7 +316,6 @@ test("setting up fetches the compiler once, and builds it instead if asked to", 
   assert.equal(asked(), 1);
   assert.deepEqual((await setUp("--compile")).stdout, `cargo install thruput --version ${THRUPUT} --locked --force --root ${realpathSync(project)}/.tools\n${DONE}`);
   // That one is Thruput's own, and stays.
-  writeFileSync(join(project, ".tools/bin/thruput"), `#!/bin/sh\necho "thruput ${THRUPUT} (test)"\n`);
   for (const args of [[], ["--compile"]]) assert.equal((await setUp(...args)).stdout, DONE);
   assert.equal(asked(), 1);
 });
@@ -308,12 +327,42 @@ test("a compiler that can't be fetched, isn't the right file or doesn't run here
     ["too-new", "echo \"thruput: /lib/libc.so.6: version 'GLIBC_2.39' not found\" >&2; exit 1", {}, "thruput: /lib/libc.so.6: version 'GLIBC_2.39' not found"],
     ["unlike", "echo thruput 0.48.0 flyby.1", {}, "it's thruput 0.48.0 flyby.1"],
     ["nowhere", right, { hasBuild: false }, "there's none for this system"],
-  ] as const) {
-    const { project, setUp } = await toSetUp(t, name, says, options);
+    ["killed", right, { tar: "kill -9 $$" }, "it ended with SIGKILL"],
+  ] as [name: string, says: string, options: { sha256?: string; hasBuild?: boolean; tar?: string }, why: string][]) {
+    const { project, tools, setUp } = await toSetUp(t, name, says, options);
+    if (options.tar) writeFileSync(join(tools, "tar"), `#!/bin/sh\n${options.tar}\n`, { mode: 0o755 });
     const { status, stdout, stderr } = await setUp();
     assert.deepEqual([status, stderr], [0, ""], name);
     assert.match(stdout, new RegExp(`^(Fetching .+\n)?The finished compiler can't be used here \\(${why}\\), so cargo builds it\\. That takes some minutes\\.\ncargo install thruput .+\n${DONE}$`), name);
-    assert(!existsSync(join(project, ".tools/part")) && !existsSync(join(project, ".tools/bin")), name);
+    assert.deepEqual(readdirSync(join(project, ".tools")), ["bin"], name);
+  }
+});
+
+test("setting up twice at once fetches the compiler for both, and a stop leaves nothing", async (t) => {
+  const { project, setUp } = await toSetUp(t, "twice", `sleep 0.5; echo "thruput ${THRUPUT} (test) flyby.3"`);
+  for (const { status, stdout } of await Promise.all([setUp(), setUp()])) {
+    assert.equal(status, 0);
+    assert.doesNotMatch(stdout, /cargo/);
+  }
+  assert.deepEqual(readdirSync(join(project, ".tools")).sort(), ["LICENSE", "THIRD-PARTY.txt", "bin"]);
+  rmSync(join(project, ".tools"), { recursive: true });
+  const child = spawn(process.execPath, ["contracts/setup/setup.ts"], { cwd: project, env: { PATH: `${join(at, "twice-tools")}:/usr/bin:/bin` } });
+  const ended = once(child, "close");
+  await once(child.stdout, "data");
+  await until(20, async () => readdirSync(join(project, ".tools")).some((name) => name.startsWith("part-")));
+  child.kill("SIGINT");
+  assert.deepEqual(await ended, [1, null]);
+  assert.deepEqual(readdirSync(join(project, ".tools")), ["bin"]);
+});
+
+test("setting up is done only once the compiler runs", async (t) => {
+  const { tools, setUp } = await toSetUp(t, "undone", "", { hasBuild: false });
+  for (const [makes, why] of [["", ""], ["mkdir -p .tools/bin; printf '#!/bin/sh\\necho no library >&2; exit 1\\n' > .tools/bin/thruput; chmod +x .tools/bin/thruput", ": .+/thruput doesn't start: no library"]]) {
+    writeFileSync(join(tools, "cargo"), `#!/bin/sh\n[ "$1" = --version ] && exit\n${makes}\nexit 0\n`, { mode: 0o755 });
+    const { status, stdout, stderr } = await setUp();
+    assert.equal(status, 1);
+    assert.doesNotMatch(stdout, /Done/);
+    assert.match(stderr, new RegExp(`^The compiler isn't ready${why}\\. Run npm run setup again\\.\n$`));
   }
 });
 
@@ -496,7 +545,7 @@ test("a commit counts only if anybody can get it and it has all that the file is
   const [ours, theirs] = [join(at, "ours"), join(at, "theirs")];
   const git = (cwd: string, ...args: string[]) =>
     execFileSync("git", ["-c", "user.name=a", "-c", "user.email=a@example.com", "-c", "commit.gpgsign=false", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
-  const parts = ["engine/Cargo.toml", "stellar/Cargo.toml", "sdk/src/index.ts", "contracts/build.sh", "gateway/src/version.ts", "apps/launch.ts", "apps/starter/deploy.ts"];
+  const parts = ["apps/launch.ts", ...PARTS.map((part) => (statSync(join(root, part)).isDirectory() ? `${part}/file` : part))];
   for (const [repository, readme] of [[ours, "ours"], [theirs, "theirs"]] as const) {
     for (const file of parts) {
       mkdirSync(dirname(join(repository, file)), { recursive: true });
@@ -516,6 +565,16 @@ test("a commit counts only if anybody can get it and it has all that the file is
     git(ours, "reset", "-q", "--hard", "HEAD~1");
   }
   assert.throws(() => publicCommit(join(at, "nowhere"), ours));
+});
+
+test("a commit is asked for all that the project in it is made of", () => {
+  const parts = join(at, "parts"), made = join(at, "from-parts");
+  const apps = readdirSync(join(root, "apps"), { withFileTypes: true }).filter((entry) => entry.isFile()).map(({ name }) => `apps/${name}`);
+  for (const part of [...PARTS, ...apps]) cpSync(join(root, part), join(parts, part), { recursive: true, filter: (path) => !["node_modules", "target", "data", "dist"].includes(basename(path)) });
+  execFileSync(process.execPath, [join(parts, "new.ts"), NAME, "--out", made, "--rev", REV]);
+  const files = (dir: string) => readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((file) => statSync(join(dir, file)).isFile()).sort();
+  assert.deepEqual(files(made), files(template));
+  for (const file of files(made)) assert.equal(readFileSync(join(made, file), "utf8"), readFileSync(join(template, file), "utf8"), file);
 });
 
 test("the project in it has every file that its code imports", () => {

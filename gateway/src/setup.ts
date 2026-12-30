@@ -1,26 +1,27 @@
 // `npm run setup` in a project that the SDK makes: gets the compiler for the contract on the session into .tools/bin, and Rust's part of it.
 // The compiler is the one in our build of the engine. If that can't be had or doesn't run here, or with --compile, cargo makes Thruput's own.
 
-import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { BUILDS, fetched } from "./build.ts";
+import { ask, BUILDS, fetched, saysOf, system } from "./build.ts";
 import { THRUPUT } from "./version.ts";
 
 const tools = resolve(".tools"), thruput = join(tools, "bin/thruput");
 const compiles = process.argv.includes("--compile");
 const isRight = (version: string) => version.includes(` ${THRUPUT} `) && !(compiles && version.includes("flyby."));
-const say = (file: string) => execFileSync(file, ["--version"], { encoding: "utf8", stdio: "pipe" });
+const stuck: string[] = [];
 
 if (spawnSync("cargo", ["--version"]).error) fail("This needs Rust, from https://rustup.rs. Then open a new terminal and run it again.");
 
-if (!isRight(there())) {
-  const why = compiles ? "" : await ready().then(() => "", (e) => String(e.stderr || e.message).trim().split("\n")[0]);
-  if (why) console.log(`The finished compiler can't be used here (${why}), so cargo builds it. That takes some minutes.`);
-  if (compiles || why) {
+if (!isRight(await saysOf(thruput, []))) {
+  const why = compiles ? undefined : await ready().catch((e: Error) => e.message.trim().split("\n")[0]);
+  if (why !== undefined) console.log(`The finished compiler can't be used here (${why}), so cargo builds it. That takes some minutes.`);
+  if (compiles || why !== undefined) {
     const { status } = spawnSync("cargo", ["install", "thruput", "--version", THRUPUT, "--locked", "--force", "--root", tools], { stdio: "inherit" });
     if (status !== 0) process.exit(status ?? 1);
   }
+  if (!isRight(await saysOf(thruput, stuck))) fail(`The compiler isn't ready${stuck.map((why) => `: ${why}`).join("")}. Run npm run setup again.`);
 }
 
 // rustup fetches the nightly here, but doesn't notice if one that was there before has lost files, nor with its automatic installs off.
@@ -32,30 +33,24 @@ if (!sysroot || !existsSync(join(sysroot.trim(), "lib/rustlib/src/rust/library/C
 }
 console.log("Done, and your PATH can stay as it is. Next: npm run contracts");
 
-function there() {
-  try {
-    return say(thruput);
-  } catch {
-    return "";
-  }
-}
-
 async function ready() {
-  const build = BUILDS[`${process.platform}-${process.arch}`];
+  const build = BUILDS[system()];
   if (!build) throw new Error("there's none for this system");
   console.log(`Fetching the session's compiler (${build.mb} MB, once). \`npm run setup -- --compile\` builds it instead.`);
-  const part = join(tools, "part");
-  rmSync(part, { recursive: true, force: true });
-  mkdirSync(part, { recursive: true });
+  mkdirSync(join(tools, "bin"), { recursive: true });
+  // Its own, as another setup may be at work.
+  const part = mkdtempSync(join(tools, "part-"));
+  const clear = () => rmSync(part, { recursive: true, force: true });
+  process.once("exit", clear);
+  for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => process.exit(1));
   try {
-    execFileSync("tar", ["-xzf", "-"], { cwd: part, input: await fetched(build), stdio: "pipe" });
-    const version = say(join(part, "thruput"));
+    await ask("tar", ["-xzf", "-"], { cwd: part, input: await fetched(build) });
+    const version = await ask(join(part, "thruput"), ["--version"]);
     if (!isRight(version)) throw new Error(`it's ${version.trim()}`);
-    mkdirSync(join(tools, "bin"), { recursive: true });
     renameSync(join(part, "thruput"), thruput);
     for (const file of ["LICENSE", "THIRD-PARTY.txt"]) renameSync(join(part, file), join(tools, file));
   } finally {
-    rmSync(part, { recursive: true, force: true });
+    clear();
   }
 }
 
