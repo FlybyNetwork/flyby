@@ -61,6 +61,12 @@ printf '#!/bin/sh\\necho "thruput ${THRUPUT} (test)"\\n' > "$to/bin/thruput"
 /bin/chmod +x "$to/bin/thruput"
 `, { mode: 0o755 });
   assert.match(run("elsewhere"), /^FLYBY_ENGINE names .*elsewhere, which has no thruput/);
+  const stuck = engine(join(dir, "stuck"), "0.1.0 flyby.1");
+  assert.match(run("stuck"), /^FLYBY_ENGINE names .*stuck, which has no thruput/);
+  for (const name of ["hog-devnode", "thruput"]) {
+    writeFileSync(join(stuck, name), "#!/bin/sh\necho 'cannot open libssl.so.3' >&2; exit 127\n");
+    assert.match(run("stuck"), new RegExp(`^FLYBY_ENGINE names .*stuck, and its ${name} doesn't start: cannot open libssl\\.so\\.3\n$`));
+  }
   const made = `${join(realpathSync(dir), ".tools/release/bin")}\n`;
   assert.equal(run(), `Installing Thruput ${THRUPUT}. This takes a few minutes, once.\ncargo install thruput ${THRUPUT}\n${made}`);
   assert.equal(run(), made);
@@ -193,6 +199,9 @@ await installUntil(process.argv[2] ? AbortSignal.abort() : stop.signal, console.
     writeFileSync(join(bin, "cargo"), `#!/bin/sh\n[ "$1" = --version ] || { ${how}; }\n`, { mode: 0o755 });
     assert.deepEqual(run().filter((line) => !line.startsWith("The engine is ")), [none, begins, end]);
   }
+  rmSync(join(dir, ".tools"), { recursive: true });
+  writeFileSync(join(bin, "cargo"), `#!/bin/sh\n[ "$1" = --version ] || { ${made.replace(/echo "[^"]*"/, "echo cannot open libssl.so.3 >\&2; exit 127")}; }\n`, { mode: 0o755 });
+  assert.deepEqual(run(), [none, begins, `Thruput ${THRUPUT} is in ${join(realpathSync(dir), ".tools/release/bin")} now, and its thruput doesn't start: cannot open libssl.so.3`]);
 });
 
 test("a gateway, a witness or a member that is stopped during the install says so, and leaves nothing behind", async (t) => {

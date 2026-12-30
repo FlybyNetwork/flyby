@@ -261,6 +261,11 @@ test("setting up says what comes next, and an old stellar how to get a new one t
   const early = spawnSync("sh", ["contracts/build.sh"], { cwd: project, env: { ...withTools, PATH: "/usr/bin:/bin" }, encoding: "utf8" });
   assert.deepEqual([early.status, early.stderr], [1, `This needs version ${THRUPUT} of the session engine: npm run setup\n`]);
   mkdirSync(own, { recursive: true });
+  writeFileSync(join(own, "thruput"), "#!/bin/sh\necho 'cannot open libssl.so.3' >&2; exit 127\n", { mode: 0o755 });
+  for (const FLYBY_ENGINE of ["", own]) {
+    const { status, stderr } = spawnSync("sh", ["contracts/build.sh"], { cwd: project, env: { ...withTools, PATH: "/usr/bin:/bin", FLYBY_ENGINE }, encoding: "utf8" });
+    assert.deepEqual([status, stderr], [1, `${join(realpathSync(own), "thruput")} doesn't start: cannot open libssl.so.3\n`]);
+  }
   writeFileSync(join(own, "thruput"), `#!/bin/sh\necho "thruput ${THRUPUT} (test)"\n`, { mode: 0o755 });
   tool("stellar", "echo stellar 28.1.0");
   // The new one counts also with an engine from the folder of the old one, as cargo puts both into one.

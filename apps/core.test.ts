@@ -28,7 +28,14 @@ test("the archive's commands call what is there, and build contracts with the en
   assert.equal(typeof install[called as keyof typeof install], "function", called);
   assert.equal(SCRIPTS.contracts, JSON.parse(text("package.json")).scripts.contracts);
   const files = coreFiles(all);
-  for (const [file] of Object.values(SCRIPTS).join(" ").matchAll(/(?<=[\s"']|\.\/)\w[\w/-]*\.(?:c?js|ts|sh)\b/g)) assert(files.includes(file), file);
+  // A project's own commands are in sdk/src/create.ts.
+  for (const file of files.filter((file) => /^(gateway\/src|examples)\//.test(file))) {
+    for (const [, name] of text(file).matchAll(/`?npm run ([a-z][\w:-]*)/g)) assert(name! in SCRIPTS, `${file} names npm run ${name}`);
+  }
+  for (const script of Object.values(SCRIPTS)) {
+    const [, at = ""] = /^cd (\S+) && /.exec(script) ?? [];
+    for (const [file] of script.matchAll(/(?<=[\s"']|\.\/)\w[\w/-]*\.(?:c?js|ts|sh)\b/g)) assert(files.includes(join(at, file)), file);
+  }
 });
 
 test("a file of the core that comes to need an app, the site or the wallets is named", () => {
@@ -37,8 +44,10 @@ test("a file of the core that comes to need an app, the site or the wallets is n
     assert.throws(() => coreFiles(all, read), { message: `gateway/src/main.ts needs ${needs.slice(6)}, which the core's archive doesn't have. See core.ts` });
   }
   // Also a contract that is read by its name.
-  const reads = (file: string) => text(file) + (file === "gateway/src/main.ts" ? 'engineCode("tapline"); uploadCode(net, key, "tapline");' : "");
-  assert.throws(() => coreFiles(all, reads), /^Error: gateway\/src\/main\.ts needs contracts\/engine\/tapline\.rv32a/);
+  for (const [code, contract] of [['engineCode("tapline")', "engine/tapline.rv32a"], ['uploadCode(net, Keypair.random(), "flyby_tapline")', "stellar/flyby_tapline.wasm"]]) {
+    const reads = (file: string) => text(file) + (file === "gateway/src/main.ts" ? code : "");
+    assert.throws(() => coreFiles(all, reads), { message: `gateway/src/main.ts needs contracts/${contract}, which the core's archive doesn't have. See core.ts` });
+  }
   // Also through a file that comes along.
   const read = (file: string) => text(file) + (file === "apps/ending.ts" ? 'import "./dice/src/dice.ts";' : "");
   assert.throws(() => coreFiles(all, read), /^Error: apps\/ending\.ts needs apps\/dice\/src\/dice\.ts/);
@@ -66,6 +75,18 @@ test("an archive that shows who made it or where, or has a link that leads out o
   link("../a.txt");
   writeFileSync(join(at, "one/a.txt"), `${"x".repeat(2000)} /home/${"somebody"}/code`);
   assert.deepEqual(tar(...anybody), ["one/a.txt names /home/somebody"]);
+  for (const path of ["/root/code", "/Volumes/disk", "/private/tmp/work", "/private/var/folders/x", "/var/folders/ab/T"]) {
+    writeFileSync(join(at, "one/a.txt"), `in ${path}`);
+    assert.match(tar(...anybody)[0]!, new RegExp(`^one/a\\.txt names ${path.slice(0, 8)}`), path);
+  }
+  writeFileSync(join(at, "one/a.txt"), "crates/serde/src/private/de.rs");
+  // Names too long for a tar's header, in each of the ways to write them.
+  const deep = `one/in/${"d".repeat(60)}/${"e".repeat(60)}`, far = `/opt/${"z".repeat(120)}`;
+  mkdirSync(join(at, deep), { recursive: true });
+  symlinkSync("../../a.txt", join(at, deep, "near"));
+  for (const how of ["ustar", "gnutar", "pax"]) assert.deepEqual(tar("--format", how, ...anybody), [], how);
+  symlinkSync(far, join(at, deep, "far"));
+  for (const how of ["gnutar", "pax"]) assert.deepEqual(tar("--format", how, ...anybody), [`${deep}/far leads to ${far}`], how);
 });
 
 test("a release waits for the public commit, a free tag and the SDK's file on the site, and its command takes any folder", async (t) => {
@@ -79,8 +100,10 @@ test("a release waits for the public commit, a free tag and the SDK's file on th
   await new Promise((done) => site.once("listening", done));
   const why = (version = "1.2.3", commit = rev) => whyNot(version, commit, at, at, `http://127.0.0.1:${(site.address() as AddressInfo).port}/flyby-sdk.tgz`);
   assert.match((await why("1.2.3", "0".repeat(40)))!, /^Run this in a clone of 0{40}/);
-  assert.match((await why())!, /answers 404.*node sdk\/release\.ts$/);
+  assert.match((await why())!, /answers 404.*node sdk\/release\.ts .*site\/data on the site's server/);
   assert.deepEqual(asked, [`/flyby-sdk-${rev.slice(0, 8)}.tgz`]);
+  status = 503;
+  assert.match((await why())!, /answers 503, so nobody knows whether the SDK's file is there\. Try again later$/);
   status = 200;
   assert.equal(await why(), undefined);
   git("tag", "v1.2.3");

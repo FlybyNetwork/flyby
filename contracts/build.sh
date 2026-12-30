@@ -13,6 +13,7 @@ thruput=thruput
 if [ -n "${FLYBY_ENGINE:-}" ]; then thruput=$(cd "$FLYBY_ENGINE" 2>/dev/null && pwd)/thruput || :; fi
 version=$(sed -n 's/^export const THRUPUT = "\(.*\)";/\1/p' gateway/src/version.ts)
 "$thruput" --version 2>/dev/null | grep -qF " $version " || {
+  if at=$(command -v "$thruput") && ! why=$("$thruput" --version 2>&1); then printf "%s doesn't start: %s\n" "$at" "$why" >&2; exit 1; fi
   [ -z "${FLYBY_ENGINE:-}" ] || { echo "FLYBY_ENGINE names $FLYBY_ENGINE, which has no thruput $version. Name another folder, or none." >&2; exit 1; }
   echo "This needs version $version of the session engine: cargo install thruput --version $version --locked --root .tools" >&2
   exit 1

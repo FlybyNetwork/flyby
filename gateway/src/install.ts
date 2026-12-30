@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, realpathSync } from "node:fs";
 import { delimiter, join, resolve } from "node:path";
@@ -45,6 +45,16 @@ async function engineIn(folder: string, release: boolean): Promise<Engine | unde
   return core.includes(` ${CORE}`) && (hasCore || !buildOf(engine)) ? engine : undefined;
 }
 
+/** Why an engine that is there doesn't start, in the system's own words. */
+function stuck(folder: string) {
+  for (const name of ["thruput", "hog-devnode"]) {
+    const file = join(folder, name);
+    if (!existsSync(file)) continue;
+    const { status, signal, error, stderr } = spawnSync(file, ["--version"], { encoding: "utf8" });
+    if (status !== 0) return `its ${name} doesn't start: ${error?.message ?? (stderr.trim() || `it ended with ${signal ?? status}`)}`;
+  }
+}
+
 /** The engine that everything in this repository runs, if there is one: the one that FLYBY_ENGINE names, our build, or another one. With `release`
  * it's Thruput's own. What's in .tools/bin or on the PATH is somebody else's, and is never changed. */
 export async function findEngine(release = false) {
@@ -52,6 +62,8 @@ export async function findEngine(release = false) {
     const named = resolve(process.env.FLYBY_ENGINE);
     const found = await engineIn(named, release);
     if (found) return found;
+    const why = stuck(named);
+    if (why) throw new Error(`FLYBY_ENGINE names ${named}, and ${why}`);
     throw new Error(`FLYBY_ENGINE names ${named}, which has no thruput ${THRUPUT}, or not the hog-devnode that belongs to it. Build it again from engine-patches, or start without it.`);
   }
   const ours = folderIn(tools);
@@ -110,6 +122,8 @@ export async function getEngine(say: (text: string) => void, { release = false, 
     signal?.throwIfAborted();
     if (by) throw new Error(`The install of Thruput ${THRUPUT} was stopped. The same command begins it again`);
     const made = code === 0 && (await findEngine(release));
+    const why = !made && code === 0 && stuck(RELEASE);
+    if (why) throw new Error(`Thruput ${THRUPUT} is in ${RELEASE} now, and ${why}`);
     if (!made) throw new Error(`Thruput ${THRUPUT} couldn't be installed. What cargo says about it is above`);
     return made;
   } finally {

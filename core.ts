@@ -22,8 +22,8 @@ const OTHER = "FLYBY_ENGINE names another one.";
 const CUTS: Record<string, [from: string | RegExp, to: string][]> = {
   "apps/why.ts": WITHOUT_WALLET,
   // start.ts has that option, and it isn't here.
-  "gateway/src/build.ts": [["\\`npm start -- --release\\` takes Thruput's own release.", OTHER]],
-  "gateway/src/install.ts": [["`npm start -- --release` takes Thruput's own release.", OTHER]],
+  "gateway/src/build.ts": [["\\`npm start -- --release\\` takes Thruput's own release.", OTHER], ["They're in engine-patches.", "They're in the repository's engine-patches."]],
+  "gateway/src/install.ts": [["`npm start -- --release` takes Thruput's own release.", OTHER], ["again from engine-patches,", "again from the repository's engine-patches,"]],
   "gateway/src/node.ts": [["`npm start` without --release fetches", "`npm start` fetches"]],
   "gateway/test/engines.test.ts": [["`npm start -- --release` first: it gets", "`npm run setup` first: it gets"]],
   "gateway/test/install.test.ts": [["`npm start -- --release` takes Thruput's own release.", OTHER]],
@@ -66,7 +66,7 @@ export function coreFiles(all: string[], read = (file: string) => readFileSync(j
     const named = [
       ...[...text.matchAll(/\b(?:from |import |import\(|URL\()"(\.\.?\/[^"?]+)"/g)].map(([, path]) => join(dirname(file), path!)),
       ...[...text.matchAll(/\bengineCode\("(\w+)"\)/g)].map(([, name]) => `contracts/engine/${name}.rv32a`),
-      ...[...text.matchAll(/\b(?:uploadCode|runsOurs)\([^)]*, "(\w+)"\)/g)].map(([, name]) => `contracts/stellar/${name}.wasm`),
+      ...[...text.matchAll(/"(flyby_\w+)"/g)].map(([, name]) => `contracts/stellar/${name}.wasm`),
     ];
     for (const needs of named) {
       if (!there.has(needs)) continue;
@@ -94,7 +94,7 @@ between Stellar and a session (\`stellar/hub\`, \`engine/port\`), the gateway wi
 [the repository](https://github.com/FlybyNetwork/flyby), and the documentation at <https://flyby.network/docs/>.
 
 It needs Node 22.18 or newer, Rust, and Docker for a Stellar network of its own. The gateway's tests run up to six engines at once
-and need 8 GB of memory. Those with an engine take over an hour on a busy computer. We run them all in the repository, but not all of them from this archive.
+and need 8 GB of memory.
 
 \`\`\`sh
 npm ci
@@ -115,6 +115,9 @@ npm test                       # the gateway, its council and witness. Needs the
 (cd engine && cargo test)
 \`\`\`
 
+The repository's CI runs the types and the two \`cargo test\` from this archive for every change, and \`npm test\` from it once a night, as that
+takes about an hour. Most of the hour are the tests that start an engine: \`npm run test:engine -w @flyby/gateway\`. For every change they run in the repository.
+
 \`npm run contracts\` builds the contracts again. They come out byte for byte the same on a Mac with an Apple chip, Rust 1.99.1 and \`stellar\` 30.0.1. It also needs \`stellar\`, Stellar's command-line tool, version 30 or newer, and
 \`rustup target add wasm32v1-none\`. On a bare Ubuntu or Debian, \`stellar\` itself needs \`sudo apt install libdbus-1-3\`.
 
@@ -122,6 +125,8 @@ It is a testnet prototype that nobody has audited: <https://flyby.network/securi
 under the repository's [Security](https://github.com/FlybyNetwork/flyby/security) tab.
 `;
 
+/** These are as in the repository. */
+const SAME = ["contracts", "operator", "member", "witness", "backup", "leave"] as const;
 export const SCRIPTS = {
   setup: `node -e "import('./gateway/src/install.ts').then((it) => it.getEngine(console.log))"`,
   stellar: "docker start flyby-stellar || docker run -d --name flyby-stellar -p 127.0.0.1:8400:8000 stellar/quickstart:latest --local --enable rpc",
@@ -129,7 +134,7 @@ export const SCRIPTS = {
   start: "node gateway/src/main.ts",
   example: "node examples/counter.ts",
   dev: "npm run dev -w @flyby/starter",
-  contracts: scripts.contracts as string,
+  ...Object.fromEntries(SAME.map((name) => [name, scripts[name]])) as Record<(typeof SAME)[number], string>,
   check: "tsc",
   test: `node --test --experimental-test-module-mocks "apps/*.test.ts" && npm test -w @flyby/gateway`,
 };
@@ -137,15 +142,35 @@ export const SCRIPTS = {
 /** What everybody would get to see of this computer in a .tar.gz: who made it, where, and links that lead out of it. */
 export function tracesIn(file: string) {
   const tar = gunzipSync(readFileSync(file)), found: string[] = [];
-  const field = (at: number, from: number, length: number) => tar.toString("utf8", at + from, at + from + length).split("\0")[0]!.trim();
+  // What a header has no room for is in an entry before it: the kinds x and g are pax's, L and K are GNU tar's.
+  let more: Record<string, string> = {};
   for (let at = 0; at < tar.length && tar[at]; ) {
-    const name = field(at, 0, 100), link = field(at, 157, 100), size = parseInt(field(at, 124, 12) || "0", 8);
-    const owner = [field(at, 265, 32), field(at, 297, 32)].find((who) => who && who !== "root") ?? [field(at, 108, 8), field(at, 116, 8)].find((id) => parseInt(id || "0", 8));
+    const field = (from: number, length: number) => tar.toString("utf8", at + from, at + from + length).split("\0")[0]!.trim();
+    const kind = String.fromCharCode(tar[at + 156]!), size = parseInt(field(124, 12) || "0", 8);
+    const body = tar.subarray(at + 512, at + 512 + size);
+    const prefix = tar.toString("latin1", at + 257, at + 263) === "ustar\0" ? field(345, 155) : "";
+    const name = more.path ?? join(prefix, field(0, 100)), link = more.linkpath ?? field(157, 100);
+    const owner = [more.uname ?? field(265, 32), more.gname ?? field(297, 32)].find((who) => who && who !== "root") ?? [field(108, 8), field(116, 8)].find((id) => parseInt(id || "0", 8));
+    at += 512 + Math.ceil(size / 512) * 512;
+    if (kind === "L" || kind === "K") {
+      more[kind === "L" ? "path" : "linkpath"] = body.toString().split("\0")[0]!;
+      continue;
+    }
+    if (kind === "x" || kind === "g") {
+      for (let from = 0; from < body.length; ) {
+        const length = parseInt(body.toString("latin1", from, from + 20));
+        if (!(length > 0)) throw new Error(`${file} has a header that can't be read`);
+        const [, key, value] = /^\d+ ([^=]+)=([^]*)\n$/.exec(body.toString("utf8", from, from + length)) ?? [];
+        if (key) more[key] = value!;
+        from += length;
+      }
+      continue;
+    }
+    more = {};
     if (owner) found.push(`${name} belongs to ${owner}`);
     if (link && (link.startsWith("/") || normalize(join(dirname(name), link)).split("/")[0] !== name.split("/")[0])) found.push(`${name} leads to ${link}`);
-    const [path] = /\/(?:Users|home)\/\w[\w.-]*/.exec(tar.toString("latin1", at + 512, at + 512 + size)) ?? [];
+    const [path] = /\/(?:(?:Users|home|root|Volumes)\/\w[\w.-]*|(?:private\/(?:var|tmp)|var\/folders)\/[\w./-]*)/.exec(body.toString("latin1")) ?? [];
     if (path) found.push(`${name} names ${path}`);
-    at += 512 + Math.ceil(size / 512) * 512;
   }
   return found;
 }

@@ -29,7 +29,8 @@ export async function whyNot(version: string, rev: string, checkout = root, repo
   // GitHub would put the release on that tag's commit, whatever --target says.
   if (git("ls-remote", repository, `refs/tags/v${version}`)) return `There is a tag v${version} already`;
   const url = site.replace(FILE, fileOf(rev)), { ok, status } = await fetch(url, { method: "HEAD", signal: AbortSignal.timeout(20_000) });
-  if (!ok) return `${url} answers ${status}, and the notes send people there. Put the SDK's file on the site first: node sdk/release.ts`;
+  if (!ok && status !== 404) return `${url} answers ${status}, so nobody knows whether the SDK's file is there. Try again later`;
+  if (!ok) return `${url} answers ${status}, and the notes send people there. Put the SDK's file on the site first: node sdk/release.ts makes two files in site/data, and both go from there into site/data on the site's server, and for now into its dist/site`;
 }
 
 const quoted = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;
