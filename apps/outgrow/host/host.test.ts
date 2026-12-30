@@ -141,6 +141,7 @@ test("so is one that came only after the host had stopped waiting for it", async
 
 test("the standings and the rounds on Stellar are looked at once an hour, also while the purse cannot be filled", async () => {
   [isAway, isRefused] = [true, true];
+  renewed.length = 0;
   await withPurse(480, undefined, async (at) => {
     isRefused = false;
     await at.after(6000);

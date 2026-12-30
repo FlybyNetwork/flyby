@@ -59,7 +59,7 @@ for page; do
     [ "${kept:-$one}" -lt "$one" ] || kept=$one
     case $note in *alone=true*) alone=yes;; esac
   done
-  [ -z "$kept" ] || [ $((now - kept / 1000)) -lt "$RENEW" ] || stuck="$stuck, the contracts of $page on Stellar were not renewed for three hours, which stops their commits in two weeks"
+  [ -z "$kept" ] || [ $((now - kept / 1000)) -lt "$RENEW" ] || stuck="$stuck, the contracts of $page on Stellar were not renewed for three hours, which stops their commits in a week or two"
   [ -z "$alone" ] || [ -n "$at" ] || continue
   # It's in milliseconds.
   [ $((now - ${at:-0} / 1000)) -lt "$SLOW" ] || stuck="$stuck, the program of $page hasn't done all its jobs for five minutes"

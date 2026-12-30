@@ -124,7 +124,7 @@ const six = flips(6, 3, 12n * TOKEN);
 await takes("6 coins, 3 of them heads", coin, { state: six });
 await takes("The same count, as it goes home without another coin", coin, { state: six, release: true });
 
-say("\nRoulette, whose rule is that spins don't get fewer and the last round stays as it was until a newer one");
+say("\nRoulette, whose rule is that spins don't get fewer and the last round stays as it was until a newer one, which takes one more spin");
 const roulette = (await (await Roulette.deploy({ hub: hubId, owner: operatorKey.publicKey() }, { ...by, wasmHash: await uploadCode(net, operatorKey, "flyby_roulette") })).signAndSend()).result;
 const table = await lend(roulette, "table");
 const proof = randomBytes(32);
@@ -133,6 +133,7 @@ const spun = (spins: number, round: number, payout: bigint, numbers: number[]) =
 const landedOn = await takes("2 spins, the last one in round 100 on 17", table, { state: spun(2, 100, 0n, [17, 4]) });
 await refuses("Round 100 again, but on 18", table, { state: spun(3, 100, 0n, [18, 4]) }, landedOn);
 await refuses(`Round 100 again, but with ${xlm(36n * TOKEN)} paid out`, table, { state: spun(2, 100, 36n * TOKEN, [17, 4]) }, landedOn);
+await refuses("Round 101 without another spin", table, { state: spun(2, 101, 0n, [4, 17]) }, landedOn);
 await refuses("1 spin", table, { state: spun(1, 101, 0n, [4]) }, landedOn);
 await takes("Round 101 on 0, as the table goes home", table, { state: spun(3, 101, 0n, [0, 17, 4]), release: true });
 

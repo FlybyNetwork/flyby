@@ -19,6 +19,7 @@ function stellar(days: Record<string, [number, number]>, { fee = "1000", asks = 
   const lives = new Map(Object.entries(days).flatMap(([id, [its, code]]): [string, number][] => [[id, its * DAY], [`code of ${id}`, code * DAY]]));
   /** What was sent: the operation, and what it names. */
   const sent: [string, ...string[]][] = [];
+  const landed = new Set<string>();
   const server = {
     getLedgerEntries: async (...keys: xdr.LedgerKey[]) => ({
       latestLedger: NOW,
@@ -37,9 +38,11 @@ function stellar(days: Record<string, [number, number]>, { fee = "1000", asks = 
       sent.push([operation.type, ...names]);
       // A restored one gets the least there is, a week.
       for (const name of names) lives.set(name, Math.max(lives.get(name)!, operation.type === "restoreFootprint" ? 7 * DAY : (operation as Operation.ExtendFootprintTTL).extendTo));
-      return { status: "PENDING", hash: Buffer.from(tx.hash()).toString("hex") };
+      const hash = Buffer.from(tx.hash()).toString("hex");
+      landed.add(hash);
+      return { status: "PENDING", hash };
     },
-    getTransaction: async () => ({ status: "SUCCESS", latestLedgerCloseTime: 0 }),
+    getTransaction: async (hash: string) => ({ status: landed.has(hash) ? "SUCCESS" : "NOT_FOUND", latestLedgerCloseTime: Math.floor(Date.now() / 1000) }),
   };
   return { sent, lives, work: (contracts = [app]) => renew(net, payer, contracts, server as never) };
 }

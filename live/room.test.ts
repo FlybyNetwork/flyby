@@ -126,13 +126,13 @@ test("the alarm goes by the pace of the last day, and by what is left", async (t
   files = { "/shop/shop.json": { at: now }, "/shop/app-kept.json": { at: now - 10_000_000, alone: false } };
   assert.match(await says(100, [], 0, url, file, pages[1]!), /^ok: .* in use$/);
   files["/shop/app-kept.json"] = { at: old, alone: false };
-  assert.match(await says(100, [], 0, url, file, pages[1]!), /^now: .* in use, the contracts of \S+\/shop on Stellar were not renewed for three hours, which stops their commits in two weeks$/);
+  assert.match(await says(100, [], 0, url, file, pages[1]!), /^now: .* in use, the contracts of \S+\/shop on Stellar were not renewed for three hours, which stops their commits in a week or two$/);
   files = { "/shop/app-kept.json": { at: now, alone: false } };
   assert.match(await says(100, [], 0, url, file, pages[1]!), /^now: .*\/shop hasn't done all its jobs for five minutes$/);
   files = { "/shop/counter-kept.json": { at: now, alone: true }, "/shop/oracle-kept.json": { at: now, alone: true } };
   assert.match(await says(100, [], 0, url, file, pages[1]!), /^ok: .* in use$/);
   files["/shop/counter-kept.json"] = { at: old, alone: true };
-  assert.match(await says(100, [], 0, url, file, pages[1]!), /^now: .* were not renewed for three hours, which stops their commits in two weeks$/);
+  assert.match(await says(100, [], 0, url, file, pages[1]!), /^now: .* were not renewed for three hours, which stops their commits in a week or two$/);
   more = { cashOuts, link: { ...link, longest: 3600, read: 300 } };
   assert.match(await says(100, [], 0), /^now: .* in use, what the session sends to Stellar was not read for five minutes$/);
   // The results have seconds of their own, and nothing in them hides what comes after.
