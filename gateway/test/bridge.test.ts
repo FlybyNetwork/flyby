@@ -1750,31 +1750,31 @@ test("who cashes out to one account again and again waits after its share of tod
   assert.equal(health().spaced, undefined);
 });
 
-test("what waits is summed up to the last unit for each token, and what may be paid by now is told apart", (t) => {
+test("what waits is summed up to the last unit for each token", (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
   const payments = openPayments(join(dir, `${files++}.db`));
   t.after(() => payments.close());
   const sums = () => payments.sums(["xlm", "usd"]);
-  const none = { amount: "0", surely: "0" };
+  const none = { amount: "0" };
   assert.deepEqual(sums(), { xlm: none, usd: none });
   // More than a REAL holds to the unit.
   const large = 2n ** 53n + 1n;
   payments.owe([cashOut("a", large), { ...cashOut("b", 7n), token: "usd" }]);
-  assert.deepEqual(sums(), { xlm: { amount: `${large}`, surely: `${large}` }, usd: { amount: "7", surely: "7" } });
+  assert.deepEqual(sums(), { xlm: { amount: `${large}` }, usd: { amount: "7" } });
   const sent = payments.next(false)!;
   assert.equal(sent.to, "a");
-  assert.deepEqual(sums().xlm, { amount: `${large}`, surely: "0" }, "it is on its way");
+  assert.deepEqual(sums().xlm, { amount: `${large}` }, "it is on its way");
   payments.owe([cashOut("c", 5n)]);
-  assert.deepEqual(sums().xlm, { amount: `${large + 5n}`, surely: "5" });
+  assert.deepEqual(sums().xlm, { amount: `${large + 5n}` });
   payments.paid(sent);
-  assert.deepEqual(sums().xlm, { amount: "5", surely: "5" });
-  // Refused, and what is signed for anyone can send. What was added since isn't.
+  assert.deepEqual(sums().xlm, { amount: "5" });
+  // Refused, it goes on waiting, and more can come on top.
   let out = payments.next(false)!;
   while (out.to !== "c") out = (payments.failed(out, true), payments.next(false)!);
   payments.failed(out, true, 0, true);
-  assert.deepEqual(sums().xlm, { amount: "5", surely: "0" });
+  assert.deepEqual(sums().xlm, { amount: "5" });
   payments.owe([cashOut("c", 8n, 3n)]);
-  assert.deepEqual(sums().xlm, { amount: "8", surely: "3" });
+  assert.deepEqual(sums().xlm, { amount: "8" });
 });
 
 test("the sums of what waits are those of the rows after any change, also one that is rolled back, and after a restart", (t) => {
@@ -1787,14 +1787,9 @@ test("the sums of what waits are those of the rows after any change, also one th
   // More than 64 bits hold.
   const huge = 2n ** 63n;
   const isRight = (after: string) => {
-    const sums = { xlm: { amount: 0n, surely: 0n }, usd: { amount: 0n, surely: 0n } };
-    for (const row of db.prepare("SELECT token, amount, shown, tries, refusals FROM payment").all()) {
-      const one = sums[row.token as "xlm"], amount = BigInt(row.amount as string), shown = Number(row.shown);
-      one.amount += amount;
-      if (row.tries === row.refusals && shown < Number.MAX_SAFE_INTEGER && amount > BigInt(shown)) one.surely += amount - BigInt(shown);
-    }
-    const text = ({ amount, surely }: typeof sums.xlm) => ({ amount: `${amount}`, surely: `${surely}` });
-    assert.deepEqual(payments.sums(["xlm", "usd"]), { xlm: text(sums.xlm), usd: text(sums.usd) }, after);
+    const sums = { xlm: 0n, usd: 0n };
+    for (const row of db.prepare("SELECT token, amount FROM payment").all()) sums[row.token as "xlm"] += BigInt(row.amount as string);
+    assert.deepEqual(payments.sums(["xlm", "usd"]), { xlm: { amount: `${sums.xlm}` }, usd: { amount: `${sums.usd}` } }, after);
   };
   let seed = 11;
   const dice = (sides: number) => (seed = (seed * 48271) % 2147483647) % sides;

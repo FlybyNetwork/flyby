@@ -1,6 +1,6 @@
 // Asks every part of Flyby whether it works, for as long as the page is open.
 
-import { connect, engineAddress, isCrowded, readBacking, type Status, TOKEN } from "@flyby/sdk";
+import { connect, engineAddress, isCrowded, readBacking, type Backing, type Status, TOKEN } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { AWAY, type Council, NOBODY, readCouncil, seatText, trustText, UNREAD, works } from "./council.ts";
 import { type Good, headline } from "./headline.ts";
@@ -24,27 +24,31 @@ function show(name: string, good: Good, text: string) {
   const row = rows.find((r) => r.dataset.check === name)!;
   results.set(name, good);
   row.className = good === true ? "good" : good === false ? "bad" : "";
-  row.querySelector("dd")!.textContent = text;
+  const said = row.querySelector("dd")!;
+  // Or what somebody has selected there, such as the hub's address, is lost.
+  if (said.textContent !== text) said.textContent = text;
   const verdict = headline(rows.map((r) => ({ name: r.querySelector("dt")!.textContent!, good: results.get(r.dataset.check!) })));
   const title = document.getElementById("verdict")!;
   if (title.textContent !== verdict) title.textContent = verdict;
 }
 
-/** The money's reading takes a second or so, every five seconds. One that took this long isn't used, and one that is this old isn't shown. */
+/** What is said of the money was asked for in the last half minute. A reading takes a second or so, every five seconds. */
 const OLD_MS = 30_000;
-interface Sums { symbol: string; held?: bigint; owed?: bigint; waiting?: bigint }
-/** The last reading of the money, and when that was. */
-let books: { of: Status; at: number; good: boolean; text: string; sums: Sums[] } | undefined;
+/** By the clock on the wall, as the other one can stand still while the computer sleeps. Set back, it makes everything old. */
+const isFresh = (at: number) => Math.abs(Date.now() - at) < OLD_MS;
+/** The last reading of the money, and when it began. */
+let books: { of: Status; at: number; good: boolean; text: string; sums: Backing[] } | undefined;
 const table = document.getElementById("books") as HTMLTableElement;
 /** To the last unit, where a number would round it. */
-const cell = (units?: bigint) => (units === undefined ? "Unknown" : `${(units / TOKEN).toLocaleString("en")}.${String(units % TOKEN).padStart(7, "0")}`);
+const cell = (units?: bigint | string) => (units === undefined ? "Unknown" : `${(BigInt(units) / TOKEN).toLocaleString("en")}.${String(BigInt(units) % TOKEN).padStart(7, "0")}`);
 
-/** Only here it is decided what stands there of the money, by the time of the last reading, whyever there is no newer one. */
+/** Only here it is decided what stands there of the money, by the time of the last reading and of the session's last answer, whyever there is no newer one. */
 function drawMoney() {
-  const now = performance.now(), last = status && books && isSession(status, books.of) && now - books.at < OLD_MS ? books : undefined;
-  const sums: Sums[] = last?.sums ?? (status ?? books?.of)?.tokens.map(({ symbol }) => ({ symbol })) ?? [];
+  const last = status && books && isSession(status, books.of) && isFresh(books.at) ? books : undefined;
+  const unpaid = last && isFresh(heard) ? status!.cashOuts?.unpaid : undefined;
   const heads = [...table.tHead!.rows[0]!.cells].map(({ textContent }) => textContent!);
-  const lines = sums.map(({ symbol, held, owed, waiting }) => [symbol, cell(held), cell(owed), cell(waiting)]);
+  // The engine has let go of what waits, and only the operator knows how much that is.
+  const lines = ((status ?? books?.of)?.tokens ?? []).map(({ symbol, stellar }, i) => [symbol, cell(last?.sums[i]?.held), cell(last?.sums[i]?.owed), cell(unpaid?.[stellar]?.amount)]);
   if (table.dataset.now !== String(lines)) {
     table.dataset.now = String(lines);
     table.tBodies[0]!.replaceChildren(...lines.map((line) => {
@@ -59,11 +63,12 @@ function drawMoney() {
     }));
   }
   // Of a session that is away its own row speaks.
-  if (status) show("money", last?.good, last?.text ?? (now - since < OLD_MS ? "Asking" : "Unknown, as it can't be read now"));
+  const isNew = isFresh(since);
+  if (status) show("money", last ? last.good : isNew ? undefined : "unread", last?.text ?? (isNew ? "Asking" : "Unknown, as it can't be read now"));
 }
 
 let status: Status | undefined;
-/** When the session last answered, and since when it is this one. */
+/** When the session was asked for its last answer, and since when it is this one. */
 let [heard, since] = [0, 0];
 /** What the checks need is known once the session was asked. */
 let begin!: () => void;
@@ -71,8 +76,8 @@ const begun = new Promise<void>((done) => (begin = done));
 onSession((s, crowded) => {
   const isOther = !isSession(status ?? {}, s?.status ?? {});
   status = s?.status;
-  heard = performance.now();
-  if (isOther) since = heard;
+  heard = s?.asked ?? 0;
+  if (isOther) since = Date.now();
   // What an app was on the session before says nothing of it on this one.
   if (isOther) for (const name of Object.keys(APPS)) show(name, undefined, "Asking");
   drawMoney();
@@ -136,23 +141,17 @@ let short: Status | undefined;
  * itself, so its address stands there, to compare with the one that the operator has made known. */
 async function money() {
   if (!status) return;
-  const of = status, start = performance.now();
+  const of = status, at = Date.now();
   try {
     client ??= await connect(`${GATEWAY}/rpc?background`, { timeoutMs: ANSWER_MS });
-    const all = await readBacking({ ...of, network: serverOf(of.network) }, client), at = performance.now();
-    if (at - start > OLD_MS || !status || !isSession(status, of)) return;
+    const all = await readBacking({ ...of, network: serverOf(of.network) }, client);
+    if (!status || !isSession(status, of)) return;
     const lacks = all.find((t) => t.held < t.owed), isFirst = !short || !isSession(short, of);
     short = lacks && of;
     // Once can be a Stellar server that is a ledger behind.
     if (lacks && isFirst) return;
-    // The engine has let go of what waits, and only the operator knows how much that is.
-    const unpaid = at - heard < OLD_MS ? status.cashOuts?.unpaid : undefined;
-    const sums = all.map(({ symbol, held, owed }, i) => {
-      const waits = unpaid?.[of.tokens[i]!.stellar]?.amount;
-      return { symbol, held, owed, waiting: waits === undefined ? undefined : BigInt(waits) };
-    });
     const says = lacks ? `Only ${cell(lacks.held)} ${lacks.symbol} in the hub's books for ${cell(lacks.owed)} in the session` : "The hub's books have all that the accounts in the session have";
-    books = { of, at, good: !lacks, text: `${says}. What waits to be paid out comes on top and stands in its own column. The hub is ${of.hub}`, sums };
+    books = { of, at, good: !lacks, text: `${says}. What waits to be paid out comes on top and stands in its own column. The hub is ${of.hub}`, sums: all };
     drawMoney();
   } catch (e) {
     console.warn("The money can't be read:", e);

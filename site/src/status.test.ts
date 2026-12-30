@@ -19,8 +19,9 @@ test("the status page compares each app with the session it hears, and its title
     return { dataset: { check: check! }, className: "", querySelector: (part: string) => parts[part]! };
   });
   const title = { textContent: "", hidden: false };
-  Object.assign(globalThis, { document: { hidden: false, getElementById: () => title, querySelectorAll: () => rows } });
-  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const books = { dataset: {}, tHead: { rows: [{ cells: [] }] }, tBodies: [{ replaceChildren() {} }] };
+  Object.assign(globalThis, { document: { hidden: false, getElementById: (id: string) => (id === "books" ? books : title), querySelectorAll: () => rows } });
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
 
   const app = (operator: number, more = {}) => Response.json({ hub: "HUB", operator, app: "9BdJ", ...more });
   const files: Record<string, () => Response> = {

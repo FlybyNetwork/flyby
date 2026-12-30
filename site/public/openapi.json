@@ -1405,18 +1405,14 @@
               },
               "unpaid": {
                 "type": "object",
-                "description": "What all cash-outs that wait come to, for each token by its contract on Stellar. Older gateways leave it out",
+                "description": "What all cash-outs that wait come to, for each token by its contract on Stellar. Some of it may have been paid by now, as it's on its way. Older gateways leave it out",
                 "additionalProperties": {
                   "type": "object",
-                  "required": ["amount", "surely"],
+                  "required": ["amount"],
                   "properties": {
                     "amount": {
                       "type": "string",
                       "description": "All of it, in the token's smallest unit"
-                    },
-                    "surely": {
-                      "type": "string",
-                      "description": "Without what may have been paid by now, as it's on its way or signed for"
                     }
                   }
                 }

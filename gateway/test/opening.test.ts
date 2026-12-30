@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { connect } from "@flyby/sdk";
+import { connect, type Status } from "@flyby/sdk";
 
 /** Lets a half hour that runs be over at SIGUSR2. */
 const CLOCK = `data:text/javascript,${encodeURIComponent(`
@@ -59,6 +59,8 @@ test("one that is ready may be silent for as long as it likes", { timeout: 240_0
   assert.match(it.said, /stops nothing by it: XLM-USD/);
   it.gateway.kill("SIGUSR2");
   await sleep(1000);
-  assert.equal((await fetch("http://127.0.0.1:9644/status")).status, 200);
+  const { tokens, cashOuts } = await (await fetch("http://127.0.0.1:9644/status")).json() as Status;
+  assert(tokens.length);
+  assert.deepEqual(cashOuts.unpaid, Object.fromEntries(tokens.map(({ stellar }) => [stellar, { amount: "0" }])));
   assert.doesNotMatch(it.said, /half an hour/);
 });

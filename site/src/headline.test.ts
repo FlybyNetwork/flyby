@@ -14,6 +14,8 @@ test("the status page's title says that everything answers only if each part doe
   assert.equal(says(true, "stopped", null), "B takes nothing new right now");
   assert.equal(says("stopped", "stopped"), "2 apps take nothing new right now");
   assert.equal(says("stopped", undefined), "Checking");
+  assert.equal(says(true, "unread", "stopped", null), "B can't be checked right now");
+  assert.equal(says("unread", false), "B has a problem");
   assert.equal(says(false, true, false), "A and C have a problem");
   assert.equal(says(false, false, false), "A, B and C have a problem");
   assert.equal(says(false, false, false, false), "A, B and 2 others have a problem");

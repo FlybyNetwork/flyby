@@ -13,17 +13,26 @@ test("what the status page says of the money is never older than half a minute",
     },
   });
   const page = readFileSync(new URL("../status/index.html", import.meta.url), "utf8");
+  let wrote = 0;
   const rows = [...page.matchAll(/data-check="(\w+)"/g)].map(([, check]) => {
-    const parts: Record<string, { textContent: string }> = { dt: { textContent: check! }, dd: { textContent: "" } };
+    let text = "";
+    const dd = { get textContent() { return text; }, set textContent(now) { text = now; if (check === "money") wrote++; } };
+    const parts: Record<string, { textContent: string }> = { dt: { textContent: check! }, dd };
     return { dataset: { check: check! }, className: "", querySelector: (part: string) => parts[part]! };
   });
   const made = () => ({ dataset: {}, textContent: "", cells: [] as { textContent: string }[], append(...all: { textContent: string }[]) { this.cells.push(...all); } });
   let table: ReturnType<typeof made>[] = [];
+  /** What the page's title is made from. */
+  let verdict: unknown;
   const heads = [.../<table[^>]*id="books">.*?<\/table>/s.exec(page)![0].matchAll(/<th>(.*?)<\/th>/g)].map(([, textContent]) => ({ textContent }));
   const books = { dataset: {}, tHead: { rows: [{ cells: heads }] }, tBodies: [{ replaceChildren: (...all: typeof table) => void (table = all) }] };
   Object.assign(globalThis, { document: { hidden: false, createElement: made, getElementById: (id: string) => (id === "books" ? books : { textContent: "", hidden: false }), querySelectorAll: () => rows } });
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: Date.now() });
-  t.mock.method(performance, "now", () => Date.now());
+  let back = 0;
+  const onTime = Date.now.bind(Date);
+  t.mock.method(Date, "now", () => onTime() - back);
+  // This one can stand still while the computer sleeps.
+  t.mock.method(performance, "now", () => 0);
 
   let hears!: (session?: object, crowded?: boolean) => void;
   /** What a reading ends with, and how long it takes. */
@@ -39,10 +48,11 @@ test("what the status page says of the money is never older than half a minute",
   } });
   mocked("./council.ts", { AWAY: "", NOBODY: "", UNREAD: "", readCouncil: never, seatText() {}, trustText() {}, works() {} });
   mocked("./pulse.ts", { ANSWER_MS: 4000, GATEWAY: "", LOW_GB: 10, LOW_MEMORY: 0.35, isLow() {}, isResting() {}, onLedger() {}, onSession: (take: typeof hears) => (hears = take), paceText() {} });
+  mocked("./headline.ts", { headline: (parts: { name: string; good: unknown }[]) => ((verdict = parts.find(({ name }) => name === "money")!.good), "") });
   mocked("./shell.ts", { APPS: {} });
   mocked("./signers.ts", { watchChange() {} });
   t.mock.method(console, "warn", () => {});
-  const status = { hub: "HUB", operator: 1, network: {}, feeds: [], tokens: [{ symbol: "XLM", stellar: "CX", engine: "x" }], freeGb: 100, cashOuts: { waiting: 1, seconds: 0, failed: 0, unpaid: { CX: { amount: "10", surely: "0" } } } };
+  const status = { hub: "HUB", operator: 1, network: {}, feeds: [], tokens: [{ symbol: "XLM", stellar: "CX", engine: "x" }], freeGb: 100, cashOuts: { waiting: 1, seconds: 0, failed: 0, unpaid: { CX: { amount: "10" } } } };
   /** Time goes on, a second at a time, and the session answers every other one, unless it is `away`, or refuses the calls. */
   const after = async (seconds: number, session: object | "crowded" | "away" = status) => {
     for (let i = 0; i < seconds; i++) {
@@ -65,21 +75,33 @@ test("what the status page says of the money is never older than half a minute",
   assert.deepEqual(shown(), good);
   assert.deepEqual(table[0]!.cells.map((one) => (one as unknown as { dataset: { in: string } }).dataset.in), ["Token", "The hub holds", "Accounts have", "Waits to be paid out"]);
 
-  // Stellar's server doesn't answer, answers too late, or refuses. For half a minute what was read stands, and then it doesn't.
-  for (const [ms, isRefused] of [[30_000, true], [40_000, false], [0, true]] as const) {
+  // Stellar's server doesn't answer, answers too late, or refuses. For a while what was read stands, and then it doesn't.
+  for (const [ms, isRefused] of [[30_000, true], [45_000, false], [0, true]] as const) {
     [takes, fails] = [ms, isRefused];
     await after(20);
     assert.deepEqual(shown(), good);
-    await after(20);
+    await after(16);
     assert.deepEqual(shown(), unknown, `${ms} ms`);
     await after(600);
-    assert.deepEqual(shown(), unknown, `${ms} ms, for long`);
+    assert.deepEqual([verdict, ...shown()], ["unread", ...unknown], `${ms} ms, for long`);
     [takes, fails] = [0, false];
-    await after(50);
+    await after(55);
     assert.deepEqual(shown(), good);
   }
+  // Its age counts from when it was asked for.
+  takes = 20_000;
+  await after(26);
+  [takes, fails] = [0, true];
+  await after(24);
+  assert.deepEqual(shown(), unknown);
+  fails = false;
+  await after(6);
+  // Nobody loses what they have selected in the row while nothing changes.
+  const written = wrote;
+  await after(20);
+  assert.equal(wrote, written);
   // A slow one is good enough, and so is a lack that it shows.
-  takes = 14_000;
+  takes = 10_000;
   for (let i = 0; i < 60; i++) {
     await after(1);
     assert.deepEqual(shown(), good);
@@ -92,6 +114,13 @@ test("what the status page says of the money is never older than half a minute",
   await after(20);
   assert.deepEqual(shown(), good);
 
+  // Nor does a clock that is set back make anything new.
+  back = 3_600_000;
+  hears({ status, asked: Date.now() });
+  assert.deepEqual(shown().slice(0, 2), ["", "Unknown, as it can't be read now"]);
+  await after(10);
+  assert.deepEqual(shown(), good);
+
   // The tab is hidden for an hour, in which it reads nothing.
   (globalThis.document as { hidden: boolean }).hidden = true;
   await after(3600);
@@ -100,10 +129,12 @@ test("what the status page says of the money is never older than half a minute",
   await after(6);
   assert.deepEqual(shown(), good);
 
-  // The session refuses calls: what waits is as old as its last answer.
-  await after(40, "crowded");
-  assert.deepEqual(shown(), [...good.slice(0, 2), "XLM 0.0000100 0.0000090 Unknown"]);
+  // The session refuses calls: what waits is as old as its last answer, whatever else is read.
+  await after(26, "crowded");
+  assert.deepEqual(shown(), good);
   fails = true;
+  await after(7, "crowded");
+  assert.deepEqual(shown(), [...good.slice(0, 2), "XLM 0.0000100 0.0000090 Unknown"]);
   await after(40, "crowded");
   assert.deepEqual(shown(), unknown);
   fails = false;
@@ -121,15 +152,20 @@ test("what the status page says of the money is never older than half a minute",
   // Nor does it say anything of another operator.
   const other = { ...status, operator: 2 };
   await after(1, other);
+  assert.deepEqual([verdict, ...shown()], [undefined, "", "Asking", none]);
+  // Within five seconds there is one reading.
+  await after(4, other);
   assert.deepEqual(shown(), ["", "Asking", none]);
-  await after(5, other);
-  assert.deepEqual(shown(), ["", "Asking", none]);
-  await after(5, other);
+  await after(6, other);
   assert.equal(shown()[0], "bad");
 
   // Exact also where a number would round it, and an older gateway doesn't say what waits.
   [held, owed] = [90071992547409931234567n, 90071992547409931234567n];
   const { unpaid, ...older } = status.cashOuts;
   await after(10, { ...other, cashOuts: older });
-  assert.deepEqual([shown()[0], shown()[2]], ["good", "XLM 9,007,199,254,740,993.1234567 9,007,199,254,740,993.1234567 Unknown"]);
+  const exact = ["good", "XLM 9,007,199,254,740,993.1234567 9,007,199,254,740,993.1234567 Unknown"];
+  assert.deepEqual([shown()[0], shown()[2]], exact);
+  // Nor is it nothing if the session names the token in another way.
+  await after(10, { ...other, cashOuts: { ...older, unpaid: { x: { amount: "0" } } } });
+  assert.deepEqual([shown()[0], shown()[2]], exact);
 });

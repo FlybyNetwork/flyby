@@ -238,45 +238,33 @@ export class Payments {
     return new Map(rows.map(({ token, size }) => [String(token), BigInt(Math.floor(Number(size) * (1 - 1e-9)))]));
   }
 
-  /** The same to the last unit, for whoever compares it with the hub: `amount` is all that waits, and `surely` leaves out what may have been
-   * paid already. An amount that a REAL doesn't hold exactly counts as signed for whole. */
+  /** All that waits, to the last unit and also if it may have been paid already, for each of these tokens. */
   sums(tokens: string[]) {
-    const one = this.#db.prepare("SELECT amount, surely FROM total WHERE token = ?");
-    return Object.fromEntries(tokens.map((token) => [token, { amount: "0", surely: "0", ...(one.get(token) as { amount: string; surely: string } | undefined) }]));
+    const one = this.#db.prepare("SELECT amount FROM total WHERE token = ?");
+    return Object.fromEntries(tokens.map((token) => [token, { amount: "0", ...(one.get(token) as { amount: string } | undefined) }]));
   }
 
-  /** Keeps the sums of each token up to date with every change, as counting a million rows takes seconds in which nobody is served. They are
+  /** Keeps the sum of each token up to date with every change, as counting a million rows takes seconds in which nobody is served. They are
    * counted once at each start. Whatever is rolled back is so here too. In text, as SQLite's own numbers end at 64 bits. */
   #keepTotals() {
-    const surely = (amount: string, shown: number, tries: number, refusals: number) => {
-      const left = tries === refusals && shown < Number.MAX_SAFE_INTEGER ? BigInt(amount) - BigInt(shown) : 0n;
-      return left > 0n ? left : 0n;
-    };
-    const totals = new Map<string, { amount: bigint; surely: bigint }>();
-    for (const row of this.#db.prepare("SELECT token, amount, shown, tries, refusals FROM payment NOT INDEXED").iterate() as Iterable<Row>) {
-      const total = totals.get(row.token) ?? { amount: 0n, surely: 0n };
-      total.amount += BigInt(row.amount);
-      total.surely += surely(row.amount, row.shown, row.tries, row.refusals);
-      totals.set(row.token, total);
-    }
-    this.#db.function("surely", (amount, shown, tries, refusals) => `${surely(amount as string, shown as number, tries as number, refusals as number)}`);
+    const totals = new Map<string, bigint>();
+    for (const { token, amount } of this.#db.prepare("SELECT token, amount FROM payment NOT INDEXED").iterate() as Iterable<Row>) totals.set(token, (totals.get(token) ?? 0n) + BigInt(amount));
     this.#db.function("moved", (total, off, on) => `${BigInt(total as string) - BigInt(off as string) + BigInt(on as string)}`);
-    const of = (row: "OLD" | "NEW") => `surely(${row}.amount, ${row}.shown, ${row}.tries, ${row}.refusals)`;
     this.#db.exec(`
-      CREATE TEMP TABLE total (token TEXT PRIMARY KEY, amount TEXT NOT NULL, surely TEXT NOT NULL);
+      CREATE TEMP TABLE total (token TEXT PRIMARY KEY, amount TEXT NOT NULL);
       CREATE TEMP TRIGGER came AFTER INSERT ON payment BEGIN
-        INSERT OR IGNORE INTO total VALUES (NEW.token, '0', '0');
-        UPDATE total SET amount = moved(amount, '0', NEW.amount), surely = moved(surely, '0', ${of("NEW")}) WHERE token = NEW.token;
+        INSERT OR IGNORE INTO total VALUES (NEW.token, '0');
+        UPDATE total SET amount = moved(amount, '0', NEW.amount) WHERE token = NEW.token;
       END;
-      CREATE TEMP TRIGGER changed AFTER UPDATE OF amount, shown, tries, refusals ON payment WHEN OLD.amount <> NEW.amount OR ${of("OLD")} <> ${of("NEW")} BEGIN
-        UPDATE total SET amount = moved(amount, OLD.amount, NEW.amount), surely = moved(surely, ${of("OLD")}, ${of("NEW")}) WHERE token = NEW.token;
+      CREATE TEMP TRIGGER changed AFTER UPDATE OF amount ON payment WHEN OLD.amount <> NEW.amount BEGIN
+        UPDATE total SET amount = moved(amount, OLD.amount, NEW.amount) WHERE token = NEW.token;
       END;
       CREATE TEMP TRIGGER gone AFTER DELETE ON payment BEGIN
-        UPDATE total SET amount = moved(amount, OLD.amount, '0'), surely = moved(surely, ${of("OLD")}, '0') WHERE token = OLD.token;
+        UPDATE total SET amount = moved(amount, OLD.amount, '0') WHERE token = OLD.token;
       END;
     `);
-    const add = this.#db.prepare("INSERT INTO total VALUES (?, ?, ?)");
-    for (const [token, total] of totals) add.run(token, `${total.amount}`, `${total.surely}`);
+    const add = this.#db.prepare("INSERT INTO total VALUES (?, ?)");
+    for (const [token, total] of totals) add.run(token, `${total}`);
   }
 
   /** Who waits for the most, and of which token. */

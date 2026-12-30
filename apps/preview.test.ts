@@ -109,8 +109,10 @@ test("the image takes along no log and nothing that a program wrote for this mac
   const git = readFileSync(join(root, ".gitignore"), "utf8").split("\n");
   const written = git.filter((line) => /^(apps|site)\/.*public\//.test(line)).map((line) => line.replace("apps/*", "apps/auction").replace("/*-", "/oracle-").replace(/\/$/, "/item.json"));
   assert(written.length > 9);
-  // Copies of a session's folder, by `npm run backup -- save monday`, and what is private in one that is put elsewhere.
-  const copied = [...["session.json", "blocks/1.zst", "banned-names.json", "accounts/own.json", "state/1", "chain/1", "index-before/1", "index-next/1", "orphan-committed-1.outbox", "anything"].map((name) => `gateway/monday/${name}`), "gateway/anything", "monday/session.json", "monday/payments-8402.db-wal", "monday/chain/1", "gateway/src/data/session.json"];
+  // Copies of a session's folder, by `npm run backup -- save monday` here or in the gateway's, and what a session writes in one that is put elsewhere.
+  const session = ["session", "keys", "accounts", "banned-names", "change", "copied", "differs", "members", "names", "newest", "numbers", "numbers-commits", "stopped-feeds", "usual-prices", "ways-out"].map((name) => `${name}.json`);
+  session.push("refused.jsonl", "payments-8402.db-wal", "blocks/1.zst", "accounts/own.json", "cache/1", "chain/1", "chain.next/1", "index-before/1", "index-next/1", "orphan-committed-1.outbox");
+  const copied = [...["", "gateway/", "site/", "apps/auction/"].flatMap((at) => session.map((name) => `${at}monday/${name}`)), "anything", "monday/anything", "gateway/anything", "gateway/monday/anything"];
   assert.deepEqual([...written, ...copied, "npm-debug.log", "gateway/run.log", "apps/auction/public/app.json.new"].filter((file) => !leftOut(file)), []);
   const tracked = spawnSync("git", ["ls-files"], { cwd: root, encoding: "utf8" }).stdout.trim().split("\n");
   assert.deepEqual(tracked.filter(leftOut), []);
