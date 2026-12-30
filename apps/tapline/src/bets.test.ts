@@ -228,6 +228,24 @@ test("what the keeper leaves undone the page asks for itself, again and again", 
   assert.deepEqual(calls(COLUMN + 9), []);
 });
 
+test("a new tap on a square doesn't make the page wait longer for those before it", () => {
+  const { bets, wait } = page();
+  const calls = () => bets.overdue(into(-3)).map(({ call }) => call);
+  for (const n of [0, 1]) {
+    if (n) wait(700);
+    bets.send(C, SQUARE, 1, 3);
+    bets.open(placed());
+  }
+  assert.deepEqual(calls(), []);
+  wait(150);
+  assert.deepEqual(calls(), ["land"], "850 ms after the first");
+  bets.land(landed());
+  wait(600);
+  assert.deepEqual(calls(), [], "750 ms after the second");
+  wait(100);
+  assert.deepEqual(calls(), ["land"]);
+});
+
 test("more taps on a square add up, and one that does not count or never came leaves the others", () => {
   const { bets, state } = page();
   const shows = () => { const { stake, payout, waits } = bets.mine.get(`${C}/${SQUARE}`)!; return [stake, Math.round(payout * 100) / 100, waits.length]; };

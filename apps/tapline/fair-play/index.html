@@ -40,7 +40,7 @@
           <h2>Held by the contract</h2>
           <ul>
             <li>A tap is a fixed order. The contract takes your stake once the tap is in a block. The first price seen at least 50&nbsp;ms after that fixes its odds. A price is seen when the oldest offer in it reached us. Its stake, the least odds you take and its moment can't be changed afterwards by anybody. Then your payout is fixed and set aside in full. The pool's owner can withdraw only the rest.</li>
-            <li>Our own program asks for that at once, and anyone may. If the odds stayed or fell, it makes no difference who asks or when. If they rose, you never get less than at the odds your tap came at, and how much more depends on the room the column has left at that moment. If nobody asks for about seven minutes, the price is forgotten and the tap counts at 1x: a touch pays the stake back, a miss loses it.</li>
+            <li>Our own program asks for that at once, and anyone may. If the odds stayed or fell, it makes no difference who asks or when. If they rose, you never get less than at the odds your tap came at, and how much more depends on the room the column has left at that moment. It's nothing more if you have tapped in the column eight later by then. If nobody asks for about seven minutes, the price is forgotten and the tap counts at 1x: a touch pays the stake back, a miss loses it.</li>
             <li>The price feed's own record of each second decides whether the line touched your square.</li>
             <li>Anyone can ask for a tap to be settled. Our own program does it as squares end.</li>
             <li>If more than two of a column's five seconds have no price, every untouched stake on it comes back. Squares touched before it are still paid, so on average such a gap costs the pool.</li>
@@ -85,7 +85,7 @@
           </ul>
           <p>The last rule finds a broken feed. It doesn't find a price that is a little off, and that can be enough to change a result. If the guard has no price, or the prices are over five minutes old when they arrive, the totals are taken over without it.</p>
           <p>After a refusal, our own program opens no new squares on that board until Stellar accepts some totals, and the board says so. Bets already made play on and are paid, and withdrawals go on. That pause is up to us and not to the contract: anyone can call <code>open</code>. If Stellar only stays silent, play goes on.</p>
-          <p>For what the market holds and owes, you only have the session's word. The dollars in the hub are on Stellar, where anyone can check them. Test dollars that somebody sends straight to the market count as held, though they aren't in the pool and can't be taken out. A tap that hasn't counted yet is in what is owed with its stake only. What it could win is set aside all the same.</p>
+          <p>For what the market holds and owes, you only have the session's word. The dollars in the hub are on Stellar, where anyone can check them. Test dollars that somebody sends straight to the market count as held, though they aren't in the pool and can't be taken out. A tap that hasn't counted yet is in what is owed with all it could win at the odds it came at.</p>
           <div class="table" id="totals">
             <table>
               <thead><tr><th>Read from Stellar</th><th>Bitcoin</th><th>XLM</th></tr></thead>
@@ -183,7 +183,7 @@
             <li>Posting stops while <a href="https://stellarindex.io">Stellar Index</a>, a price service of ours, is over 1% away, or <a href="https://reflector.network">Reflector</a>, an oracle on Stellar a few minutes behind, is over 10% away. If Stellar Index is silent, only the 10% check is left.</li>
             <li>The feed is always a little behind the exchanges. <strong>Someone who reads them faster can tap on a move the odds don't know yet.</strong> That's why a tap counts at a price seen after it, and why the odds leave room for it. <a href="/odds/#tested">In our test</a> on Bitcoin such a player got back less than they staked.</li>
             <li id="push"><strong>Pushing the price.</strong> Somebody could trade on the exchanges to move the price into squares they tapped. Fewer people trade XLM, so its price is much cheaper to push than Bitcoin's. All winners above the price, or below it, share what one column has set aside for that side, with however many accounts. That caps what a push can win. It doesn't make one pointless: on XLM a push can cost less than it wins. That's another reason to play with test money only.</li>
-            <li id="brake"><strong>The brake:</strong> no new column opens while the pool has lost more than a tenth of its free money in this clock hour and the one before. Bets that count but are late to settle are taken for losses of the pool. Columns that are already open go on, so the loss can go past that limit, by about two fifths of the pool at most. Bets already made are paid in full.</li>
+            <li id="brake"><strong>The brake:</strong> no new column opens while the pool has lost more than a tenth of its free money in this clock hour and the one before. Bets that are late to settle are taken for losses of the pool, also if nobody has decided them yet. Columns that are already open go on, so the loss can go past that limit, by about two fifths of the pool at most. Bets already made are paid in full.</li>
           </ul>
         </div>
       </section>
@@ -200,7 +200,7 @@
             </ol>
           </div>
           <p>The board sells squares all day and night. It's empty only while no price comes in, or while the price is wilder than all but a thousandth of the time. Prices stop when their sources are too far apart, or too few can be heard. By our count that would last about 20 minutes if USDT, in which many exchanges trade, lost half a percent of its worth, and over an hour if it lost two. That's rare.</p>
-          <p>A tap is in a block first. Its odds are fixed a moment later, by the first price seen after it. They can be lower than what you saw: by up to 30% on squares up to 5x, and by up to half above, so a 30x square may count at 15x. You can choose 20% or any drop at the bottom of the board. If the odds fell further, or the price is over half a second old, your stake comes back. So it does if no price comes within a second. A tap that counts can't be taken back.</p>
+          <p>A tap is in a block first. Its odds are fixed a moment later, by the first price seen after it. They can be lower than what you saw: by up to 30% on squares up to 5x, and by up to half above, so a 30x square may count at 15x. You can choose any drop at the bottom of the board. If the odds fell further, or a good part of that on the tap's way to the session, or the price is over half a second old, your stake comes back. So it does if no price comes within a second. A tap that counts can't be taken back.</p>
           <details>
             <summary>Every other reason</summary>
             <ul>

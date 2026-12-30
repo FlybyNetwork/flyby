@@ -8,9 +8,10 @@ export const COLUMNS = 8;
  * the feed's record, or somebody could tap on what is known already. */
 export const LEAD = 1;
 /** What a player can choose instead of the usual: how many hundredths under the odds shown a tap may still count. */
-export const SLIPS = [20, 100];
-/** The contract keeps no more than so many hundredths of the odds at a tap's arrival as the least it counts at, `KEPT_ODDS` there. */
+export const SLIPS = [100];
+/** The contract refuses a tap that asks for more than so many hundredths of the odds at its arrival, `KEPT_ODDS` there. */
 export const KEPT = 80;
+export const mostAsked = (pays: number) => Math.floor((pays * KEPT) / 100);
 /** The least odds that a tap still counts at, by those shown. They count at the odds when they land. Usually that is 30% less
  * up to 5 times, and half above, but never less than at 5 times: a longer shot must not end up below a shorter one. */
 export const leastFor = (pays: number, slip?: number) =>
@@ -30,6 +31,10 @@ export interface Pair {
   more: bigint;
   /** Asked for every square, in ten thousandths of a sure thing. It weighs most on long shots, whose chance is known least. */
   thin: bigint;
+  /** How much of what the odds expect a price that just moved to go on counts, in hundredths. See `lean` in `odds.ts`. */
+  lean: bigint;
+  /** Asked on top, in thousandths of its chance: all of it for a square that wins one time in three. See `margin` in `odds.ts`. */
+  near: bigint;
   /** A square that would pay less than twice the stake pays so many hundredths less of that. */
   likely: bigint;
   /** Asked on top of `thin` in the first minute of an hour and a half hour, for each time that prices move harder then. */
@@ -52,9 +57,9 @@ export interface Pair {
 }
 export const PAIRS = {
   /** The odds were fitted on this one, in rows of $5, and tested on these. */
-  btc: { feed: "BTC/USD", name: "Bitcoin", row: 2n * 100_000_000n, more: 140n, thin: 1n, likely: 0n, jumpy: 0n, most: 10_000n, wild: 1021n, cut: 5n, wildest: 1540n, apart: 10n, mostLost: 2_500, digits: 2, file: "market.json" },
+  btc: { feed: "BTC/USD", name: "Bitcoin", row: 2n * 100_000_000n, more: 140n, thin: 1n, lean: 50n, near: 150n, likely: 0n, jumpy: 0n, most: 10_000n, wild: 1021n, cut: 5n, wildest: 1540n, apart: 10n, mostLost: 2_500, digits: 2, file: "market.json" },
   /** XLM has no record long enough to fit odds on. `backtest/replay.ts` tests these on what there is. */
-  xlm: { feed: "XLM/USD", name: "XLM", row: 1000n, more: 150n, thin: 60n, likely: 0n, jumpy: 300n, most: 5000n, wild: 691n, cut: 5n, wildest: 990n, apart: 10n, mostLost: 2_000, digits: 6, file: "market-xlm.json" },
+  xlm: { feed: "XLM/USD", name: "XLM", row: 1000n, more: 150n, thin: 60n, lean: 100n, near: 0n, likely: 0n, jumpy: 300n, most: 5000n, wild: 691n, cut: 5n, wildest: 990n, apart: 10n, mostLost: 2_000, digits: 6, file: "market-xlm.json" },
 } satisfies Record<string, Pair>;
 /** A test dollar, in its smallest unit. */
 export const DOLLAR = 10_000_000n;

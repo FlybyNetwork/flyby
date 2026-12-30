@@ -14,7 +14,7 @@ import { past } from "../../past.ts";
 import { type SignIn, startSignIn } from "../../signin.ts";
 import { Bets } from "./bets.ts";
 import { type Board, Chart, firstOnSale, isSelling, type Mark, PAST, payAt, renewed, ROWS } from "./chart.ts";
-import { COLUMN, COLUMNS, columnAt, DOLLAR, dollars, exactly, fillIn, Heights, inUnits, LEAD, leastFor, linkTo, marketIn, MOST_PAYOUT, PAIRS, PATIENCE, remember, SLIPS, STAKES, WAIT } from "./market.ts";
+import { COLUMN, COLUMNS, columnAt, DOLLAR, dollars, exactly, fillIn, Heights, inUnits, LEAD, leastFor, linkTo, marketIn, MOST_PAYOUT, mostAsked, PAIRS, PATIENCE, remember, SLIPS, STAKES, WAIT } from "./market.ts";
 import { cameBack, logInFirst } from "./enter.ts";
 import { Book } from "./feed.ts";
 import { isCut, LOOKS, type Market } from "./odds.ts";
@@ -334,7 +334,9 @@ async function tap(column: number, row: number, seen: number) {
     ready = true;
     const speed: { sent: number; taken?: number } = { sent: performance.now() };
     speeds.set(`${column}/${row}`, speed);
-    await player!.tap(column, row, cost, BigInt(leastFor(seen || pays, slip)));
+    const least = leastFor(seen || pays, slip);
+    if (least > mostAsked(payAt(board, column, row))) throw new NotTaken("OddsMoved");
+    await player!.tap(column, row, cost, BigInt(least));
     speed.taken = performance.now();
     bets.taken(sent);
   } catch (e) {
@@ -348,7 +350,7 @@ async function tap(column: number, row: number, seen: number) {
       money! += cost;
       showMoney();
     }
-    if (/OddsMoved|NotOnSale/.test(String(e))) moved(column, row);
+    if (/OddsMoved|NotOnSale/.test(String(e))) moved(column, row, /OddsMoved/.test(String(e)));
     else notice(ready ? why(e) : whyNotReady(e));
     if (isKnown) play("refused");
     if (!ready) void bring();
@@ -358,11 +360,12 @@ async function tap(column: number, row: number, seen: number) {
   }
 }
 
-/** The odds fell by more than the player allows, or none could be told, so the stake is theirs: the square shows its new odds, and one more tap takes them. */
-function moved(column: number, row: number) {
+/** The odds fell too far for what the player allows, or none could be told, so the stake is theirs: the square shows its new odds, and one more tap takes them. */
+function moved(column: number, row: number, isLimit = false) {
   chart.flash(column, row);
   const now = payAt(board, column, row);
-  say(`That tap didn't count: the odds fell too far, or the price wasn't fresh or steady enough. You have your stake back.${now ? ` It pays ${(now / 100).toFixed(2)} times now.` : ""}`);
+  const why = isLimit ? "The odds just fell too far for your limit. You have your stake back." : "That tap didn't count: the odds fell too far, or the price wasn't fresh or steady enough. You have your stake back.";
+  say(now ? `${why} It pays ${(now / 100).toFixed(2)} times now${isLimit ? ", so tap again if you want that" : ""}.` : why);
 }
 
 /** Whether a price came in time for a tap that the session was heard to have at `since`. */

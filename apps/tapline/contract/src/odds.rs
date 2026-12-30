@@ -7,6 +7,7 @@
 //! upside down. `backtest/backtest.py` measures, tests and writes `fitted.rs`.
 
 use crate::fitted::*;
+use thruput_sdk::*;
 
 /// Fractions here have 20 binary places.
 const ONE: u64 = 1 << 20;
@@ -84,13 +85,19 @@ const HALFWAY: i128 = 25;
 const FURTHEST: i128 = 6;
 
 /// What a market asks beyond the odds' own margin.
-#[derive(Clone, Copy)]
+#[contract_type]
+#[derive(Clone, Copy, Debug)]
 pub struct Share {
     /// In thousandths of a box's chance: all of it for one that hardly ever wins, nothing for one that always does.
     /// See `margin`.
     pub more: u64,
     /// For every box alike, in ten thousandths of a sure thing. It weighs most on long shots, whose chance is known least.
     pub thin: u64,
+    /// How much of `lean` counts, in hundredths.
+    pub lean: u64,
+    /// In thousandths of a box's chance: all of it for one that wins one time in three, and next to nothing for one that
+    /// hardly ever wins or always does.
+    pub near: u64,
     /// A box that would pay less than twice the stake pays so many hundredths less of that.
     pub likely: u64,
     /// Asked on top of `thin` in the first minute of an hour and a half hour, for each time that prices move harder then.
@@ -195,12 +202,13 @@ fn offer(market: &Market, starts: u64, wait: u64, low: u64, row: u64, share: Sha
     if market.then[..2].contains(&None) {
         return None;
     }
+    let lean = lean(market) * share.lean as i128 / 100;
     let thin = share.thin + share.jumpy * (jumps_by_clock(starts) - 100) / 100;
     let ask = |unknown: &[u64; 4]| {
         let level = level(market, starts, wait, unknown);
-        let chance = chance(market, level, starts, wait, low, row);
+        let chance = chance(market, level, lean, starts, wait, low, row);
         let asked = asked(market, level, starts, chance, low, row) + thin * FINE;
-        asked + asked * margin(market, starts, chance, low, row, share.more) / FINE / 1000
+        asked + asked * margin(market, starts, chance, low, row, share) / FINE / 1000
     };
     let mut most = ask(&UNKNOWN);
     // More movement makes some rows likelier and others less so: a market nobody knows may have stood still as well.
@@ -235,16 +243,18 @@ fn asked(market: &Market, level: u64, starts: u64, chance: u64, low: u64, row: u
     chance * (1000 + more) / 1000 + wild * FINE
 }
 
-/// What is asked on top, in thousandths of what a square is priced at, times `FINE`: `extra` of the chance that it
+/// What is asked on top, in thousandths of what a square is priced at, times `FINE`: `more` of the chance that it
 /// loses. More towards where the price went in the last second, as who sees another exchange first taps
-/// there, and more on weekends, when fewer trades say where the price is.
-fn margin(market: &Market, starts: u64, chance: u64, low: u64, row: u64, extra: u64) -> u64 {
+/// there, and more on weekends, when fewer trades say where the price is. And `near`.
+fn margin(market: &Market, starts: u64, chance: u64, low: u64, row: u64, share: Share) -> u64 {
     let (price, then) = (market.price, market.then[0].unwrap_or(market.price));
     let towards = price < low && price > then || price >= low + row && price < then;
     let usual = market.fast.max(market.slow).max(1);
     let went = towards as u64 * (price.abs_diff(then).min(usual) * 2000 / usual).min(1000);
     let more = 1000 + TOWARDS * went / 1000 + is_weekend(starts) as u64 * WEEKEND;
-    extra * more * SURE.saturating_sub(chance) / 10_000 / 1000
+    let lost = SURE.saturating_sub(chance);
+    let near = share.near * (chance * lost / SURE * lost / SURE) * 27 / 4;
+    (share.more * more * lost / 1000 + near) / 10_000
 }
 
 /// The average move in thousandths of a hundredth of a percent of the price.
@@ -253,10 +263,17 @@ fn moves(market: &Market, level: u64) -> u64 {
 }
 
 /// The chance of a touch, in parts of `SURE`.
-fn chance(market: &Market, level: u64, starts: u64, wait: u64, low: u64, row: u64) -> u64 {
+fn chance(
+    market: &Market,
+    level: u64,
+    lean: i128,
+    starts: u64,
+    wait: u64,
+    low: u64,
+    row: u64,
+) -> u64 {
     let kind = kind(starts);
     let spread = deviation(level, path(starts, wait) + busy(starts) * 6 / 10);
-    let lean = lean(market);
     let look = |table: &Table, part: u64, up: bool, gap: u64| {
         let lean = if up { lean } else { -lean };
         let gap = (gap as u128 * 10_000_000 / (spread * part).max(1) as u128) as u64;

@@ -230,7 +230,8 @@ export class Bets {
   overdue(now: number) {
     const clock = this.clock();
     return [...this.mine.values()].flatMap((mark) => {
-      const { state, column, came, ended, dropped, sure, urged } = mark;
+      const { state, column, waits, ended, dropped, sure, urged } = mark;
+      const came = waits.find((tap) => tap.came)?.came;
       if (dropped || sure || (urged && clock - urged < URGE_MS)) return [];
       const call = came ? clock - came >= LAND_MS && (clock - came >= PATIENCE_MS ? "settle" : "land")
         : state !== "sending" && (state === "hit" ? clock - ended! : now - (column + 1) * COLUMN * 1000) >= SETTLE_MS && "settle";

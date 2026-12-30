@@ -66,7 +66,7 @@
           <li><b>Auction</b>: a price between the seller's lowest and top price, and a buyer. It can't tell if a higher bid was left out, if bidding was cut short, or if somebody did bid when it says nobody bought.</li>
           <li><b>Exchange</b>: the market never owes more than it holds. Its trades and its time don't go back, and it's at most two minutes ahead of Stellar's clock. Prices and volume are the operator's word.</li>
           <li><b>Up or down</b>: it never sets aside more for open bets than it holds. Its counts don't fall, a bet that's there isn't changed, and none ends more than two minutes from now.</li>
-          <li><b>Tapline</b>: taps whose odds are fixed never could win more than the market holds. Of a tap that still waits for its odds, for a second at most as a rule, Stellar checks only the stake, and the session's contract sets aside what it may win. Its totals and its time don't go back.</li>
+          <li><b>Tapline</b>: open taps never could win more than the market holds. A tap that still waits for its odds counts with those it came at. Its totals and its time don't go back.</li>
         </ul>
         <p>
           For those two, Stellar also <a href="/docs/prices/#guard">compares the prices with other oracles</a> after a commit, and for Tapline also what the market holds with what the hub has for everyone. If a price is too far off, or the hub has less, the contract keeps what it had.

@@ -1302,7 +1302,7 @@ test("a market is made on its own pair's feed, with that pair's row and margin",
   } as unknown as Flyby;
   const file = join(dir, "market.json");
   await assert.rejects(startKeeper(flyby, { file, pair: PAIRS.xlm, pool: 0n, leastStake: 1n, report: () => {} }), stop);
-  const asked = { owner: address(1), token: address(8), feed: address(10), row: PAIRS.xlm.row, more: PAIRS.xlm.more, thin: PAIRS.xlm.thin, likely: PAIRS.xlm.likely, jumpy: PAIRS.xlm.jumpy, most: PAIRS.xlm.most, wild: PAIRS.xlm.wild, cut: PAIRS.xlm.cut, wildest: PAIRS.xlm.wildest, apart: PAIRS.xlm.apart, lead: BigInt(LEAD), leastStake: 1n, mostPayout: 500n * DOLLAR };
+  const asked = { owner: address(1), token: address(8), feed: address(10), row: PAIRS.xlm.row, share: PAIRS.xlm, wildest: PAIRS.xlm.wildest, lead: BigInt(LEAD), leastStake: 1n, mostPayout: 500n * DOLLAR };
   assert.deepEqual(made, Tapline.v0_1.initialize.invocation(address(5), gas(), asked).calldata);
 });
 
