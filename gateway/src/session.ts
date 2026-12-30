@@ -548,6 +548,7 @@ export async function startSession(options: SessionOptions) {
       wallet,
       journal,
       oldest: newest.oldest,
+      goesIn: newest.goesIn,
       packs,
       state: () => newestState(dir),
       hub,

@@ -115,13 +115,14 @@ report({ kind: "ready", url: member.url, key: member.key, signs: member.report()
 const HOUR_MS = 3_600_000;
 /** Its stop, until it runs again. */
 let closing: Promise<void> | undefined;
+let checked = -Infinity;
 const checkFolder = () => {
-  if (closing) return;
-  const why = endsEarly(statfsSync(dir).type, member.blocks, { letsGo: !!values["keep-hours"] });
+  if (!member.kept || performance.now() - checked < 6 * HOUR_MS) return;
+  checked = performance.now();
+  const why = endsEarly(statfsSync(dir).type, member.kept, true);
   if (why) report({ kind: "ext4", why } as { kind: string });
 };
 checkFolder();
-const checking = setInterval(checkFolder, 6 * HOUR_MS);
 let was = member.report().block;
 const progress = setInterval(async () => {
   if (closing) return;
@@ -135,9 +136,9 @@ const progress = setInterval(async () => {
   const { state, block, signed, signs, why } = member.report();
   report({ kind: "progress", state, block, more: block < was ? block : block - was, signed, signs, why } as { kind: string });
   was = block;
+  checkFolder();
 }, EVERY_MS);
 endAfter(async () => {
-  clearInterval(checking);
   clearInterval(progress);
   await (closing ?? member.stop());
   report({ kind: "stopped" });

@@ -218,7 +218,7 @@ pace.spare(!!short.low);
 const { type } = await statfs(dir);
 let early: string | undefined;
 const checkBlocks = async () => {
-  const why = endsEarly(type, Number((await client.getChainTip()).blockHeight) - session.oldest());
+  const why = endsEarly(type, { blocks: Number((await client.getChainTip()).blockHeight) - session.oldest(), goesIn: session.goesIn() });
   if (why && (isEarlyNews(false) || why !== early)) log({ kind: "warning", why });
   early = why;
 };
