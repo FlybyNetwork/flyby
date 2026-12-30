@@ -6,7 +6,7 @@ import { flyby_engine, FlybyFeed, FlybyMoments } from "@flyby/sdk/bindings/flyby
 import { choices, whyNot } from "../../buttons.ts";
 import type { ContractAddress } from "@thruputchain/client";
 import { clockGap } from "../../clock.ts";
-import { crowdedOut, silent, stateNow, whenClosing } from "../../closing.ts";
+import { crowdedOut, noRoom, silent, stateNow, whenClosing } from "../../closing.ts";
 import { startOver } from "../../moved.ts";
 import { startMoney } from "../../panel.ts";
 import { Breaks, LATE, NO_PRICE, Refusal, REFUSED, secondsLeft, UNSURE, whyPaused, whyShut, WILD } from "./breaks.ts";
@@ -647,13 +647,13 @@ function closed(why: string) {
 
 /** What belongs to the player: their keys, their dollars and the way out. */
 function startPlayer(flyby: Flyby, app: ContractAddress, signIn: SignIn) {
+  player = new Player(flyby, app);
   wins = missedWins(
     localStorage,
     ({ paid, squares }) => notice(`You got $${exactly(units(paid))} back from ${squares > 1 ? `${squares} squares` : "a square"} you were not looking at.`),
     () => !document.hidden,
   );
   document.addEventListener("visibilitychange", wins.show);
-  player = new Player(flyby, app);
   toldPlayer(player);
   isBack = player.hasTapped;
   purse = startMoney({
@@ -709,9 +709,10 @@ async function open() {
   const missed = async (other?: string) => {
     if (other && player?.hasTapped) wins!.add(otherPair.name, (await player.history(engineAddress(other))).settlements);
   };
-  whenClosing(flyby);
   // Without site data there are no keys, and only practice.
   if (signIn) startPlayer(flyby, app, signIn);
+  // Once that has worked, as this is tried again every few seconds.
+  whenClosing(flyby);
   const me = player?.address.join();
   showWay();
   closed("");
@@ -930,6 +931,6 @@ let failure: unknown;
 while (!(await open().then(() => true, (e) => (failure = e, console.warn(e))))) {
   closed(failure instanceof DOMException && failure.name === "SecurityError"
     ? "Your browser blocks this site from storing your key, so you can't play. Allow site data and reload."
-    : silent(failure, DOWN));
+    : noRoom(failure, "play") ?? silent(failure, DOWN));
   await new Promise((done) => setTimeout(done, 3000));
 }

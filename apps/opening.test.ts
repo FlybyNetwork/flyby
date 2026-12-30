@@ -4,8 +4,9 @@ import { mock, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import * as sdk from "@flyby/sdk";
 import { toBase58 } from "@thruputchain/client";
-import { address, anything, session } from "./pretend.ts";
+import { address, anything, localStorage, session } from "./pretend.ts";
 import * as signin from "./signin.ts";
+import { Tapline } from "./tapline/src/tapline.ts";
 
 /** How many pages were opened. Each stops once the next one is. */
 let visits = 0;
@@ -84,4 +85,32 @@ for (const [name, file, open, search = ""] of pages) test(`${name}: a page that 
   assert.equal(reloads, 1);
   // Else a page that the browser has kept the old file for would start over again and again.
   assert.deepEqual(new Set(caches), new Set(["no-store"]));
+});
+
+for (const [app, does] of [["exchange", "trade"], ["tapline", "play"]] as const) test(`${app}: a first visit in a browser whose storage is full is told that, and goes on once there is room`, async (t) => {
+  globalThis.fetch = (async (path: string) => (path.endsWith(".json") ? Response.json({ app: named(7), maker: named(6), hub: "hub", operator: 1 }) : Promise.reject(new TypeError("fetch failed")))) as typeof fetch;
+  answers = async () => flyby;
+  t.mock.method(Tapline.v0_1.config, "view", (async () => ({ value: { lead: 5n, row: 10n ** 9n } })) as never);
+  let isFull = "QuotaExceededError";
+  const { setItem } = localStorage;
+  t.mock.method(localStorage as Pick<typeof localStorage, "setItem">, "setItem", (key: string, value: string) => {
+    if (isFull) throw new DOMException("The quota has been exceeded.", isFull);
+    setItem.call(localStorage, key, value);
+  });
+  place.search = "";
+  part("closed").textContent = "";
+  void import(`./${app}/src/main.ts?${++visits}`);
+  const told = `This browser's storage is full, so the site can't keep your key and you can't ${does}. Free some space on this device, and this page goes on by itself.`;
+  const until = async (is: () => boolean) => { for (let i = 0; i < 100 && !is(); i++) await sleep(10); };
+  await until(() => !!part("closed").textContent && part("closed").textContent !== "Opening the order book");
+  assert.equal(part("closed").textContent, told);
+  // As Firefox calls it.
+  isFull = "NS_ERROR_DOM_QUOTA_REACHED";
+  part("closed").textContent = "";
+  await until(() => !!part("closed").textContent);
+  assert.equal(part("closed").textContent, told);
+  isFull = "";
+  await until(() => part("closed").textContent !== told);
+  assert.notEqual(part("closed").textContent, told);
+  assert.ok(Object.keys(localStorage).some((key) => key.startsWith(`${app}-test-key`)));
 });
