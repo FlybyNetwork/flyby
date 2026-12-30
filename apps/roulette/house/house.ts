@@ -3,7 +3,7 @@
 
 import { randomBytes, randomInt } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
-import { engineAddress, type Flyby, gas, lasting, NoAnswer, run } from "@flyby/sdk";
+import { engineAddress, type Flyby, gas, lasting, NoAnswer, refusal, run } from "@flyby/sdk";
 import { type ContractAddress, derivePubkeyAccountAddress, pubkeyAccountPreimage, toBase58 } from "@thruputchain/client";
 import { CryptographicScheme, ed25519PublicKey } from "@thruputchain/protocol";
 import { whole } from "../../../gateway/src/whole.ts";
@@ -42,6 +42,8 @@ const A_TURN = 5;
 export const AGAIN_MS = 60_000;
 /** With so many of them it isn't the rounds, so it goes no further back until some are cleared. */
 const MOST_ASIDE = 100;
+/** A table that refuses to clear a round is asked again after ever longer pauses, for about eight hours in all. */
+const MOST_TRIES = 8;
 /** Bets that it clears in one call, and pages of a round's bets that it reads. */
 const PER_CALL = 50;
 const MOST_PAGES = 1000;
@@ -60,6 +62,8 @@ interface Saved {
   players: string[];
   /** The table that may take their dollars. */
   app?: string;
+  /** The one that `next` and `clear` are about. */
+  at?: string;
   /** All rounds before this one are over. */
   next?: number;
   /** And what players left on those before this one is cleared, except on the next two. */
@@ -93,16 +97,18 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
   saved.old = saved.old?.map((one) => (Array.isArray(one) ? { app: its, from: one[0], to: one[1] } : one));
   saved.aside = saved.aside?.map((one) => (typeof one === "number" ? { app: its, round: one } : one));
   const since = roundAt(Date.now()).round - LOOK_BACK;
-  if (saved.app && saved.app !== app) {
+  const was = saved.at ?? saved.app;
+  if (was && was !== app) {
     // What is left at a table that this one replaced is seen to as well.
     const from = saved.clear ?? since;
-    (saved.old ??= []).push({ app: saved.app, from, to: from, isOpen: true });
+    (saved.old ??= []).push({ app: was, from, to: from, isOpen: true });
     // It can also be one from before that is back.
     const back = saved.old.find((range) => range.app === app && range.isOpen);
     saved.old = saved.old.filter((range) => range !== back);
     saved.clear = back?.from;
-    saved.app = saved.next = undefined;
+    saved.next = undefined;
   }
+  saved.at = app;
   // Before the first bet, as rounds from before that are never looked at.
   saved.clear ??= since;
   store();
@@ -215,6 +221,8 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
   const tried = new Map<string, number>();
   /** Those that it couldn't clear the last time it tried, as something failed. */
   const failing = new Set<string>();
+  /** How often a table refused to clear one. */
+  const refusals = new Map<string, number>();
   const nameOf = (one: Left) => `${one.app}/${one.round}`;
   /** Pays and deletes what players left on rounds that are over, as the table pays for its storage until then. */
   async function tidy() {
@@ -236,11 +244,16 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
         failing.add(nameOf(one));
       }
       if (left?.isUnseen) report({ kind: "unseen", job });
+      // An older version of the contract may let only the players themselves collect.
+      else if (left && refusals.get(nameOf(one)) === MOST_TRIES) {
+        report({ kind: "left", job });
+        failing.delete(nameOf(one));
+      }
       pass();
       // At the end, for those behind it to have their turn first.
       saved.aside = [...aside().filter((other) => nameOf(other) !== nameOf(one)), ...(left ? [left] : [])];
       if (left) tried.set(nameOf(one), Date.now());
-      else tried.delete(nameOf(one));
+      else [tried, refusals].forEach((map) => map.delete(nameOf(one)));
     }
     let isWell = true;
     for (const range of old) {
@@ -253,9 +266,9 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
       range.to = roundAt(Date.now()).round + 1;
       delete range.isOpen;
     }
-    const again = () => aside().filter(({ isUnseen }) => !isUnseen);
+    const again = () => aside().filter((one) => !one.isUnseen && (refusals.get(nameOf(one)) ?? 0) < MOST_TRIES);
     for (let i = 0; i < A_TURN && saved.clear <= newest && !stopped; i++) await attempt({ app, round: saved.clear }, () => saved.clear!++);
-    const due = again().filter((one) => Date.now() - (tried.get(nameOf(one)) ?? 0) >= AGAIN_MS);
+    const due = again().filter((one) => Date.now() - (tried.get(nameOf(one)) ?? 0) >= AGAIN_MS * 2 ** (refusals.get(nameOf(one)) ?? 0));
     for (const one of due.slice(0, A_TURN)) if (!stopped) await attempt(one);
     for (let i = 0; i < A_TURN && again().length < MOST_ASIDE && !stopped; i++) {
       const range = old.find(({ from, to }) => from < to);
@@ -302,7 +315,10 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
       const left = [...Map.groupBy(all.slice(i, i + PER_CALL), ({ player }) => toBase58(player)).values()].map((some) => ({ player: some[0]!.player, spots: some.map(({ spot }) => spot) }));
       await run(owner, clear.invocation(address, gas(), { round: BigInt(round), left }), clear).catch((e) => {
         // Their own pages were first.
-        if (!(e instanceof Error) || e.message !== "NothingToCollect") throw e;
+        if (e instanceof Error && e.message === "NothingToCollect") return;
+        const name = nameOf({ app, round });
+        if (refusal(e)) refusals.set(name, (refusals.get(name) ?? 0) + 1);
+        throw e;
       });
     }
     if (all.length) await lasting(flyby);

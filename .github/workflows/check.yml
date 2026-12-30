@@ -31,16 +31,19 @@ jobs:
       # Only the built contract has the little memory it really gets.
       - if: matrix.chain == 'engine'
         run: |
-          BUILT=1 cargo test --locked -p holdfast full_room
-          BUILT=1 cargo test --locked -p offer far_from_the_gas
-          BUILT=1 cargo test --locked -p outgrow -- full_arena largest_way_home
-          BUILT=1 cargo test --locked -p auction full_of_bids
-          BUILT=1 cargo test --locked -p roulette gas_to_spare
-          BUILT=1 cargo test --locked -p budget full_turn
-          BUILT=1 cargo test --locked -p coinflip fits_into_its_gas
-          BUILT=1 cargo test --locked -p predict far_from_the_gas
-          BUILT=1 cargo test --locked -p exchange far_from_the_gas
-          BUILT=1 cargo test --locked -p stream gas_that_it_gets
+          set -o pipefail
+          # Cargo is content with a name that no test has.
+          built() { for name in "${@:2}"; do BUILT=1 cargo test --locked -p "$1" "$name" | tee "$RUNNER_TEMP/ran"; grep -q "ok\. [1-9]" "$RUNNER_TEMP/ran"; done; }
+          built holdfast full_room
+          built offer far_from_the_gas
+          built outgrow full_arena largest_way_home
+          built auction full_of_bids
+          built roulette gas_to_spare
+          built predict far_from_the_gas
+          built exchange far_from_the_gas
+          built stream gas_that_it_gets
+          built coinflip fits_into_its_gas
+          built budget full_turn
         working-directory: engine
   # The rules that Holdfast's page and its computer players run.
   rules:
