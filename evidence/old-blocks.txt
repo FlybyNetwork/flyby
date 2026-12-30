@@ -1,0 +1,48 @@
+A session that lets its old blocks go, on a PC with an AMD Ryzen 7 9850X3D, Ubuntu under WSL2, in Docker with 6 of its 16 threads and
+7 GB of memory. Other jobs ran on the rest. The local Stellar network shared the 6 threads. Our engine, build flyby.3. It begins with the
+version before this one, 24da87f7, and its engine, build flyby.1, and the first kill is the update. Six players send each other money
+without a pause, each a call after the other. A kill is SIGKILL to the gateway and the engine at the same moment.
+A player gives up a call after 3 seconds and makes the next one. Those aren't in the times.
+
+The PC's clock ran 1 to 2% fast until 23:58 UTC on 29 December, and was set back by up to 0.6 s every half minute. Lengths from before
+that are too long by as much.
+
+== The short run, 29 December 2026, 22:32 to 22:43 UTC. Blocks stay for 3 minutes.
+$ BEFORE=… ENGINE_BEFORE=… KEEP_HOURS=0.05 node evidence/old-blocks.ts 2 6
+
+  0.8 min  New: block 616, the oldest 1, 307 MB in all: events 4 MB, index 300 MB, copies of the index 1 MB, state 2 MB, signatures 1 MB, packed blocks 0 MB
+  2.8 min  Playing: 5633 calls, the median 123 ms, 99 of 100 within 206, the longest 368
+  2.8 min  With all blocks: block 2557, the oldest 1, 378 MB in all: events 20 MB, index 300 MB, copies of the index 13 MB, state 41 MB, signatures 2 MB, packed blocks 0 MB
+  2.8 min  Killed and updated, with all blocks: a call ran 3.2 s after the start
+  3.8 min  Playing: 2713 calls, the median 129 ms, 99 of 100 within 209, the longest 282
+  3.9 min  Killed, and told to let old ones go: a call ran 3.1 s after the start
+  7.1 min  While the first old blocks were packed: 8852 calls, the median 127 ms, 99 of 100 within 216, the longest 329
+  7.1 min  Until all of before were gone: 0 calls, the median undefined ms, 99 of 100 within undefined, the longest undefined
+  7.1 min  Without old blocks: block 6611, the oldest 3644, 426 MB in all: events 53 MB, index 306 MB, copies of the index 25 MB, state 37 MB, signatures 5 MB, packed blocks 2 MB
+ 10.1 min  Three minutes later: block 9478, the oldest 6044, 437 MB in all: events 29 MB, index 306 MB, copies of the index 46 MB, state 49 MB, signatures 5 MB, packed blocks 3 MB
+ 10.2 min  Killed, without old blocks: a call ran 2.2 s after the start
+ 11.2 min  Playing: 2765 calls, the median 124 ms, 99 of 100 within 224, the longest 2946
+ 11.2 min  The session says that it has no word of the first cash-out any more, and Stellar still has it, once
+ 11.2 min  The state is one file of 1 MB
+ 11.3 min  All 6020000000 units are there
+
+It ended with exit code 0.
+
+== The long run, from 29 December 2026, 22:31 UTC. Blocks stay for 1 hour, which comes to 75 minutes. It still runs: this is its first part.
+$ BEFORE=… ENGINE_BEFORE=… KEEP_HOURS=1 HOURS=9 node evidence/old-blocks.ts 20 6
+
+  0.8 min  New: block 748, the oldest 1, 309 MB in all: events 5 MB, index 300 MB, copies of the index 1 MB, state 3 MB, signatures 1 MB, packed blocks 0 MB
+  5.8 min  Playing: 14631 calls, the median 119 ms, 99 of 100 within 207, the longest 356
+  5.8 min  With all blocks: block 5791, the oldest 1, 469 MB in all: events 47 MB, index 300 MB, copies of the index 35 MB, state 80 MB, signatures 4 MB, packed blocks 0 MB
+ 10.8 min  Playing: 13974 calls, the median 125 ms, 99 of 100 within 215, the longest 314
+ 10.8 min  With all blocks: block 10589, the oldest 1, 551 MB in all: events 87 MB, index 300 MB, copies of the index 71 MB, state 83 MB, signatures 7 MB, packed blocks 0 MB
+ 15.8 min  Playing: 15269 calls, the median 113 ms, 99 of 100 within 209, the longest 563
+ 15.8 min  With all blocks: block 15839, the oldest 1, 580 MB in all: events 130 MB, index 300 MB, copies of the index 108 MB, state 28 MB, signatures 11 MB, packed blocks 0 MB
+ 20.8 min  Playing: 16133 calls, the median 107 ms, 99 of 100 within 183, the longest 658
+ 20.8 min  With all blocks: block 21370, the oldest 1, 689 MB in all: events 176 MB, index 300 MB, copies of the index 147 MB, state 48 MB, signatures 15 MB, packed blocks 0 MB
+ 20.9 min  Killed and updated, with all blocks: a call ran 3.2 s after the start
+ 21.9 min  Playing: 3413 calls, the median 103 ms, 99 of 100 within 169, the longest 293
+ 21.9 min  Killed, and told to let old ones go: a call ran 2.3 s after the start
+ 97.3 min  While the first old blocks were packed: 247267 calls, the median 106 ms, 99 of 100 within 195, the longest 2996
+ 97.3 min  Until all of before were gone: 3 calls, the median 198 ms, 99 of 100 within 198, the longest 225
+ 97.4 min  Without old blocks: block 107494, the oldest 26152, 2238 MB in all: events 890 MB, index 636 MB, copies of the index 642 MB, state 21 MB, signatures 71 MB, packed blocks 14 MB
