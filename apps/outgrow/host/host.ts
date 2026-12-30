@@ -136,7 +136,11 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
     });
     return true;
   }
-  const renewal = renewer(() => renew(network, owner, [home, ...(rounds ? [rounds] : [])]), report);
+  const renewal = renewer(async () => {
+    // It would take that one's number.
+    if (saved.deposit) throw new Error("A deposit of its owner is not through yet");
+    await renew(network, owner, [home, ...(rounds ? [rounds] : [])]);
+  }, report);
   let isStocking = false;
   async function keepStocked() {
     if (isStocking) return;

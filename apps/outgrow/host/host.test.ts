@@ -159,6 +159,19 @@ test("the standings and the rounds on Stellar are looked at once an hour, also w
   isAway = false;
 });
 
+test("they aren't renewed before a deposit that is signed and not through, but an hour later", async () => {
+  renewed.length = 0;
+  await withPurse(480, "the earlier", async (at) => {
+    await at.after(6000);
+    assert.deepEqual([at.kept(), renewed, at.told], [undefined, [], ["renew"]]);
+    const now = Date.now;
+    const clock = mock.method(Date, "now", () => now() + 3_600_000);
+    await at.after(6000);
+    clock.mock.restore();
+    assert.deepEqual(renewed, ["C1", "C2"]);
+  }, [], "C2");
+});
+
 test("so are they in a session that is full or ends, and it's told if that fails", async () => {
   for (const its of [{ full: true }, { closing: true }]) {
     [status, isRefused] = [its, true];

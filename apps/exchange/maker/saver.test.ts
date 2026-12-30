@@ -47,7 +47,8 @@ function start(t: TestContext, lent: () => boolean, more: { isAlone?: () => bool
     stellar: {
       isClosing: async () => more.isClosing?.() ?? false,
       open: async () => void asked.opened++,
-      renew: async () => {
+      renew: async (isPaying) => {
+        if (isPaying?.()) throw new Error("a deposit is on its way");
         asked.renewed++;
         if (more.renews?.() === false) throw new Error("no answer");
       },
@@ -112,7 +113,9 @@ test("a record is lent only once its owner's deposit from before a restart is th
   assert.equal(asked.opened, 0);
   isPaying = false;
   await wait(6);
-  assert.equal(asked.opened, 1);
+  assert.deepEqual([asked.opened, asked.renewed], [1, 0]);
+  await wait(3600);
+  assert.equal(asked.renewed, 1);
 });
 
 test("nor is its contract renewed before a deposit that is signed and not through", async () => {
