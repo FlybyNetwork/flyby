@@ -1,10 +1,10 @@
-// The shared board on real chains: deployed as its page does, played by three visitors at once, saved by its timer, sent home and lent again.
-// Needs a local Stellar network; see NETWORKS.local in the SDK. It takes a minute and a half.
+// The shared board on real chains: deployed as its page does, played by three visitors at once, saved by its timer, sent home, lent again and moved to a new contract.
+// Needs a local Stellar network; see NETWORKS.local in the SDK. It takes about two minutes.
 
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -36,7 +36,8 @@ test("everybody plays on one board, and Stellar gets every round, also after it 
   await deploy();
   const contracts = JSON.parse(readFileSync(out, "utf8"));
   const flyby = await openFlyby(URL, { expect: contracts });
-  const app = engineAddress(contracts.app), home = new Home({ ...readOptions(NETWORKS.local), contractId: contracts.home });
+  let app = engineAddress(contracts.app);
+  const home = new Home({ ...readOptions(NETWORKS.local), contractId: contracts.home });
   const look = async (delegation: bigint) => (await Board.v0_1.board.view({ client: flyby.client, address: app, args: { delegation } })).value;
   /** The number of the lock, once the session has the board. */
   const lent = async () => {
@@ -82,4 +83,16 @@ test("everybody plays on one board, and Stellar gets every round, also after it 
   assert.equal((await look(second))!.round, 4n);
   await win(second, 4n, true);
   await until(500, async () => (await rounds()).join() === "1,3,0");
+
+  // A new contract on the session goes on from what Stellar has.
+  const kept = readdirSync(join(dir, "app")).filter((file) => /^app-\w+\.json$/.test(file)).map((file) => join(dir, "app", file));
+  assert.equal(kept.length, 1);
+  // As after a new build.
+  writeFileSync(kept[0]!, JSON.stringify({ ...JSON.parse(readFileSync(kept[0]!, "utf8")), code: "older", hash: "older" }));
+  await deploy("--keep-stellar");
+  const renewed = JSON.parse(readFileSync(out, "utf8"));
+  assert.deepEqual([renewed.home === contracts.home, renewed.app === contracts.app], [true, false]);
+  app = engineAddress(renewed.app);
+  const { round, blue_rounds: wins } = (await look(await lent()))!;
+  assert.deepEqual([round, wins], [5n, 3n]);
 });

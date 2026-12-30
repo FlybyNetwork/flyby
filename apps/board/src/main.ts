@@ -1,4 +1,4 @@
-import { engineAddress, gas, openFlyby, readOptions, run, until } from "@flyby/sdk";
+import { engineAddress, gas, needsTokens, openFlyby, readOptions, run, until } from "@flyby/sdk";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/board/index.js";
 import { $, whyNot } from "../../buttons.ts";
 import { GATEWAY } from "../../gateway.ts";
@@ -32,7 +32,8 @@ let view: View | null = null;
 let ends = 0;
 let sent = 0;
 let isLooking = false;
-let rounds = 0;
+/** How many rounds have ended here, and how many of them Stellar has. */
+let [rounds, saved] = [0, 0];
 let isSaving = false;
 
 async function read() {
@@ -46,8 +47,8 @@ function show(now: View | null) {
   const before = view;
   view = now;
   for (const side of SIDES) $<HTMLButtonElement>(side).disabled = !now;
+  ends = now?.ms_left ? performance.now() + Number(now.ms_left) : 0;
   if (!now) return void look(delegation === undefined && !before ? 0 : AGAIN_MS);
-  ends = now.ms_left === null ? 0 : performance.now() + Number(now.ms_left);
   $("lead").textContent = String(now.lead);
   $("round").textContent = String(now.round);
   $("reds").textContent = String(now.red);
@@ -56,6 +57,7 @@ function show(now: View | null) {
   const ahead = Math.max(-1, Math.min(1, Number(now.blue - now.red) / Number(now.lead)));
   $("mark").style.left = `${50 + 50 * ahead}%`;
   if (!before) say("Press for a side. The first press starts the round.");
+  else if (now.round > before.round + 1n) say("");
   else if (now.round > before.round) say(`${now.red_rounds > before.red_rounds ? "Red won" : now.blue_rounds > before.blue_rounds ? "Blue won" : "Nobody won"} round ${now.round - 1n}.`);
   if (now.round !== before?.round) void save(Number(now.round) - 1);
 }
@@ -80,11 +82,14 @@ async function save(ended: number) {
   if (isSaving) return;
   isSaving = true;
   await until(AGAIN_MS, async () => {
-    const saved = (await onStellar.rounds()).result.unwrap(), has = saved.red + saved.blue + saved.even;
-    $("saved").textContent = `Red ${saved.red}, Blue ${saved.blue}${has < rounds ? `. Round ${rounds} isn't there yet` : ""}`;
-    return has >= rounds;
+    const { red, blue, even } = (await onStellar.rounds()).result.unwrap();
+    saved = red + blue + even;
+    $("saved").textContent = `Red ${red}, Blue ${blue}${saved < rounds ? `. Round ${rounds} isn't there yet` : ""}`;
+    return saved >= rounds;
   }).catch(console.warn);
   isSaving = false;
+  // It gives up after a while, and another round may have ended meanwhile.
+  if (saved < rounds) void save(rounds);
 }
 
 let player: ReturnType<typeof flyby.wallet> | undefined;
@@ -108,6 +113,8 @@ async function press(blue: boolean) {
   try {
     await run(await ready(), Board.v0_1.press.invocation(app, gas(), args));
   } catch (e) {
+    // The next press gets more.
+    if (needsTokens(e)) funded = undefined;
     say(whyNot(e));
   } finally {
     sent--;

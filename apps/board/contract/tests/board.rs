@@ -273,7 +273,7 @@ fn commits_keep_their_distance_and_the_timer_sends_what_had_to_wait() {
 fn a_press_starts_a_timer_that_was_lost() {
     let g = Game::new();
     g.press("alice", 1, true).assert_success();
-    g.at(ROUND + LATE_MS - 1);
+    g.at(ROUND - 1_000);
     let due = |g: &Game| {
         let tasks = FlybyTasksClient::new(&who("tasks"));
         let task = g.run("operator", move || {
@@ -283,15 +283,56 @@ fn a_press_starts_a_timer_that_was_lost() {
     };
     let before = due(&g);
     g.press("bob", 1, true).assert_success();
-    g.at(ROUND + LATE_MS + 100);
+    g.at(ROUND + 1_000);
     assert_eq!(due(&g), before);
     g.press("bob", 1, true).assert_success();
     g.env.advance_block();
     assert!(due(&g) > before);
     assert_eq!(
-        sent(&g.tick(ROUND + LATE_MS + 100 + BEAT)),
+        sent(&g.tick(ROUND + 1_000 + BEAT)),
         [(won(0, 1, 0), false)]
     );
+}
+
+#[test]
+fn a_crowd_that_presses_on_does_not_hold_up_a_timer_that_was_late() {
+    let g = Game::new();
+    g.press("alice", 1, true).assert_success();
+    let late = ROUND + 60_000;
+    g.at(late);
+    g.press("bob", 1, true).assert_success();
+    for ms in (100..BEAT).step_by(100) {
+        g.at(late + ms);
+        g.press("bob", 1, true).assert_success();
+    }
+    assert_eq!(sent(&g.tick(late + BEAT)), [(won(0, 1, 0), false)]);
+}
+
+#[test]
+fn a_round_that_is_over_goes_home_also_if_the_timer_has_not_come_yet() {
+    let g = Game::new();
+    g.presses(1, true, LEAD);
+    assert_eq!(sent(&g.close()), [(won(0, 1, 0), true)]);
+    let g = Game::new();
+    g.press("alice", 1, false).assert_success();
+    g.at(ROUND + 1_000);
+    assert_eq!(sent(&g.close()), [(won(1, 0, 0), true)]);
+}
+
+#[test]
+fn it_goes_home_while_people_press_but_not_in_a_block_that_ends_a_round() {
+    let g = Game::new();
+    g.presses(1, true, 2);
+    g.press("alice", 1, true).assert_success();
+    let home = g.close();
+    home.assert_success();
+    assert_eq!(sent(&home), [(won(0, 0, 0), true)]);
+    let g = Game::new();
+    g.presses(1, true, LEAD);
+    assert_eq!(sent(&g.tick(1_000)), [(won(0, 1, 0), false)]);
+    assert!(!g.close().is_success());
+    g.env.advance_block();
+    assert_eq!(sent(&g.close()), [(won(0, 1, 0), true)]);
 }
 
 #[test]

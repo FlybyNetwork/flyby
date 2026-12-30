@@ -30,22 +30,32 @@ const here = new Map<bigint, object>();
 const asked: (bigint | undefined)[] = [];
 const calls: { delegation: bigint; round: bigint; blue: boolean }[] = [];
 let saved = { red: 0, blue: 0, even: 0 };
-let [funds, refuses] = [0, false];
+let [funds, refuses] = [0, ""];
 let answers = Promise.withResolvers<void>();
 let shown: () => Promise<void> = async () => {};
-let polls: (() => Promise<boolean>)[] = [];
+/** Of the wait for Stellar that is on: asks once more, or gives up. */
+let poll: { again: () => Promise<boolean>; giveUp: () => void } | undefined;
 const board = (more: object) => ({ round: 1n, red: 0n, blue: 0n, red_rounds: 0n, blue_rounds: 0n, ms_left: null, lead: 25n, ...more });
 
 mock.module("@flyby/sdk", { namedExports: {
   engineAddress: (at: string) => at,
   gas: () => 0n,
+  needsTokens: (e: Error) => e.message === "Too few tokens",
   readOptions: () => ({}),
   run: async (_: unknown, call: (typeof calls)[number]) => {
     calls.push(call);
     await answers.promise;
-    if (refuses) throw new Error("No");
+    if (refuses) throw new Error(refuses);
   },
-  until: async (_: number, met: () => Promise<boolean>) => { if (!(await met())) polls.push(met); },
+  until: (_: number, met: () => Promise<boolean>) => new Promise<void>((done, fail) => {
+    const again = async () => {
+      const isMet = await met();
+      if (isMet) done();
+      return isMet;
+    };
+    poll = { again, giveUp: () => fail(new Error("This is taking longer than it should")) };
+    void again();
+  }),
   openFlyby: async () => ({
     status: {}, client: {},
     wallet: () => ({ account: { address: "ME" } }),
@@ -121,16 +131,35 @@ test("a round that ended is called saved only once Stellar has it", async () => 
   await shown();
   assert.equal(text("notice"), "Nobody won round 5.");
   saved = { red: 3, blue: 1, even: 0 };
-  assert.equal(await polls[0]!(), false);
+  assert.equal(await poll!.again(), false);
+  // It may take Stellar longer than one wait.
+  const first = poll;
+  poll!.giveUp();
+  await settle();
+  assert.notEqual(poll, first);
   // One commit has all that came before it.
   saved = { red: 3, blue: 1, even: 1 };
-  assert.equal(await polls[0]!(), true);
+  assert.equal(await poll!.again(), true);
   assert.equal(text("saved"), "Red 3, Blue 1");
 });
 
+test("a page that missed some rounds names no winner", async () => {
+  here.set(7n, board({ red_rounds: 4n, blue_rounds: 2n, round: 8n }));
+  await shown();
+  assert.deepEqual([text("won"), text("notice")], ["Red 4, Blue 2", ""]);
+  saved = { red: 4, blue: 2, even: 1 };
+  await poll!.again();
+});
+
 test("a board that went home and came back is found under its new number", async () => {
+  here.set(7n, board({ red_rounds: 4n, blue_rounds: 2n, round: 8n, ms_left: 20_000n }));
+  await shown();
+  tick();
+  assert.equal(text("time"), "ends in 20 s");
   here.delete(7n);
   await shown();
+  tick();
+  assert.equal(text("time"), "");
   await shown();
   assert.equal(part("blue").disabled, true);
   assert.match(text("notice"), /isn't on the session now/);
@@ -138,7 +167,7 @@ test("a board that went home and came back is found under its new number", async
   assert.equal(calls.length, 6);
   await wait();
   locked = 8n;
-  here.set(8n, board({ red_rounds: 3n, blue_rounds: 1n, round: 6n }));
+  here.set(8n, board({ red_rounds: 4n, blue_rounds: 2n, round: 8n }));
   await wait();
   assert.equal(part("blue").disabled, false);
   press("blue");
@@ -147,14 +176,18 @@ test("a board that went home and came back is found under its new number", async
 });
 
 test("a press that fails says why, and the next one tries again", async () => {
-  refuses = true;
+  refuses = "No";
   answers = Promise.withResolvers<void>();
   answers.resolve();
   press("red");
   await settle();
   assert.equal(text("notice"), "No");
-  refuses = false;
+  refuses = "Too few tokens";
   press("red");
   await settle();
-  assert.equal(calls.length, 9);
+  assert.equal(funds, 1);
+  refuses = "";
+  press("red");
+  await settle();
+  assert.deepEqual([calls.length, funds], [10, 2]);
 });

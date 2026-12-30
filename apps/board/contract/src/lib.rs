@@ -2,6 +2,7 @@
 //! Red against blue: a round ends once a side is `LEAD` presses ahead, or when its time is up. A timer ends it, so no page has to.
 #![cfg_attr(not(feature = "dev"), no_std)]
 
+use core::cmp::Ordering;
 use flyby_engine::*;
 use thruput_sdk::storage::{Deletable, Map, Node, Value};
 use thruput_sdk::*;
@@ -20,7 +21,7 @@ pub const ROUND_MS: u64 = 30_000;
 pub const SAVE_MS: u64 = 5_000;
 /// How often the timer looks.
 pub const BEAT_MS: u32 = 500;
-/// A round that should have ended this long ago has lost its timer.
+/// A timer that should have come this long ago is lost.
 pub const LATE_MS: u64 = 5_000;
 const MS: u64 = 1_000_000;
 
@@ -104,6 +105,20 @@ impl Board {
         let tasks = self.config.get().tasks;
         tasks.client().schedule(delegation, BEAT_MS, u32::MAX);
     }
+
+    /// Adds the round that is on to `rounds` if it's over.
+    fn end(&self, delegation: u64, clock: &Clock, rounds: &mut Rounds) -> bool {
+        let presses = self.presses.at(&delegation).get();
+        let is_over = clock.ends.as_ref().is_some_and(|ends| now() >= **ends) || is_won(&presses);
+        if is_over {
+            match presses.red.cmp(&presses.blue) {
+                Ordering::Greater => rounds.red += 1,
+                Ordering::Less => rounds.blue += 1,
+                Ordering::Equal => rounds.even += 1,
+            }
+        }
+        is_over
+    }
 }
 
 fn now() -> u64 {
@@ -155,7 +170,12 @@ impl Board {
         };
         if now < ends && !is_won(&self.presses.at(&delegation).get()) {
             self.count(delegation, blue);
-        } else if now >= ends + LATE_MS * MS {
+            return;
+        }
+        // Not at every press, as each start puts off the next look.
+        let tasks = self.config.get().tasks.client();
+        let task = tasks.task(&get_current_address(), delegation);
+        if task.is_none_or(|task| now >= *task.due + LATE_MS * MS) {
             self.start_timer(delegation);
         }
     }
@@ -170,21 +190,14 @@ impl FlybyTick for Board {
         let Some((mut rounds, mut clock)) = self.get(delegation) else {
             return false;
         };
-        let (now, presses) = (now(), self.presses.at(&delegation).get());
-        let is_over = clock.ends.as_ref().is_some_and(|ends| now >= **ends) || is_won(&presses);
+        let now = now();
+        let is_over = self.end(delegation, &clock, &mut rounds);
         if is_over {
-            if presses.red > presses.blue {
-                rounds.red += 1;
-            } else if presses.blue > presses.red {
-                rounds.blue += 1;
-            } else {
-                rounds.even += 1;
-            }
             clock.ends = None;
             clock.is_behind = true;
             self.rounds.at_mut(&delegation).set_exclusive(&rounds);
-            // Exclusive, so that no press in this block gets into the next round.
-            self.presses.at_mut(&delegation).delete_exclusive();
+            // None is added in this block, as each press sees that the round is over.
+            self.presses.at_mut(&delegation).delete();
             log_event(&ChangedEvent { delegation });
         }
         let saves = clock.is_behind && now >= *clock.saved + SAVE_MS * MS;
@@ -222,17 +235,18 @@ impl FlybyApp for Board {
         });
     }
 
-    /// The board is everybody's, so only the session's operator sends it home, once its owner asked on Stellar. A round that is on is lost.
+    /// The board is everybody's, so only the session's operator sends it home, once its owner asked on Stellar. A round that isn't over yet is lost.
     fn flyby_release(&mut self, delegation: u64) {
         let port = self.config.get().port;
         ensure(
             get_caller() == port.client().operator(),
             BoardError::NotAllowed,
         );
-        let (rounds, _) = self.get(delegation).or_throw(BoardError::NotHere);
+        let (mut rounds, clock) = self.get(delegation).or_throw(BoardError::NotHere);
+        self.end(delegation, &clock, &mut rounds);
         self.rounds.at_mut(&delegation).delete_exclusive();
         self.clocks.at_mut(&delegation).delete_exclusive();
-        self.presses.at_mut(&delegation).delete_exclusive();
+        // The presses stay behind. To delete them, this would have to wait for a block without any.
         port.client().release(delegation, rounds.to_state());
     }
 }
