@@ -163,7 +163,7 @@ async function drill(port: number) {
     return lines;
   };
   const lineIn = (text: string) => /--approve (\S+)/.exec(text)![1]!;
-  const file = join(dir, "ann.json");
+  const file = join(dir, "key.json");
   writeFileSync(file, JSON.stringify({ network: net, hub: hubId, operator, tokens: [xlm!.stellar], key: seed.toString("hex") }), { mode: 0o600 });
   const leave = async (says: RegExp) => {
     const answer = await type(["examples/leave.ts", file, "--to", to]);
