@@ -80,6 +80,8 @@ export class Loan {
 export class Trip extends Loan {
   delegation?: bigint;
   readonly flyby;
+  isReady = false;
+  #ready?: Promise<void>;
   #seller;
   #player;
   #app;
@@ -92,8 +94,15 @@ export class Trip extends Loan {
     this.#app = engineAddress(contracts.app);
   }
 
-  /** Makes the offer, unless there is one, and sees to it that it has something to sell. */
-  async prepare() {
+  /** Gets the account and the session key ready, and an offer that has something to sell. Once, or again if it failed. */
+  prepare() {
+    return (this.#ready ??= this.#prepare().then(() => { this.isReady = true; }, (e) => {
+      this.#ready = undefined;
+      throw e;
+    }));
+  }
+
+  async #prepare() {
     const exists = await openRpc(this.flyby.status.network).getAccount(this.user).then(() => true, () => false);
     const { address } = this.#player.account;
     await (exists ? fund(this.flyby, address) : this.flyby.faucet(address, this.user, STORAGE));
@@ -117,6 +126,7 @@ export class Trip extends Loan {
 
   /** Buys XLM for `pays` at the price on Stellar, and gives how much came. Anybody can, not only the seller. */
   async buy(pays: bigint) {
+    await this.prepare();
     if ((await this.#dollars()) < pays) {
       const token = engineAddress(this.#token("TESTUSD").engine);
       const { receipt } = await this.flyby.withdraw(this.#player, token, this.user, 10n * pays);
