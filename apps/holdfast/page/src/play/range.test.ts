@@ -1,4 +1,4 @@
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as THREE from "three/webgpu";
 import { cameraPosition, cameraProjectionMatrixInverse, positionLocal, positionView } from "three/tsl";
 import { loadSim, type SimExports } from "../../rules/js/sim-wasm.ts";
@@ -29,6 +29,10 @@ import { runNode } from "../render/runNode.fixture.ts";
 
 // Some cases step thousands of frames: a busy machine needs more than the usual five seconds.
 vi.setConfig({ testTimeout: 60_000 });
+
+// Speeds, spins and jitter are drawn by chance: each test draws the same ones every run.
+beforeEach(() => void vi.spyOn(Math, "random").mockImplementation(random(1)));
+afterEach(() => void vi.restoreAllMocks());
 
 // The range on its own wasm, without a browser: the page furniture is a stub that keeps what is written to it.
 type El = {
@@ -1315,9 +1319,6 @@ describe("a spent case", () => {
   });
 
   it("comes to rest on its side at its own radius above the floor, turned as it happened to be, over its last bounce and not in a snap", async () => {
-    // The cases are thrown to one side, so they lean that way, and by chance now and then past the limit below.
-    const chance = vi.spyOn(Math, "random").mockImplementation(random(1));
-    onTestFinished(() => chance.mockRestore());
     // Out in the open, on a crate, let go level just over one, where it never bounces, and on a slope.
     const hill = (x: number, z: number) => terrainHeight(TEST_HILLS, x, z),
       level = new THREE.Vector3(0, 1, 0),
