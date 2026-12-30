@@ -32,7 +32,7 @@ The last one takes about six minutes and needs no engine, no Docker and no keys.
 |---|---|---|
 | `@reown/appkit`, `@walletconnect/sign-client`, `@hot-wallet/sdk` | Stellar Wallets Kit | We offer none of these wallets, so an [empty package](SECURITY.md#packages-we-leave-out) stands in for each |
 | `semver` | Freighter's package, 7.7.1 | 7.8.6 has a fix that 7.7.1 lacks |
-| `axios` | Stellar's SDK, 1.20.0 | `npm audit` warns about that one, and not about 1.23.0 |
+| `axios` | Stellar's SDK, 1.20.0 | `npm audit` warns about that one, and not about 1.23.0. Some versions of npm only mark it `overridden` |
 | `typescript` | Twind, in Stellar Wallets Kit, 4.8 | It asks for it only for its types, and we check our code with 7.1.2 |
 
 ## Where things are, and what to test
