@@ -14,6 +14,7 @@ import {
   connect,
   deploy,
   engineAddress,
+  FaucetEmpty,
   type Flyby,
   fund,
   gas,
@@ -35,6 +36,7 @@ import { ERC20, FlybyToken } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Keypair } from "@stellar/stellar-sdk";
 import { type ContractAddress, type ContractCall, deserializeSignedTransaction, Ed25519Signer, fromHex0x, toBase58 } from "@thruputchain/client";
 import { ContractType } from "@thruputchain/protocol";
+import { allowance } from "../src/allowance.ts";
 import { Callers } from "../src/callers.ts";
 import { catchUp, lastTime } from "../src/catch-up.ts";
 import { engineCode } from "../src/artifacts.ts";
@@ -43,6 +45,7 @@ import { openLine } from "../src/line.ts";
 import { type Block, Journal, waysOut } from "../src/journal.ts";
 import { startNames } from "../src/names.ts";
 import { ENGINE_MEMORY, startNode } from "../src/node.ts";
+import { shareIsBack } from "../../apps/patient.ts";
 import { topUp } from "../../apps/saved.ts";
 import { STORAGE } from "../../apps/storage.ts";
 import { Practice } from "../../site/src/practice.ts";
@@ -1941,40 +1944,76 @@ test("one address gets tokens for a third of the memory that is free, and whoeve
   assert.equal(await ask("4.3.0.4", 20), 200);
 });
 
-for (const [size, port, stated] of [["2G", 9785, 40], ["4G", 9789, 80]] as const) {
-  test(`with ${size} at least ${stated} players a day get in beside programs that keep asking behind the same address`, async (t) => {
+for (const [size, port] of [["2G", 9785], ["4G", 9789]] as const) {
+  test(`with ${size} programs that keep asking for 20 tokens get at most half, and players behind the same address get in as often as if there were one limit, or more`, async (t) => {
     let memory = 0, stores = false;
-    const left = () => storable({ memory }, size);
+    const [most, left] = [giftsFor(size), () => storable({ memory }, size)];
+    const give = (tokens = 20) => void (stores && (memory += (tokens * 1e6) / bytesOf(size)));
     t.after(await startServer({
-      ...options, port, limits: { callsPerSecond: 5000, faucet: giftsFor(size) },
+      ...options, port, limits: { callsPerSecond: 5000, faucet: most },
       // The gateway counts with ENGINE_MEMORY, which may be another size.
       room: () => ({ freeGb: 42, memory: 0.55 - (left() * 1e6) / bytesOf(ENGINE_MEMORY) }),
-      faucet: async (_to, _stellar, _own, tokens = 20) => (stores && (memory += (tokens * 1e6) / bytesOf(size)), false),
+      faucet: async (_to, _stellar, _own, tokens) => (give(tokens), false),
     }));
     const engine = toBase58(operator.account.address);
-    const most = async (who: string, tokens?: number) => {
-      for (let i = 0; ; i++) {
-        const { status } = await fetch(`http://127.0.0.1:${port}/faucet`, { method: "POST", headers: { "x-forwarded-for": who }, body: JSON.stringify({ engine, tokens }) });
-        if (status !== 200) return i;
-      }
+    const ask = async (who: string, tokens?: number) =>
+      (await fetch(`http://127.0.0.1:${port}/faucet`, { method: "POST", headers: { "x-forwarded-for": who }, body: JSON.stringify({ engine, tokens }) })).ok;
+    /** One limit for requests of any size. */
+    const single = () => {
+      const may = allowance(most / 86_400, most);
+      return async (who: string, tokens = 20) => {
+        const yes = may(who, tokens / 20, false, Math.min(1, Math.max(tokens, left() / 3) / 20 / most));
+        if (yes) give(tokens);
+        return yes;
+      };
     };
     const pass = passer(t);
-    for (const used of [0.02, 0.3]) for (const isStored of [false, true]) {
-      [memory, stores] = [used, isStored];
-      const who = `4.7.${used * 100}.${+isStored}`, state = `${used} in use, ${isStored ? "stored" : "held"}`;
-      const third = left() / 3;
-      let programs = 0, players = 0;
-      for (let hour = 0; hour < 24; hour++) {
-        programs += await most(who);
-        players += await most(who, 6);
-        if (!hour) assert(programs > 1 && programs * 20 <= third / 2 && programs * 20 + players * 6 <= third, `${programs} and ${players} at once, ${state}`);
+    /** How many get in on a day, and tokens for programs at once and for all. */
+    const day = async (asks: typeof ask, who: string, used: number, isLate: boolean) => {
+      const all = async (tokens?: number) => {
+        for (let i = 0; ; i++) if (!(await asks(who, tokens))) return i;
+      };
+      memory = used;
+      for (let hour = 0; isLate && hour < 24; hour++) {
+        await all(6);
         pass(3_600_000);
       }
-      assert(players >= stated, `${players} players, ${state}`);
-      assert(programs * 20 <= third / 2 + giftsFor(size) * 10, `${programs} programs, ${state}`);
+      const third = left() / 3, first = { programs: 0, players: 0 };
+      let programs = 0, players = 0;
+      for (let hour = 0; hour < 24; hour++) {
+        programs += await all();
+        players += await all(6);
+        if (!hour) Object.assign(first, { programs, players });
+        pass(3_600_000);
+      }
+      return { third, first, programs, players };
+    };
+    for (const used of [0.02, 0.3]) for (const isStored of [false, true]) for (const isLate of [false, true]) {
+      stores = isStored;
+      const who = `4.7.${used * 100}.${+isStored}${+isLate}`, state = `${used} in use, ${isStored ? "stored" : "held"}, ${isLate ? "after a day of players" : "at first"}`;
+      const now = await day(ask, who, used, isLate), before = await day(single(), who, used, isLate);
+      assert(now.first.programs * 20 <= Math.max(20, now.third / 2), `${now.first.programs} programs at once, ${state}`);
+      assert(now.programs * 20 <= Math.max(20, now.third / 2) + most * 10, `${now.programs} programs, ${state}`);
+      assert(now.first.players >= before.first.players && now.players >= before.players, `${now.players} players instead of ${before.players}, ${state}`);
+      // At first the rest is theirs, up to one request.
+      if (!isLate && !isStored) assert(now.first.players * 6 > now.third / 2 - 6, `${now.first.players} players at once, ${state}`);
     }
   });
 }
+
+test("one who is refused more than 6 tokens hears whether a request for 6 can still go through", async (t) => {
+  t.after(await startServer({ ...options, port: 9799, limits: { callsPerSecond: 5000, faucet: 6 }, room: roomy, faucet: async () => false }));
+  const ask = async (tokens?: number) => {
+    const answer = await fetch("http://127.0.0.1:9799/faucet", { method: "POST", headers: { "x-forwarded-for": "4.8.0.1" }, body: JSON.stringify({ engine: toBase58(operator.account.address), tokens }) });
+    return answer.ok ? "" : await answer.text();
+  };
+  for (let i = 0; i < 3; i++) assert.equal(await ask(), "");
+  const only = await ask();
+  assert.match(only, /^Too many faucet requests from your network, which has had its share for now\. A request for 6 tokens, enough for a player, can still go through\. Try again in \d+ minutes$/);
+  assert.match(shareIsBack(new FaucetEmpty(only))!, /^\d+ minutes$/);
+  for (let i = 0; i < 10; i++) assert.equal(await ask(6), "", `player ${i}`);
+  for (const tokens of [undefined, 6]) assert.match(await ask(tokens), /^Too many faucet requests from your network, which has had its share for now\. Try again in \d+ minutes$/);
+});
 
 test("programs beside the gateway start again however little can still be stored", async (t) => {
   const given: boolean[] = [];

@@ -564,7 +564,8 @@ export async function startServer(options: ServerOptions) {
         const size = Math.max(tokens ?? GIFT, COUNTED) / GIFT;
         // A third of what can still be stored, so that one address alone cannot fill the session. The first request is always served.
         const third = storable(options.room()) / 3 / GIFT;
-        const part = isOurs(who) ? 1 : Math.min(1, Math.max(size, third) / limits.faucet);
+        const partFor = (size: number) => (isOurs(who) ? 1 : Math.min(1, Math.max(size, third) / limits.faucet));
+        const part = partFor(size);
         const large = isOurs(who) || size * GIFT <= COUNTED ? 0 : size;
         const largePart = Math.min(1, Math.max(size, third / 2) / mostLarge);
         const settleLarge = large ? largeGifts.hold(range, large, false, largePart) : () => {};
@@ -572,7 +573,9 @@ export async function startServer(options: ServerOptions) {
         if (!settleGift) {
           settleLarge?.(0);
           const minutes = Math.ceil(Math.max(gifts.secondsTo(range, size, part), large && largeGifts.secondsTo(range, large, largePart)) / 60);
-          throw new Refusal(429, `Too many faucet requests from your network, which has had its share for now. Try again in ${minutes > 1 ? `${minutes} minutes` : "a minute"}`);
+          const least = COUNTED / GIFT;
+          const small = large && gifts.secondsTo(range, least, partFor(least)) <= 0 ? `A request for ${COUNTED} tokens, enough for a player, can still go through. ` : "";
+          throw new Refusal(429, `Too many faucet requests from your network, which has had its share for now. ${small}Try again in ${minutes > 1 ? `${minutes} minutes` : "a minute"}`);
         }
         // Whoever is past it still gets the rest, and can bring XLM from Stellar.
         const settleXlm = xlm === undefined ? undefined : coins.hold(range, xlm, false, share);
