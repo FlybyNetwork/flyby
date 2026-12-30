@@ -179,7 +179,10 @@ for (let hour = 1; hour <= Number(HOURS); hour++) {
       checked = String(text).trim().split("\n").at(-1)!;
       appendFileSync(`${dir}/member.log`, text);
     });
-    member.once("exit", (code) => say(`The member stopped with ${code}: ${checked}`));
+    member.once("exit", (code) => {
+      say(`The member stopped with ${code}: ${checked}`);
+      process.exitCode = 1;
+    });
   }
   if (hour % 2 === 0 && !CALM) await back("Killed", ...KEEP);
   times = [];
