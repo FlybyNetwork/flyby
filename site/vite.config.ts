@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { defineConfig, loadEnv } from "vite";
 import { named } from "../apps/cell.ts";
-import { license, server } from "../apps/preview.ts";
+import { licences, license, server } from "../apps/preview.ts";
 import { FOOTER, HEADER, PREVIEW } from "./src/frame.ts";
 import { dress, PAGES, searchable } from "./src/manual.ts";
 
@@ -13,6 +13,7 @@ const SEARCH = "virtual:search";
 export default defineConfig(({ mode }) => ({
   server,
   plugins: [
+    licences,
     {
       name: "docs",
       transformIndexHtml: { order: "pre", handler: (html, { path }) => dress(path.replace(/index\.html$/, ""), html) },
