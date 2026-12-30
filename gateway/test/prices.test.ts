@@ -32,6 +32,35 @@ test("a price is refused half a second after it was heard, but waits for two blo
   assert.deepEqual(sent.pop(), push(1_000_100, 999_700, 1_000_450));
 });
 
+test("with blocks far apart each price still gets into one, wherever between two it is posted", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+  for (const blockMs of [10, 100, 199, 200, 300, 400, 499, 500, 1000]) for (const phase of [0.1, 0.5, 0.9]) {
+    const { sent, wallet, feed, push } = posts();
+    const at = Date.now();
+    postPrices(wallet, feed, { latest: () => ({ price: 1, at: at - 280 }), stop: () => {} }, { blockMs: () => blockMs }, assert.ifError)();
+    // 20 ms on its way, and then into the next block.
+    const until = [at + 220, at + 2 * blockMs].find((one) => Buffer.compare(sent[0]!, push(1, at - 280, one)) === 0)!;
+    assert(at + 20 + phase * blockMs <= until, `blocks of ${blockMs} ms, ${phase}`);
+    assert(blockMs >= 200 || until === at + 220);
+  }
+});
+
+test("going to rest leaves no second without a price", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+  for (let from = 0; from < 1000; from += 7) {
+    let rests = false;
+    const at: number[] = [];
+    const wallet = { execute: async () => at.push(Date.now()), join: async () => void at.push(Date.now()) } as never;
+    const stop = postPrices(wallet, new Uint8Array(32) as ContractAddress, { latest: () => ({ price: 1, at: Date.now() }), stop: () => {} }, { blockMs: () => (rests ? 1000 : 10), resting: () => rests }, assert.ifError);
+    for (let ms = 0; ms < 1000 + from; ms++) t.mock.timers.tick(1);
+    rests = true;
+    for (let ms = 0; ms < 3000; ms++) t.mock.timers.tick(1);
+    stop();
+    const seconds = new Set(at.map((ms) => Math.floor(ms / 1000)));
+    assert.equal(seconds.size, Math.max(...seconds) - Math.min(...seconds) + 1, `after ${from} ms`);
+  }
+});
+
 test("of two prices from the same moment the later one is newer to the feed, so one that is overtaken can't replace it", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
   const { sent, wallet, feed, push } = posts();
@@ -41,15 +70,14 @@ test("of two prices from the same moment the later one is newer to the feed, so 
   assert.deepEqual(sent, [push(1, 999_900, 1_000_400), push(2, 999_900, 1_000_400, 1n), push(3, 999_900, 1_000_400, 2n), push(4, 999_950, 1_000_450)]);
 });
 
-test("the status says of each feed whether its price is unsettled now", () => {
+test("the status says of each feed whether its price is unsettled now, and leaves out one that gets no more prices", () => {
   let now: { price: number; at: number; isUnsettled?: boolean } | undefined = { price: 1, at: 0, isUnsettled: true };
   // The server copies it so, and writes it anew for each who asks.
-  const status = { feeds: [shown("XLM/USD", "a", { latest: () => now, stop: () => {} }), shown("OLD/USD", "b", undefined)] };
+  const status = { feeds: shown([{ name: "XLM/USD", engine: "a" }, { name: "OLD/USD", engine: "b" }], new Map([["XLM/USD", { latest: () => now, stop: () => {} }]])) };
   const said = () => JSON.parse(JSON.stringify({ ...status })).feeds;
-  const old = { name: "OLD/USD", engine: "b", unsettled: true };
-  assert.deepEqual(said(), [{ name: "XLM/USD", engine: "a", unsettled: true }, old]);
+  assert.deepEqual(said(), [{ name: "XLM/USD", engine: "a", unsettled: true }]);
   now = { price: 1, at: 0, isUnsettled: false };
-  assert.deepEqual(said(), [{ name: "XLM/USD", engine: "a" }, old]);
+  assert.deepEqual(said(), [{ name: "XLM/USD", engine: "a" }]);
   now = undefined;
   assert.deepEqual(said()[0], { name: "XLM/USD", engine: "a", unsettled: true });
 });
@@ -62,7 +90,8 @@ test("a clock that is set back holds up no price", (t) => {
   t.after(postPrices(wallet, feed, { latest: () => ({ price: 1, at: now }), stop: () => {} }, { blockMs: () => 100 }, assert.ifError));
   now = 970_000;
   t.mock.timers.tick(100);
-  assert.deepEqual(sent.at(-1), push(1, 970_000, 970_500));
+  // The feed takes nothing from before its last, and what is from after its block as from then.
+  assert.deepEqual(sent.at(-1), push(1, 1_000_000, 970_500, 1n));
 });
 
 test("a price is unsettled at a start and for five seconds after it was or there was none, also if its source calls it settled", (t) => {

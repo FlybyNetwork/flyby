@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { blend, exchanges, MARKETS, middle, together, worth } from "../src/exchanges.ts";
-import { calm, type PriceSource } from "../src/prices.ts";
+import { CLOCKS } from "../src/watch-clock.ts";
+import { calm, FRESH_MS, type PriceSource, SILENT_MS } from "../src/prices.ts";
 
 // Both clocks go by the mocked time. A mock of this one would keep a list of its million calls.
 performance.now = () => Date.now();
@@ -223,7 +224,8 @@ test("futures that leave the coin for long never take its price along", (t) => {
 
 /** How many milliseconds the lines are late. */
 let late = 0;
-const then = () => Date.now() - late;
+let now = () => Date.now();
+const then = () => now() - late;
 /** What each says when it is asked for its offers, as recorded. */
 const binance = (b: string, B: string, a: string, A: string, coin: string) => ({ u: 1, s: `${coin}USDT`, b, B, a, A });
 const futures = (b: string, B: string, a: string, A: string, coin: string) => ({ e: "depthUpdate", E: then(), s: `${coin}USDT`, b: [[b, B], ["0.01", "1"]], a: [[a, A], ["9", "1"]] });
@@ -254,6 +256,8 @@ const says: Record<string, (bid: string, bids: string, ask: string, asks: string
 function lines(t: TestContext, coins = ["BTC", "XLM"], file?: string, on: (socket: { url: string; close(): void }, text: string) => void = () => {}) {
   t.mock.timers.enable({ apis: ["setInterval", "setTimeout", "Date"], now: 1_000_000 });
   t.after(() => void (late = 0));
+  // Nobody says what time it is, unless a test does.
+  t.mock.method(globalThis, "fetch", async () => Promise.reject(new Error("away")));
   type Mine = Partial<WebSocket> & { url: string; sent: string[] };
   const sockets: Mine[] = [];
   t.mock.property(globalThis, "WebSocket", class {
@@ -463,6 +467,176 @@ test("what comes late still counts as old on a new line, and a computer that sle
   near(latest()?.price, 0.1);
 });
 
+/** All say both coins ten times a second, and servers say what time it is there. The clock for waits is `ahead` here and the time of day
+ * is `off`, and what comes is `slow`. Gives back how old a price is taken for, in all its looks from `after` seconds on. */
+function clocks(t: TestContext) {
+  const it = { every: 1, asks: 100, ahead: 0, off: 0, slow: 0, one: {} as Record<string, number>, wrong: {} as Record<string, number>, gone: [] as string[] };
+  const all = lines(t), told: number[] = [];
+  let n = 0;
+  const [right, before] = [Date.now, [now, performance.now] as const];
+  now = right;
+  // Mocks would keep a list of all calls.
+  Date.now = () => right() + it.off;
+  performance.now = () => right() + it.ahead;
+  t.after(() => void ([now, performance.now] = before, Date.now = right));
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    if (it.gone.includes(url)) throw new Error("away");
+    await new Promise((done) => setTimeout(done, it.asks));
+    const time = right() + (it.wrong[url] ?? 0);
+    // The question is given up after half a second.
+    await new Promise((done) => setTimeout(done, Math.min(400, 100 + it.slow)));
+    if (it.slow > 300) throw new Error("too late");
+    return { json: async () => ({ serverTime: time, data: [{ ts: `${time}` }], time, iso: new Date(time).toISOString() }) };
+  });
+  const pass = async (seconds: number, after = 0, each = () => {}) => {
+    told.length = 0;
+    for (let i = 0; i < seconds * 10; i++) {
+      n++;
+      if (i % it.every === 0) for (const name of NAMES) late = 60 + it.slow + (it.one[name] ?? 0), all.say(name, "48000", `${n}`, "48000", "1", "BTC"), all.say(name, "0.1", `${n}`, "0.1", "1");
+      const now = all.latest();
+      if (i >= after * 10) told.push(now ? Date.now() - now.at : NaN);
+      each();
+      t.mock.timers.tick(100);
+      for (let k = 0; k < 12; k++) await Promise.resolve();
+    }
+    return [...told];
+  };
+  const anew = () => { for (const name of NAMES) all.to(name).onclose!.call(null as never, {} as CloseEvent); };
+  return { it, pass, anew, all };
+}
+const URLS = Object.keys(CLOCKS);
+
+for (const by of [600, 2900, 60_000, 300_000, -600, -2900, -60_000, -300_000]) {
+  test(`three seconds after this computer's clock jumped by ${by} ms there are prices again, also with new lines and if two of the servers are away`, async (t) => {
+    const { it, pass, anew } = clocks(t);
+    await pass(15);
+    for (const isNew of [false, true]) {
+      it.ahead += by;
+      if (isNew) anew(), it.gone = URLS.slice(2);
+      const ages = await pass(20, 3);
+      assert(ages.every((age) => Math.abs(age) <= 200), `${[...new Set(ages)]}`);
+    }
+  });
+}
+
+test("a network that is late is not taken for a jump, however late, for how long, and with new lines", async (t) => {
+  const { it, pass, anew } = clocks(t);
+  await pass(15);
+  for (const slow of [450, 900, 2900, 60_000]) {
+    for (const isNew of [false, true]) {
+      it.slow = slow;
+      if (isNew) anew();
+      assert((await pass(60, 1)).every((age) => !(age < slow - 10)), `${slow} ms`);
+    }
+    it.slow = 0;
+    assert((await pass(20, 3)).every((age) => age <= 200));
+  }
+  // A little late, it is as old as it is.
+  it.slow = 250;
+  assert((await pass(30, 1)).every((age) => age > 200 && age < 300));
+});
+
+test("lines that stay late stay so for an hour", async (t) => {
+  const { it, pass } = clocks(t);
+  await pass(15);
+  [it.slow, it.every] = [900, 5];
+  assert((await pass(3600, 1)).every((age) => Number.isNaN(age)));
+});
+
+for (const gain of [2, -2]) {
+  test(`prices go on for an hour on a clock that gains ${gain} ms in 100, and whose time of day is set right by half a second every 32 s`, async (t) => {
+    const { it, pass } = clocks(t);
+    await pass(15);
+    let ticks = 0;
+    it.every = 3;
+    const ages = await pass(3600, 15, () => { it.ahead += gain, it.off = ++ticks % 320 ? it.off + gain : 0; });
+    // Offers come every 300 ms, and after each correction those from before don't count.
+    let missed = 0;
+    for (const age of ages) assert((missed = age <= 300 ? 0 : missed + 1) <= 3);
+    // What is late then is still late, though no server answers in time.
+    it.slow = 900;
+    assert((await pass(30, 1, () => void (it.ahead += gain))).every((age) => Number.isNaN(age)));
+  });
+}
+
+test("one exchange that is late is left out before the others' price comes too late to land", async (t) => {
+  const { it, pass, all } = clocks(t);
+  await pass(15);
+  for (const name of ["okx", "bybit", "kraken"]) {
+    for (const by of [250, 390, 410, 480, 700, 3000]) {
+      it.one = { [name]: by, [`${name} futures`]: by };
+      const ages = await pass(5);
+      for (const land of [30, 60, 100]) assert(ages.every((age) => age + land <= SILENT_MS), `${name} ${by} ms late`);
+      assert.equal(all.all.heard("BTC"), by < FRESH_MS ? 16 : name === "kraken" ? 15 : 14, "who is late isn't counted as heard");
+    }
+    // Nobody can tell it from a wrong clock there, so it stays out.
+    await pass(600);
+    assert.equal(all.all.heard("BTC"), name === "kraken" ? 15 : 14);
+    it.one = {};
+    await pass(1);
+    assert.equal(all.all.heard("BTC"), 16);
+  }
+});
+
+test("an exchange whose clock is ahead for a while counts again once it is right, also if that is how a line begins", async (t) => {
+  const { it, pass, anew, all } = clocks(t);
+  await pass(15);
+  for (const by of [-5000, -600_000]) {
+    for (const isNew of [false, true]) {
+      it.one = { kraken: by };
+      if (isNew) anew();
+      await pass(2);
+      assert.equal(all.all.heard("BTC"), NAMES.length - (isNew ? 1 : 0), "for some seconds it counts with what it said before");
+      it.one = {};
+      await pass(1);
+      assert.equal(all.all.heard("BTC"), NAMES.length);
+    }
+  }
+  // Set back, it looks like one that is late, and is missing.
+  it.one = { kraken: 5000 };
+  await pass(5);
+  assert.equal(all.all.heard("BTC"), NAMES.length - 1);
+});
+
+test("while no server says what time it is, a clock that falls behind stops nothing, and is made up for once they do", async (t) => {
+  const { it, pass } = clocks(t);
+  await pass(15);
+  it.gone = URLS;
+  await pass(5);
+  it.ahead -= 2900;
+  assert((await pass(60, 5)).every((age) => age <= 200));
+  it.gone = [];
+  // Nor is a jump taken for a clock that goes on falling behind.
+  it.ahead -= 2900;
+  await pass(3);
+  it.gone = URLS;
+  assert((await pass(60, 5)).every((age) => age <= 200));
+  it.gone = [];
+  assert((await pass(60, 5)).every((age) => age <= 200));
+});
+
+test("of a question that is quicker and an answer that is slower, the clock is only taken to have moved by the smaller part", async (t) => {
+  const { it, pass } = clocks(t);
+  it.asks = 200;
+  await pass(15);
+  [it.asks, it.slow] = [100, 200];
+  assert((await pass(10, 1)).every((age) => age > 90));
+});
+
+test("one server that sets its clock is not believed, nor a jump while the network is late", async (t) => {
+  const { it, pass } = clocks(t);
+  await pass(15);
+  for (const wrong of [-5000, 5000]) {
+    it.wrong = { [URLS[0]!]: wrong };
+    const ages = await pass(30);
+    assert(ages.every((age) => age <= 100), `${ages}`);
+  }
+  [it.ahead, it.slow] = [2900, 2900];
+  assert((await pass(30, 1)).every((age) => Number.isNaN(age)));
+  it.slow = 0;
+  assert((await pass(20, 3)).every((age) => age <= 200));
+});
+
 test("one message with a wrong time costs its market no more than a moment", (t) => {
   const { say, latest, rate } = lines(t);
   let n = 0;
@@ -568,6 +742,34 @@ test("a coin is asked for again at once if nothing was heard on the lines, or if
       t.mock.timers.tick(1000);
     }
   }
+});
+
+test("a coin that a market answers after all costs it no new line an hour later", (t) => {
+  const { sockets, to, say } = lines(t);
+  const open = () => { to("kraken").onopen!.call(null as never, {} as Event), say("kraken", "48000", `${sockets.length}`, "48000", "1", "BTC"); };
+  open(), t.mock.timers.tick(500), t.mock.timers.tick(500);
+  to("kraken").onclose!.call(null as never, {} as CloseEvent), t.mock.timers.tick(1000);
+  open(), t.mock.timers.tick(500), say("kraken", "0.1", "1", "0.1", "1");
+  const mine = to("kraken");
+  for (let s = 0; s < 3700; s++) t.mock.timers.tick(1000), say("kraken", "48000", `${s}`, "48000", "1", "BTC");
+  assert.equal(to("kraken"), mine);
+});
+
+test("a coin that nothing is heard of for a minute is asked for again on the same line", (t) => {
+  const { to, say } = lines(t);
+  const asks = () => to("kraken").sent.filter((text) => text.includes("XLM")).length;
+  to("kraken").onopen!.call(null as never, {} as Event);
+  const pass = (seconds: number, hasXlm: boolean) => {
+    for (let s = 0; s < 2 * seconds; s++) {
+      say("kraken", "48000", `${s + 1}`, "48000", "1", "BTC");
+      if (hasXlm) say("kraken", "0.1", `${s + 1}`, "0.1", "1");
+      t.mock.timers.tick(500);
+    }
+  };
+  pass(200, true);
+  assert.equal(asks(), 1);
+  pass(125, false);
+  assert(asks() > 1);
 });
 
 test("there is no price until two exchanges say what Bitcoin costs in dollars and agree", (t) => {
@@ -688,7 +890,7 @@ test("when most lines stall at once their old prices are not told as new, whoeve
     t.mock.timers.tick(50);
     from(live, "0.101");
     const now = latest();
-    if (ms < 500) assert.equal(now!.at, at, `after ${ms} ms`);
+    if (ms < SILENT_MS) assert.equal(now!.at, at, `after ${ms} ms`);
     else assert.equal(now, undefined, `after ${ms} ms`);
   }
   from(NAMES, "0.101");

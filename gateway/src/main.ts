@@ -209,7 +209,8 @@ const post = (name: string, from: PriceSource) => {
 const FAR = 0.1;
 const CHECK_MS = 60_000;
 const coins = ["BTC", "XLM", ...extra.map((name) => name.split("/")[0]!)];
-const markets = exchanges(coins, join(dir, "usual-prices.json"), onError);
+const markets = exchanges(coins, join(dir, "usual-prices.json"), onError, (ms) =>
+  log({ kind: "note", why: `This computer's clock jumped ${ms > 0 ? "ahead" : "back"} by ${(Math.abs(ms) / 1000).toFixed(1)} seconds. Prices stopped for a moment, and go on by the new time` }));
 parts.push(markets.stop);
 going(() => {
   const few = coins.filter((coin) => markets.isFew(coin, FEEDS.includes(`${coin}/USD`)));
@@ -226,6 +227,8 @@ for (const name of extra) {
   const coin = name.split("/")[0]!;
   post(name, checked(markets.of(coin), noticed(name, reflector(coin)), FAR));
 }
+const ended = session.feeds.filter(({ name }) => !posted.has(name)).map(({ name }) => name);
+if (ended.length) log({ kind: "note", why: `${ended.join(" and ")} get no more prices, as no --feed asks for them, so /status leaves them out` });
 const where = {
   network: stellar,
   hub: session.hub.options.contractId,
@@ -290,7 +293,7 @@ const stopServer = await startServer({
     account: session.account,
     council: session.council,
     port: toBase58(session.port),
-    feeds: session.feeds.map((f) => shown(f.name, toBase58(f.engine), posted.get(f.name))),
+    feeds: shown(session.feeds.map(({ name, engine }) => ({ name, engine: toBase58(engine) })), posted),
     tasks: toBase58(session.tasks),
     random: toBase58(session.random),
     keys: toBase58(session.keys),

@@ -23,7 +23,8 @@ export interface Status {
   council?: { threshold: number; members: { url: string; key: string }[] };
   port: string;
   tokens: { symbol: string; stellar: string; engine: string }[];
-  /** `unsettled` while there is no price, while the exchanges it is made from are too few or unusually far apart, and five seconds more. */
+  /** `unsettled` while there is no price, while the exchanges it is made from are too few or unusually far apart, and five seconds more. That changes from one second to the next, so ask
+   * `feeds()` before you sell on a price: `status` is from when you opened the session. */
   feeds: { name: string; engine: string; unsettled?: boolean }[];
   /** Contracts that call an app back: on a timer, and with random values. */
   tasks: string;
@@ -428,6 +429,11 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
       const held = (await hub.record({ app, key })).result;
       if (held && held.operator !== status.operator) throw new Error("Another session has this record: open it with `findSession`");
       return held;
+    },
+
+    /** The feeds as they are now. */
+    async feeds() {
+      return (await statusOf(url)).feeds;
     },
 
     /** Throws a `NotTaken` while the session is nearly out of room. Ask before you hand a record over, as it would come
