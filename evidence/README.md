@@ -58,7 +58,7 @@ The outputs were recorded in our working repository, where commits have other id
 | Half of a move at the exchanges is in our prices 0 to 50 ms later at the median, and within 150 ms in 90 of 100, over 26 moves of Bitcoin and 27 of XLM. In the prices we had before it took 1.9 seconds for Bitcoin and 0.35 for XLM | [late.txt](late.txt), made by [late.ts](late.ts) | The command is in the file, but the recording isn't in the project | A Mac, 29 December 2026, for 15 minutes |
 | In Up or down, a program that sees Binance first is right in up to 62 of 100 bets that don't end level, and in up to 76 if a bet started at the press and not 0.2 seconds later. Someone who holds off the end of a bet for a tenth of a second gains about 1.7% of a stake, and the bank keeps 2.5% | [updown-edge.txt](updown-edge.txt), made by [updown-edge.mjs](updown-edge.mjs) | The command is in the file, but the recording isn't in the project | Prices recorded on 24 to 26 December 2026, played again on 29 December |
 | Our public session runs a timer about 22 ms after it's due at the median, and 99 of 100 within 37 ms. We restarted it twice in those 105 minutes, and five timers ran 4 to 12 seconds late | [updown-late.txt](updown-late.txt), made by [updown-late.mjs](updown-late.mjs) | `node evidence/updown-late.mjs https://session.flyby.network 105` | Our public session, read from a Mac, 28 December 2026 |
-| The public session's own contracts were byte for byte an earlier version of those in `contracts/engine`, by its own answer | Made by [code.mjs](code.mjs) | `node evidence/code.mjs https://session.flyby.network` with the files of that version, and an app's address after it to compare that too | Our public session, 29 December 2026 |
+| The public session's own contracts are the ones in `contracts/engine`, byte for byte, by its own answer | Made by [code.mjs](code.mjs) | `node evidence/code.mjs https://session.flyby.network`, and an app's address after it to compare that too | Our public session, 30 December 2026 |
 | We broke the hub's rules in 232 ways, one at a time, and its tests missed six. With the tests we wrote then, they catch those six too. Up to 20 of the 232 didn't build | [break-rules-hub.txt](break-rules-hub.txt) | `python3 contracts/break-rules.py stellar/hub`, in a copy of the repository | A PC with 8 of an AMD Ryzen 7 9850X3D's 16 threads, Linux under WSL2, 30 December 2026 |
 | With our patches, 120,000 calls that wait at once each run once. When the disk takes no more, the engine stops, and after a restart every receipt and block that it told is there | [engine-limits.txt](engine-limits.txt) | `FLYBY_ENGINE=<folder of the engine> node --test gateway/test/limits.test.ts` | A PC with 4 of an AMD Ryzen 7 9850X3D's 16 threads, Linux under WSL2, 30 December 2026 |
 | Thruput's engine with the 28 patches of that day, built from an empty cache, gives the same three files again, in 50 minutes | [engine-build.txt](engine-build.txt), with the hashes | `docker build --platform linux/amd64 --build-arg JOBS=1 --output type=local,dest=.engine engine-patches`. The file has the folder's older name | 4 threads of an AMD Ryzen 7 9850X3D, Ubuntu under WSL2, 28 December 2026 |
@@ -80,39 +80,40 @@ For the players behind one address, Holdfast's bots have to run too: `node host/
 
 ## Transactions
 
-These succeeded on Stellar testnet on 28 December 2026, on [our public session's hub in Europe](https://testnet.steexp.com/contract/CDMH7G2TVU3CT5EP3PHPKI2SADHLYGXZI5A3AC6NN4JODRYHSZI2HJ3X)
+These succeeded on Stellar testnet on 30 December 2026, on [our public session's hub in Europe](https://testnet.steexp.com/contract/CAMH6WV4EAWIS3O3Y2EBAE6TQQX2VIJYSIU6L54PXSZ4TF5AXZZMELBM)
 unless a row says otherwise. A new session can have a new hub, which the [explorer](https://flyby.network/explorer/) names. This one runs
-an earlier version of `contracts/stellar/flyby_hub.wasm` than the one that's here now. These print its hash, which starts with 93782749:
+`contracts/stellar/flyby_hub.wasm` byte for byte, SHA-256 starting with e21fb33f, so the last two lines print the same hash:
 
 ```sh
 hub=$(curl -s https://session.flyby.network/status | grep -o '"hub":"[^"]*' | cut -d'"' -f4)
 curl -s https://api.stellar.expert/explorer/testnet/contract/$hub | grep -o '"wasm":"[0-9a-f]*'
+shasum -a 256 contracts/stellar/flyby_hub.wasm
 ```
 
 `stellar contract info env-meta --wasm contracts/stellar/flyby_hub.wasm` prints the protocol it's built for.
 
 | App | Transaction | What it shows |
 |---|---|---|
-| Counter | [08817ffa…](https://testnet.steexp.com/tx/08817ffa6808a344c6a478c0c5dd1f5d1342f42ac6be407020eb22ba7d7a85a4) | A record is locked for the session. This is the counter of [a project made outside the repository](own-project.txt) |
-|  | [22e208d6…](https://testnet.steexp.com/tx/22e208d62ea3e1103cf56fb3e80ffbfdf244f9a045de29f78017c1c6d2935559) | The same record is committed, and a call of a Stellar contract runs in that transaction |
-|  | [d9e6b982…](https://testnet.steexp.com/tx/d9e6b98225c2bbe26bbb9b2b9c8d171e30c4a543b10b9087ca0e3416327bf38d) | Its contract asks for its release |
-|  | [8b53d411…](https://testnet.steexp.com/tx/8b53d4116b1514e88759643531909d66991b87514e565f532a17f533ef4f0ce1) | It's released, two ledgers later |
-| Tokens, for any app | [a7de9832…](https://testnet.steexp.com/tx/a7de9832e3cb444121bcbd13ebfabddc8c61f5747cae9a8fc3b161bb6d3d1423) | 50 XLM is deposited: the hub holds it |
-|  | [73944811…](https://testnet.steexp.com/tx/73944811601cbd9ddaf148d842cdca986f9cac3dd4c83178e012446e8187f8ea) | The same user cashes 20 of them out to another account, 5 seconds later |
-| Tapline | [59411567…](https://testnet.steexp.com/tx/5941156782756bd97a7592ce750b17764ba19a5b8e0e18804bc737cf106b86c9) | The Bitcoin board's totals are committed, and its contract keeps a hash of two minutes of prices in that transaction |
+| Counter | [129ec7b7…](https://testnet.steexp.com/tx/129ec7b717804498b18a4312a935441a16563f6d30be7322b85616c296a001fc) | A record is locked for the session. This is the counter of `npm run example` |
+|  | [d60a498f…](https://testnet.steexp.com/tx/d60a498f061f738e61b26e66216a9ab5074f46f291a4fd6c52bc5c9bab24e735) | The same record is committed, and a call of a Stellar contract runs in that transaction |
+|  | [d7ca08f6…](https://testnet.steexp.com/tx/d7ca08f658c4a7a5067a229e7fd9b8ec1481aa4760b8d25ca346cb312afb7085) | Its contract asks for its release |
+|  | [d348dc2e…](https://testnet.steexp.com/tx/d348dc2ee7b2daab2cbe5d8066754be7d460fb65037c464e3b5f94f69504c6e2) | It's released, one ledger later |
+| Tokens, for any app | [62604986…](https://testnet.steexp.com/tx/62604986e8719586c5537b04e9559d572240302282a9f0b31b02d47207b1a579) | 50 XLM is deposited: the hub holds it |
+|  | [ec8201be…](https://testnet.steexp.com/tx/ec8201be5a2823fe0b85b60e1c89b7ab21bd976a20dc6a4efb6376c167d29839) | The same user cashes 20 of them out to another account, 5 seconds later |
+| Tapline | [ef19b3ed…](https://testnet.steexp.com/tx/ef19b3ed0f1fbd4f1dc6daf337e775786aa2a451b7252dfbf0878ff9af7d9f21) | The Bitcoin board's totals are committed, and its contract keeps a hash of two minutes of prices in that transaction |
 | Holdfast | [d67e8f3f…](https://testnet.steexp.com/tx/d67e8f3fda2f145e2ce708357c5ea506d79fe6efa4b6fe6d1ca645cb5e0ebbd8) | The table of winners is committed after a round, in Europe. It's on [an earlier session's hub](https://testnet.steexp.com/contract/CALE2O77VIVTGSJGPTQMF6DK4JNYRZY5A4OBRFRYSIAYCE2D5ZB24LDP), which ran an earlier version of the file |
-| Exchange | [5e82bc02…](https://testnet.steexp.com/tx/5e82bc021db47f14727b5ed3acb4fe845b27b3f7ae58616b955f793f2752395f) | The last price, the best offers and the totals are committed |
-| Budget | [bc82fc7d…](https://testnet.steexp.com/tx/bc82fc7daedaf9bff51762654312ec6b3d640eebdddaf33c91d6a167524e2704) | A budget is released, one ledger after it was asked for |
-| Stream | [c960b030…](https://testnet.steexp.com/tx/c960b0306c5fe07cda77d90690ac8a69b749268134d20cfb34a72c53773ca548) | A stream is released, one ledger after it was asked for |
-| Sealed bids | [07fa6336…](https://testnet.steexp.com/tx/07fa6336b148530e82c1bac18edcc19532f206ef42c5b3769751bfddc8ece754) | The lot is released with the result when the sale ends. Nobody asked for it on Stellar |
-| Up or down | [dd28d6c5…](https://testnet.steexp.com/tx/dd28d6c51d4334191083ea95dcdc9d37b69db613dd53cb3b6b0a2544b3fc82ca) | The last ten bets are committed with the counts of all, and the record stays on the session |
-| Outgrow | [e3efaeda…](https://testnet.steexp.com/tx/e3efaedae34f5c3f42e7117bb34011308a86aa6ecc957d90381aae6ffdb968eb) | The table of its best players is committed after a cash-out |
-|  | [fa51164f…](https://testnet.steexp.com/tx/fa51164f223fc152cfdce69fef12be17cd3684658edc32779e500a4d002e3912) | A round's numbers are committed to [the arena's contract](https://testnet.steexp.com/contract/CDOCVUILFM7FHZG5AF6OWTKRA4PFQTNXLY2Y2K622KH46H7YYWTORK3K), which keeps the last ten and refuses one whose money doesn't add up |
-| Oracle | [dd63fd15…](https://testnet.steexp.com/tx/dd63fd15d2f662d7ae76714a9e7643e1510dfb7acbffebba1875264ad156cee3) | Both prices are committed, for any contract to read |
-| Price check | [8cc30ff8…](https://testnet.steexp.com/tx/8cc30ff88e40beb58ca13e8bb4a9c89fd52e8ca8193f15c3d1690708ccac861e) | `stellar/worth` asks the price guard, and says what 1,000 XLM are worth: 110.22 dollars |
-| Roulette | [de6ebb0b…](https://testnet.steexp.com/tx/de6ebb0b160e1192075331a989d844b795d7b31178bc4edfe8b239f30919f0e2) | The latest numbers are committed after a ball |
-| Coin flip | [55344032…](https://testnet.steexp.com/tx/55344032dab4b8c0dd598f56fe14feff6f44ba129de721ef3da495e70bfb8dd9) | The counts of landed coins and of heads are committed, with one hash of those flips |
-| [Dice](https://dice.flyby.network), also [the example to copy](https://flyby.network/docs/templates/dice/) for random values | [709529c3…](https://testnet.steexp.com/tx/709529c338cc1fa812bfce58686c97bac76c363765f18c23f02a27c7454698a1) | A player's best round is committed, and offered to the table of best rounds in that transaction |
+| Exchange | [cf0ae45a…](https://testnet.steexp.com/tx/cf0ae45a448168b93f56ab20f79c879455af8b67eadc53c15d755ab99b039f83) | The last price, the best offers and the totals are committed |
+| Budget | [da6198a6…](https://testnet.steexp.com/tx/da6198a6dced2f6debb58fc395a5879c5d5453a55f8feb1ae5899ad88b8f5d63) | A budget is released, one ledger after it was asked for |
+| Stream | [04161d5c…](https://testnet.steexp.com/tx/04161d5cc46d578f57c4947f55bdd89b3c75d6c7f37d5fb4204ad608f61b452c) | A stream is released, one ledger after it was asked for |
+| Sealed bids | [06ba1b17…](https://testnet.steexp.com/tx/06ba1b176f5dc9615566e3417c3a9f0d79bd58cf0bf41130f8b5f5149f345c6e) | The lot is released with the result when the sale ends. Nobody asked for it on Stellar |
+| Up or down | [c6490299…](https://testnet.steexp.com/tx/c649029902ec9520dc1eebae76547d17b9f0b2e90c8602750ef48c0a2272dcee) | The last ten bets are committed with the counts of all, and the record stays on the session |
+| Outgrow | [b8494afa…](https://testnet.steexp.com/tx/b8494afa46453f5ff719b9a27158e5291b6097dd03a2658a2e21a238e55b9444) | The table of its best players is committed after a cash-out |
+|  | [71763551…](https://testnet.steexp.com/tx/71763551ce50de262741cf5da436ac06b40516454fa13efcaa819d3a52837f05) | A round's numbers are committed to [the arena's contract](https://testnet.steexp.com/contract/CCSNFXVQCNOMAMLDMXMC6RKS53ZPWIZ4JEQWANRMFSMVOETEVBFLT27S), which keeps the last ten and refuses one whose money doesn't add up |
+| Oracle | [bf3eaac0…](https://testnet.steexp.com/tx/bf3eaac0512508a19eccebee72a6c5f711cb3ca06e420391854ac8e0aa85244b) | Both prices are committed, for any contract to read |
+| Price check | [57bfb2aa…](https://testnet.steexp.com/tx/57bfb2aa44549ec280e38d2b0f8152c03a8121f86c8cd063facbefa748339567) | `stellar/worth` asks the price guard, and says what 1,000 XLM are worth: 110.03 dollars |
+| Roulette | [873dcfeb…](https://testnet.steexp.com/tx/873dcfeb570bcb8fbc33ae17d673bf1dcaf7af6fbda3c62009118e217cb8d216) | The latest numbers are committed after a ball |
+| Coin flip | [270692d9…](https://testnet.steexp.com/tx/270692d95ecb37d69f2eb8414ecc366f92d33af1240a6c978ea922c3904b0599) | The counts of landed coins and of heads are committed, with one hash of those flips |
+| [Dice](https://dice.flyby.network), also [the example to copy](https://flyby.network/docs/templates/dice/) for random values | [e407a0da…](https://testnet.steexp.com/tx/e407a0dac123dc6f4ac2e3c467fe3bfdb2725d78d8a498c004676b05ba516364) | A player's best round is committed. A program sees that and offers it to the table of best rounds, in a transaction of its own |
 
 ## The way out
 
