@@ -39,9 +39,10 @@ function quickHub() {
   return { real, quick };
 }
 
+const members: Awaited<ReturnType<typeof startMember>>[] = [];
 async function until(what: string, read: () => unknown, seconds = 400) {
   for (const end = Date.now() + seconds * 1000; !(await read()); await sleep(200)) {
-    if (Date.now() > end) throw new Error(`Timed out waiting for ${what}; ${toText(log.slice(-8)).slice(0, 2500)}`);
+    if (Date.now() > end) throw new Error(`Timed out waiting for ${what}; ${toText(members.map((m) => m.report())).slice(0, 2500)} ${toText(log.slice(-8)).slice(0, 2500)}`);
   }
 }
 
@@ -98,7 +99,6 @@ test("a member joins a running session and another leaves, and payments go on", 
     session: url, dir: join(root, name), host: "127.0.0.1", port, stellar: { ...net, rpcUrl }, who: { name },
     report: (event) => log.push({ name, ...event }), onExit: (why) => log.push({ name, why }),
   });
-  const members: Awaited<ReturnType<typeof startMember>>[] = [];
   t.after(async () => {
     await Promise.all(members.map((m) => m.stop()));
     await session?.stop();

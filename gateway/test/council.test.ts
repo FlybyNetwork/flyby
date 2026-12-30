@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { Address, contract, Keypair } from "@stellar/stellar-sdk";
+import { Address, contract, Keypair, rpc } from "@stellar/stellar-sdk";
 import { Ed25519Signer, toBase58 } from "@thruputchain/client";
 import { Counter as EngineCounter } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
@@ -50,6 +50,8 @@ let shown = "";
 let tamper = (blocks: Block[]) => blocks;
 /** What its status says is its newest block, unless it is the true one. */
 let newest: number | undefined;
+/** How far its clock is ahead of the members'. */
+let aheadMs = 0;
 /** What its status says instead. */
 let altered: object = {};
 /** Another session answers at `moved/`, or this one, which gives its blocks only up to here. */
@@ -81,6 +83,7 @@ const server = createServer(async (request, response) => {
     };
     return void response.end(JSON.stringify(url.pathname.startsWith("/altered/") || (isMoved && url.pathname.startsWith("/moved/")) ? { ...status, ...altered } : status));
   }
+  if (aheadMs) response.setHeader("date", new Date(Date.now() + aheadMs).toUTCString());
   const upTo = url.pathname === "/moved/blocks" ? shownTo : Infinity;
   if (url.pathname === "/moved/blocks" && isMoved) return void response.writeHead(409).end();
   const blocks = (await session.journal.blocks(Number(url.searchParams.get("from")), MOST_BLOCKS, Number(url.searchParams.get("call"))))
@@ -460,8 +463,18 @@ test("what a player won from another is on the hub, with the council's signature
   await assert.rejects(post(3n * TOKEN, undefined, 2n), new RegExp(`The hub takes results ${number + 1n} next, not ${number + 2n}`));
   assert(performance.now() - since > 9000, "its server may only be a ledger behind, so it asks again for a while");
   await assert.rejects(post(3n * TOKEN, undefined, 0n), /are on Stellar already/);
-  // Its engine says the same of these. Whatever else kept it from signing says nothing against them, so none is kept.
-  await until("they are settled", () => ["one", "two"].every((name) => !unsignedIn(join(root, name)).some(({ body, is }) => is !== "refused" && body.includes(`"${block}"`))));
+  // The one from ahead is kept with the reason, though its engine says the same of the players. One that Stellar has already can do no harm.
+  const keptOf = (number: bigint) => ["one", "two"].map((name) => unsignedIn(join(root, name)).filter(({ body }) => fromText(body).results?.number === number).map(({ is, why }) => `${is}: ${why}`));
+  await sleep(3000);
+  assert.deepEqual(keptOf(number + 2n), Array(2).fill([`unknown: The hub takes results ${number + 1n} next, not ${number + 2n}`]));
+  await until("the other to go", () => keptOf(number).flat().length === 0);
+  // While nobody can say which number is next, it stays open.
+  const silent = t.mock.method(rpc.Server.prototype, "simulateTransaction", async () => { throw new Error("fetch failed"); });
+  await assert.rejects(post(3n * TOKEN), /fetch failed/);
+  await sleep(3000);
+  assert.deepEqual(keptOf(number + 1n).map((all) => all.filter((one) => /^open/.test(one)).length), [1, 1]);
+  silent.mock.restore();
+  await until("it to be decided", () => keptOf(number + 1n).flat().every((one) => !/^open/.test(one)));
   // One about a block that is counted already can't be told any more, and is kept all the same.
   const past = { results: { number: number + 1n, tokens: [{ token: xlm().stellar, players: [{ player: Buffer.from(winner.account.address), result: 99n * TOKEN }] }], block: block - 1n } };
   await assert.rejects(askCouncil(council, operator(), past, Buffer.alloc(1)), /are counted up to block \d+ already/);
@@ -488,6 +501,21 @@ test("what a player won from another is on the hub, with the council's signature
   const clock = t.mock.method(Date, "now", () => time() + 3_700_000);
   await assert.rejects(post(3n * TOKEN), /is from too long ago/);
   clock.mock.restore();
+  // A sign of life needs nothing of the count. That is stuck here, with a question about players that waits for it.
+  const counts = ["one", "two"].map((name) => new DatabaseSync(join(root, name, "results.db"), { timeout: 5000 }));
+  counts.forEach((db) => db.exec("BEGIN EXCLUSIVE"));
+  const later = (await session.client.getChainTip()).blockHeight - 1n;
+  const ask = (block: bigint, players: object[]) => {
+    const results = { number: number + 1n, tokens: players.length ? [{ token: xlm().stellar, players }] : [], block } as never;
+    return askCouncil(council, operator(), { results }, resultsMessage(session.hub, session.operator, results));
+  };
+  await assert.rejects(ask(later, [{ player: Buffer.from(winner.account.address), result: 4n * TOKEN }]), /Only 1 of 3 signatures/);
+  assert.deepEqual(members.map((m) => m.report().open), [1, 1]);
+  const asked = performance.now();
+  assert.equal((await ask((await session.client.getChainTip()).blockHeight - 1n, [])).length, 2);
+  assert(performance.now() - asked < 5000, "it waited for the count");
+  counts.forEach((db) => (db.exec("ROLLBACK"), db.close()));
+  await until("the count to go on", () => members.every((m) => !m.report().open));
 });
 
 test("a member signs neither more than was cashed out nor another state", async () => {
@@ -497,7 +525,12 @@ test("a member signs neither more than was cashed out nor another state", async 
   const before = keptBy("one").length;
   // What the session says of its own blocks, or doesn't, hides nothing: only those that the member ran count.
   newest = 1e9;
+  // To members whose clocks are slow, this can be about a block that they haven't run yet.
+  aheadMs = 60_000;
   await assert.rejects(askCouncil(council, operator(), { out }, Buffer.alloc(1)), /Only 1 of 3 signatures; .*Not seen up to block \d+/);
+  await sleep(15_000);
+  assert.deepEqual([keptBy("one").length, members[0]!.report().open], [before, 1]);
+  aheadMs = 0;
   await until("the refusal", () => ["one", "two"].every((name) => keptBy(name).length === before + 1));
   newest = undefined;
   assert.match(keptBy("one").at(-1)!.why!, /Not seen up to block \d+: our engine made no such cash-out/);
@@ -541,6 +574,8 @@ test("members sign nothing more of a contract that refused a secret, and go on w
   refuse(game);
   await assert.rejects(signed({ bundle }), /Only 1 of 3 signatures; .*Signs nothing more of .*It left a secret out/);
   assert.equal(await signed({ out }), 2);
+  await sleep(2000);
+  assert(["one", "two"].every((name) => unsignedIn(join(root, name)).some(({ is, why }) => is === "unknown" && /It left a secret out/.test(why!))));
   const { state, why } = await (await fetch(members[0]!.url)).json() as { state: string; why: string };
   assert.deepEqual([state, /^Signs nothing more of 2/.test(why)], ["watching", true]);
 });

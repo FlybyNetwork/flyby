@@ -705,6 +705,11 @@ test("a request that is refused long after it was asked is news then", async (t)
   const kept = unsignedIn(root).find(({ body }) => body === "early 30")!;
   assert.equal(kept.at, new Date(asked).toISOString());
   assert(now() - Date.parse(kept.refusedAt!) < 60_000);
+  // The operator's signature has no time in it, so whoever got hold of the question could send it again.
+  t.mock.method(Date, "now", () => now() + 90_000_000);
+  seen.ask({ header: "h", body: "early 30" });
+  assert.equal(seen.end({ header: "h", body: "early 30" }, "refused", "No such cash-out"), false);
+  assert.deepEqual([seen.unsigned.refused!.time, unsignedIn(root).find(({ body }) => body === "early 30")!.at], [refused!.time, kept.at]);
   seen.close();
 });
 
@@ -1051,6 +1056,12 @@ test("a refused contract gets no signature for a record that a folder has from a
   assert.equal(seen.refusal(bundle(9n)), undefined);
   // Stellar had forgotten this one when the folder began, so nobody here knows whose it is.
   assert.equal(seen.refusal(bundle(8n)), "It left a secret out");
+  // One that began with a later state would stop every other contract's older records so.
+  const recent = new Seen(join(root, "recent.db"));
+  recent.begin(1000, 1, "ab");
+  recent.refuse(bad!, "It left a secret out");
+  assert.equal(recent.refusal(bundle(8n)), undefined);
+  recent.close();
 });
 
 test("a member signs results only for the hub's next number", async () => {
