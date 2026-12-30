@@ -87,6 +87,9 @@ export async function approve(dir: string, line: string, yes: boolean, rpcUrl?: 
   const hub = openHub({ ...netOf(proposal.passphrase), ...(rpcUrl && { rpcUrl }) }, proposal.hub);
   const present = await presentOn(hub, proposal.operator);
   if (proposal.signers[0] !== present.signers[0]) throw new Error("That line would change the operator's own key too. This command doesn't sign that");
+  // A signature for a later change would keep until its number comes.
+  const last = (await hub.signer_change({ operator: proposal.operator })).result ?? undefined;
+  if (proposal.number !== String((last?.number ?? 0n) + 1n) && !(last && isNumbered(proposal, last) && isIt(proposal, last))) throw new Error("That line is not for the hub's next change. Ask the operator for a new one");
   console.error(`The operator wants to change who signs for this session:\n${told(proposal, present)}`);
   if (!yes) {
     const ask = createInterface({ input: process.stdin, output: process.stderr });

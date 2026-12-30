@@ -27,8 +27,15 @@ const RIGHT: Record<string, [times: number, what: string]> = {
   "witness-main.ts": [1, "its log"],
 };
 
+const src = join(import.meta.dirname, "../src");
+
+test("whatever ends at a time called `end` goes by performance.now(), also in another function", () => {
+  const wrong = /\bend\s*(=|[<>]=?)\s*Date\.now|Date\.now\(\)\s*[<>]=?\s*end\b/;
+  assert.match("if (Date.now() > end) throw", wrong);
+  assert.deepEqual(readdirSync(src).filter((file) => wrong.test(readFileSync(join(src, file), "utf8"))), []);
+});
+
 test("the computer's time of day is read only where it does no harm if somebody sets it", () => {
-  const src = join(import.meta.dirname, "../src");
   const found = readdirSync(src).flatMap((file) => {
     const times = readFileSync(join(src, file), "utf8").match(/Date\.now\(\)|Date\.now\b(?!\()|new Date\(\)|\brealClock\b/g)?.length;
     return times ? [[file, times]] : [];
