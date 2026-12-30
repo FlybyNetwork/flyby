@@ -1,3 +1,6 @@
+Note of 30 December 2026: this record is of 28 December, on the hub of that day, and stands as it was. Its last sentence holds only for that
+hub. On the hub that we have now, players take out their tokens without the operator, about a day after asking: leave.txt.
+
 Commit 69ce9c7a
 node evidence/way-out.ts 9851, with our engine
 2026-12-28T23:46:34.339Z  Stellar testnet

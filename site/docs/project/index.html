@@ -88,6 +88,7 @@
 </section>
 <section id="tests">
 <h2>Tests</h2>
+<p>Start with <code>npm ci</code>, then <code>npm run test:quick</code>. It runs the gateway's tests that need no engine and no Docker.</p>
 <p><code>npm test</code> needs Docker for a private Stellar network. Stop your session first, as it uses the same ports. Port 8400 has to be free too.</p>
 <p>Before the first <code>npm test</code>, run <code>npm start -- --network local</code> until every page is up, then stop it with <code>Ctrl-C</code>.</p>
 <pre data-name="In the repository"><code>npm test
