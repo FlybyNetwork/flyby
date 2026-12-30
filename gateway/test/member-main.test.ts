@@ -102,6 +102,12 @@ test("a member shows what it didn't sign, goes back to its session by itself, an
   assert.deepEqual(await ask("member-main.ts", "--dir", dir, "--refused"), { code: 0, out: "", err: "" });
   writeFileSync(join(dir, "refused.jsonl"), `${JSON.stringify({ at: "then", why: "No such commit", header: "h", body: "b" })}\n`);
   assert.deepEqual(JSON.parse((await ask("member-main.ts", "--dir", dir, "--refused")).out), { is: "refused", at: "then", why: "No such commit", header: "h", body: "b" });
+  // A stop in the middle of a line hides none of the others.
+  const [first, last] = ["first", "last"].map((body) => JSON.stringify({ at: "then", why: "No such commit", header: "h", body }));
+  writeFileSync(join(dir, "refused.jsonl"), `${first}\n${first!.slice(0, 30)}\n${last}\n`);
+  const torn = await ask("member-main.ts", "--dir", dir, "--refused");
+  assert.deepEqual([torn.code, torn.out.trim().split("\n").map((line) => JSON.parse(line).body)], [0, ["first", "last"]]);
+  assert.match(torn.err, /^Line 2 of .*refused\.jsonl isn't whole/);
   const other = folder(t);
   assert.match((await ask("member-main.ts", "--dir", other)).err, /Name the session to watch over/);
   const { code: failed, err } = await ask("member-main.ts", "--dir", other, "--session", "http://127.0.0.1:9", "--rpc", "https://me:SECRET@rpc.example");

@@ -262,7 +262,14 @@ export function addressIn(folder: string): string | undefined {
 export function unsignedIn(folder: string) {
   // An older version wrote these down in a file, and only what it refused.
   const file = join(folder, "refused.jsonl");
-  const older: Unsigned[] = existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").map((line) => ({ is: "refused", ...JSON.parse(line) })) : [];
+  const older: Unsigned[] = existsSync(file) ? readFileSync(file, "utf8").split("\n").flatMap((line, i) => {
+    if (!line) return [];
+    try {
+      return [{ is: "refused", ...JSON.parse(line) }];
+    } catch {
+      return console.error(`Line ${i + 1} of ${file} isn't whole, so it isn't shown here`), [];
+    }
+  }) : [];
   const db = new DatabaseSync(join(folder, "seen.db"), { readOnly: true });
   try {
     if (!db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'asked'").get()) return older;
