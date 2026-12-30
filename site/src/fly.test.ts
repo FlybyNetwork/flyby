@@ -54,7 +54,8 @@ class Part {
   set textContent(text: string) { [this.text, this.children] = [text, []]; }
   addEventListener(type: string, take: (e: object) => void) { if (type === "keydown") this.keydown = take; }
   setAttribute() {}
-  focus() { Object.assign(document, { activeElement: this }); }
+  disabled = false;
+  focus() { if (!this.disabled) Object.assign(document, { activeElement: this }); }
   contains(part: unknown): boolean { return this === part || this.children.some((child) => child.contains(part)); }
 }
 
@@ -200,6 +201,9 @@ test("the practice goes on when the counter is there, until they press to use th
   assert.deepEqual([key("add", true), key("add", false), key("add", true)], [true, false, false]);
   assert.deepEqual([page.at("there"), page.at("here")].map((at) => at.textContent), ["0", "0"]);
   assert.match(page.at("log").textContent, /^Your counter reached Flyby\|[^|]*\|Practice, not on Stellar\|4 in all/);
+  // After the landing the keyboard goes on with the next one.
+  await page.press("home");
+  assert.deepEqual([controls(page), document.activeElement === page.at("go")], [[], true]);
 });
 
 test("the practice goes on when the counter couldn't be locked, until they stop it, and the next try goes on with its number", async (t) => {

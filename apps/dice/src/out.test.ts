@@ -6,6 +6,7 @@ import { mock, test } from "node:test";
 import * as sdk from "@flyby/sdk";
 import { document, Element, page } from "../../pretend.page.ts";
 import "../../pretend.ts";
+import { buttonsOf } from "../../pretend.buttons.ts";
 
 // Only Vite fills in `import.meta.env`.
 registerHooks({ load(url, context, next) {
@@ -24,7 +25,7 @@ const part = (id: string) => {
   if (!parts.has(id)) parts.set(id, Object.assign(new Element(), { id, checkVisibility: () => true }));
   return parts.get(id)!;
 };
-Object.assign(document, { getElementById: part, querySelector: part, querySelectorAll: () => ["roll", "bank", "home", "back"].map(part) });
+Object.assign(document, { getElementById: part, querySelector: part, querySelectorAll: () => buttonsOf("dice").map(part) });
 
 const contracts = { network: { rpcUrl: "http://127.0.0.1:1", passphrase: "Test" }, hub: "HUB", operator: 3, home: "HOME", app: "APP" };
 globalThis.fetch = async () => Response.json(contracts);

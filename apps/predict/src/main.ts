@@ -7,7 +7,7 @@ import { join } from "../../join.ts";
 import { lately } from "../../lately.ts";
 import { Told, xlm } from "../../money.ts";
 import { startMoney } from "../../panel.ts";
-import { startSignIn } from "../../signin.ts";
+import { NotSignedIn, startSignIn } from "../../signin.ts";
 import { isSure } from "../../why.ts";
 import { away, type Bet, chip, forgotten, gain, lostSight, PAYS, type Price, RUNS_MS, written } from "./bets.ts";
 import { Board, isGone } from "./board.ts";
@@ -320,7 +320,9 @@ async function collectOld() {
 }
 
 on("real", "", async () => {
-  await signIn.need();
+  await signIn.need().catch((e) => {
+    if (!(e instanceof NotSignedIn)) throw e;
+  });
   return "";
 });
 const { open } = startMoney({

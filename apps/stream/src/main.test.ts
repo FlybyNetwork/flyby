@@ -8,6 +8,7 @@ import "../../errors.ts";
 import { Late } from "../../account.ts";
 import { stream as events } from "./stream.ts";
 import { Told } from "../../money.ts";
+import { buttonsOf } from "../../pretend.buttons.ts";
 import { REAL } from "../../pretend.passkey.ts";
 import { refuse } from "../../who.ts";
 
@@ -39,7 +40,7 @@ const parts = new Map<string, Part>();
 const part = (id: string) => parts.get(id) ?? parts.set(id, new Part()).get(id)!;
 const frames: (() => void)[] = [];
 const frame = () => { for (const draw of frames.splice(0)) draw(); };
-const BUTTONS = ["open", "fund", "pause", "end", "close", "collect", "out", "copy"];
+const BUTTONS = buttonsOf("stream");
 const stored = new Map<string, string>();
 Object.assign(globalThis, {
   localStorage: { getItem: (place: string) => stored.get(place) ?? null, setItem: (place: string, text: string) => void stored.set(place, text) },

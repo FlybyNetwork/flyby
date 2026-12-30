@@ -77,7 +77,7 @@ async function look() {
   if (!read || mineNow !== looks) return;
   const [due, { result: standing, simulation }] = read;
   const some = due.filter((d) => d.amount > 0n);
-  $("due").textContent = (some.length ? `The hub counts ${some.map((d) => `${amount(d.amount)} ${nameOf(d.token)}`).join(" and ")} for you.` : `The hub counts nothing for you${isAddress(account) ? "" : " so far. Enter your address, as some may be kept for that"}.`) + (mine!.partial ? " The file doesn't name all of that session's tokens, so there may be more." : "");
+  $("due").textContent = (some.length ? `The hub counts ${some.map((d) => `${amount(d.amount)} ${nameOf(d.token)}`).join(" and ")} for you.` : `The hub counts nothing for you${isAddress(account) ? "" : ` so far. ${account ? "What you entered isn't a Stellar address. It starts with G or C and has 56 characters" : "Enter your address, as some may be kept for that"}`}.`) + (mine!.partial ? " The file doesn't name all of that session's tokens, so there may be more." : "");
   const { closed, close_from: from } = standing;
   const isWaiting = !closed && from != null && from > simulation!.latestLedger;
   go.textContent = isWaiting ? "See how long it has left" : closed || from != null ? "Take my money out" : "Ask the operator for a sign of life";
@@ -101,7 +101,8 @@ file.onchange = async () => {
   draw();
   mine = undefined;
   looks++;
-  const chosen = file.files![0]!;
+  const chosen = file.files![0];
+  if (!chosen) return void ($("due").textContent = "The file stays in your browser.");
   const isGone = () => file.files![0] !== chosen;
   try {
     const found = read(await chosen.text());
