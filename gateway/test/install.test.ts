@@ -20,7 +20,9 @@ import { registered } from "./registered.ts";
 /** Its build.ts names no finished builds, or this one from this address, so that nothing here is really fetched. */
 function noBuilds(dir: string, from = "", sha256 = "") {
   const build = readFileSync(new URL("../src/build.ts", import.meta.url), "utf8");
-  const made = build.replace(/^const FROM = .*$/m, `const FROM = "${from}";`).replace(/^(export const BUILDS.*= \{)\n[^]*?^\};$/m, sha256 ? `$1 "darwin-arm64": { file: "e.tgz", sha256: "${sha256}", mb: 1 } };\nBUILDS["linux-x64"] = BUILDS["linux-arm64"] = BUILDS["darwin-arm64"]!;` : "$1};");
+  const made = build.replace(/^const FROM = .*$/m, `const FROM = "${from}";`).replace(/^(export const BUILDS.*= \{)\n[^]*?^\};$/m, sha256 ? `$1 "darwin-arm64": { file: "e.tgz", sha256: "${sha256}", mb: 1 } };\nBUILDS["linux-x64"] = BUILDS["linux-arm64"] = BUILDS["darwin-arm64"]!;` : "$1};")
+    // Also where our real builds don't run.
+    .replace(/^function system\(\) \{\n[^]*?^\}/m, (real) => (sha256 ? 'const system = () => "darwin-arm64";' : real));
   assert.ok(!made.includes("github.com/FlybyNetwork"));
   writeFileSync(join(dir, "gateway/src/build.ts"), made);
 }
@@ -51,6 +53,10 @@ test("the engine is installed once, and without Rust it says what to do", (t) =>
   const run = (FLYBY_ENGINE = "") => spawnSync(process.execPath, ["run.ts"], { cwd: dir, encoding: "utf8", env: { PATH: bin, FLYBY_ENGINE } }).stdout;
 
   assert.equal(run(), "Install Rust first (https://rustup.rs), or not.\n");
+  writeFileSync(join(bin, "cargo"), "#!/no/loader\n", { mode: 0o755 });
+  assert.equal(run(), "cargo doesn't start: its loader or a library is missing\n");
+  writeFileSync(join(bin, "cargo"), "#!/bin/sh\necho 'rustup could not choose a version of cargo' >&2; exit 1\n", { mode: 0o755 });
+  assert.equal(run(), "cargo doesn't start: rustup could not choose a version of cargo\n");
   // It is given its folder last, and puts the engine there.
   writeFileSync(join(bin, "cargo"), `#!/bin/sh
 [ "$1" = --version ] && exit
@@ -61,6 +67,15 @@ printf '#!/bin/sh\\necho "thruput ${THRUPUT} (test)"\\n' > "$to/bin/thruput"
 /bin/chmod +x "$to/bin/thruput"
 `, { mode: 0o755 });
   assert.match(run("elsewhere"), /^FLYBY_ENGINE names .*elsewhere, which has no thruput/);
+  const stuck = engine(join(dir, "stuck"), "0.1.0 flyby.1");
+  assert.match(run("stuck"), /^FLYBY_ENGINE names .*stuck, which has no thruput/);
+  engine(stuck, `${THRUPUT} (test) flyby.1`);
+  for (const name of ["hog-devnode", "thruput"]) {
+    writeFileSync(join(stuck, name), "#!/bin/sh\necho 'cannot open libssl.so.3' >&2; exit 127\n");
+    assert.match(run("stuck"), new RegExp(`^FLYBY_ENGINE names .*stuck, but .*stuck/${name} doesn't start: cannot open libssl\\.so\\.3\n$`));
+  }
+  writeFileSync(join(stuck, "thruput"), "#!/lib/no-loader\n");
+  assert.match(run("stuck"), /stuck\/thruput doesn't start: its loader or a library is missing\n$/);
   const made = `${join(realpathSync(dir), ".tools/release/bin")}\n`;
   assert.equal(run(), `Installing Thruput ${THRUPUT}. This takes a few minutes, once.\ncargo install thruput ${THRUPUT}\n${made}`);
   assert.equal(run(), made);
@@ -113,6 +128,36 @@ test("our build runs before any other engine, `--release` takes another, and non
   engine(onPath, "0.1.0");
   assert.match(run("release"), from(release));
   assert.deepEqual(kept(), before);
+});
+
+test("an engine that is there and doesn't start is named with the reason, wherever it is and whoever looks for one", (t) => {
+  const { dir: at, bin } = folder(t), dir = realpathSync(at);
+  cpSync(new URL("../src", import.meta.url), join(dir, "gateway/src"), { recursive: true });
+  noBuilds(dir, "http://127.0.0.1:9/", "0".repeat(64));
+  symlinkSync(new URL("../../node_modules", import.meta.url), join(dir, "node_modules"));
+  mkdirSync(join(dir, "contracts"));
+  cpSync(new URL("../../contracts/build.sh", import.meta.url), join(dir, "contracts/build.sh"));
+  symlinkSync(process.execPath, join(bin, "node"));
+  const { contracts } = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")).scripts;
+  const looks = {
+    setup: "node -e 'import(\"./gateway/src/install.ts\").then((it) => it.getEngine(console.log)).catch((e) => console.log(e.message))'",
+    session: "node -e 'import(\"./gateway/src/node.ts\").then((it) => it.engine()).catch((e) => console.log(e.message))'",
+    contracts,
+  };
+  const places = { "FLYBY_ENGINE": "named", "our build": `.tools/engine-${"0".repeat(12)}`, "somebody's": ".tools/bin", "the PATH": "other", "Thruput's release": ".tools/release/bin" };
+  for (const [place, folder] of Object.entries(places)) {
+    const [there, ends] = [join(dir, folder), folder === ".tools/release/bin" ? "kill -KILL $$" : "echo cannot open libssl.so.3 >&2; exit 127"];
+    engine(there, folder.includes("engine-") ? `${THRUPUT} (test) flyby.1` : undefined);
+    writeFileSync(join(there, "thruput"), `#!/bin/sh\n${ends}\n`);
+    if (folder.includes("engine-")) writeFileSync(join(there, "files.txt"), listOf(there));
+    const why = `${join(there, "thruput")} doesn't start: ${ends.startsWith("kill") ? "it ended with SIGKILL" : "cannot open libssl.so.3"}`;
+    for (const [who, command] of Object.entries(looks)) {
+      const env = { PATH: `${bin}:${join(dir, "other")}:/usr/bin:/bin`, FLYBY_ENGINE: place === "FLYBY_ENGINE" ? there : "" };
+      const { stdout, stderr } = spawnSync("/bin/sh", ["-c", command], { cwd: dir, encoding: "utf8", env });
+      assert.equal((stdout + stderr).split(why).length, 2, `${who} on ${place}: ${stdout}${stderr}`);
+    }
+    rmSync(there, { recursive: true });
+  }
 });
 
 test("a Mac with an Intel chip is told so before anything is built, and no other computer is", () => {
@@ -193,6 +238,9 @@ await installUntil(process.argv[2] ? AbortSignal.abort() : stop.signal, console.
     writeFileSync(join(bin, "cargo"), `#!/bin/sh\n[ "$1" = --version ] || { ${how}; }\n`, { mode: 0o755 });
     assert.deepEqual(run().filter((line) => !line.startsWith("The engine is ")), [none, begins, end]);
   }
+  rmSync(join(dir, ".tools"), { recursive: true });
+  writeFileSync(join(bin, "cargo"), `#!/bin/sh\n[ "$1" = --version ] || { ${made.replace(/echo "[^"]*"/, "echo cannot open libssl.so.3 >\&2; exit 127")}; }\n`, { mode: 0o755 });
+  assert.deepEqual(run(), [none, begins, `Thruput ${THRUPUT} is installed, but ${join(realpathSync(dir), ".tools/release/bin/thruput")} doesn't start: cannot open libssl.so.3`]);
 });
 
 test("a gateway, a witness or a member that is stopped during the install says so, and leaves nothing behind", async (t) => {

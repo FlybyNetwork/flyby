@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { isBuiltin } from "node:module";
 import type { AddressInfo } from "node:net";
@@ -261,6 +261,22 @@ test("setting up says what comes next, and an old stellar how to get a new one t
   const early = spawnSync("sh", ["contracts/build.sh"], { cwd: project, env: { ...withTools, PATH: "/usr/bin:/bin" }, encoding: "utf8" });
   assert.deepEqual([early.status, early.stderr], [1, `This needs version ${THRUPUT} of the session engine: npm run setup\n`]);
   mkdirSync(own, { recursive: true });
+  writeFileSync(join(own, "thruput"), "#!/bin/sh\necho 'cannot open libssl.so.3' >&2; exit 127\n", { mode: 0o755 });
+  for (const FLYBY_ENGINE of ["", own]) {
+    const { status, stderr } = spawnSync("sh", ["contracts/build.sh"], { cwd: project, env: { ...withTools, PATH: "/usr/bin:/bin", FLYBY_ENGINE }, encoding: "utf8" });
+    const then = FLYBY_ENGINE ? "" : early.stderr;
+    assert.deepEqual([status, stderr], [1, `${join(realpathSync(own), "thruput")} doesn't start: cannot open libssl.so.3\n${then}`]);
+  }
+  chmodSync(join(own, "thruput"), 0o644);
+  for (const FLYBY_ENGINE of ["", own]) {
+    const { stderr } = spawnSync("sh", ["contracts/build.sh"], { cwd: project, env: { ...withTools, PATH: "/usr/bin:/bin", FLYBY_ENGINE }, encoding: "utf8" });
+    assert(stderr.startsWith(`${join(realpathSync(own), "thruput")} doesn't start: it isn't allowed to run. chmod +x changes that\n`), stderr);
+  }
+  const other = join(at, "other");
+  mkdirSync(other);
+  renameSync(join(own, "thruput"), join(other, "thruput"));
+  const { stderr: elsewhere } = spawnSync("sh", ["contracts/build.sh"], { cwd: project, env: { ...withTools, PATH: `${other}:/usr/bin:/bin` }, encoding: "utf8" });
+  assert(elsewhere.startsWith(`${join(other, "thruput")} doesn't start: it isn't allowed to run. chmod +x changes that\n`), elsewhere);
   writeFileSync(join(own, "thruput"), `#!/bin/sh\necho "thruput ${THRUPUT} (test)"\n`, { mode: 0o755 });
   tool("stellar", "echo stellar 28.1.0");
   // The new one counts also with an engine from the folder of the old one, as cargo puts both into one.
@@ -280,6 +296,8 @@ test("setting up says what comes next, and an old stellar how to get a new one t
   tool("stellar", "echo 'stellar: cannot open shared object file: libdbus-1.so.3' >&2; exit 127");
   const stuck = spawnSync("sh", ["contracts/build.sh"], { cwd: project, env: withTools, encoding: "utf8" });
   assert.deepEqual([stuck.status, stuck.stderr], [1, `${join(tools, "stellar")} doesn't start: stellar: cannot open shared object file: libdbus-1.so.3\nIf that is libdbus, on Ubuntu or Debian: sudo apt install libdbus-1-3\n`]);
+  tool("stellar", "exit 3");
+  assert.match(spawnSync("sh", ["contracts/build.sh"], { cwd: project, env: withTools, encoding: "utf8" }).stderr, /tools\/stellar doesn't start: it ended with 3\n/);
   rmSync(join(tools, "stellar"));
   assert.equal(status, 1);
   assert(stderr.includes(`this one is 28, at ${join(tools, "stellar")}. `) && stderr.trimEnd().endsWith(`| sh -s -- --dir="${realpathSync(project)}/.tools/bin"`), stderr);
