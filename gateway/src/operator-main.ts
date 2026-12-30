@@ -1,5 +1,6 @@
 // Does what only an operator's owner may. The gateway may run meanwhile.
 // Usage: npm run operator -- <what> [--network testnet|local] [--dir data/testnet | --hub C… --operator 1] [--key owner.json]
+//        [--rpc https://…]
 //   show                    who owns it, its limits, and whether it is closed
 //   pause <hours>           no deposits and no cash-outs, for up to 72 hours. Nothing ends it early
 //   limit XLM=<a day>       the most of a token that is paid out in a day
@@ -29,6 +30,7 @@ const { values, positionals: [what, given] } = parseArgs({
   options: {
     network: { type: "string", default: "testnet" },
     dir: { type: "string" },
+    rpc: { type: "string" },
     hub: { type: "string" },
     operator: { type: "string" },
     key: { type: "string" },
@@ -57,7 +59,7 @@ async function main() {
   }
   const { network } = values;
   if (network !== "local" && network !== "testnet") throw new Error(`Unknown network ${network}`);
-  const net = NETWORKS[network];
+  const net = { ...NETWORKS[network], ...(values.rpc && { rpcUrl: values.rpc }) };
   const dir = values.dir ? named(values.dir) : join("data", network);
   if (what === "before-going-back") return `An earlier version can go on in ${dir} now. ${await goBack(dir, ledgerOf(openRpc(net)))} commits wait for Stellar in it`;
   const session = join(dir, "session.json");

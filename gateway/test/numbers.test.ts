@@ -465,6 +465,18 @@ test("two of our own that take the same number are both ours", async (t) => {
   await numbers.sending(tx("G1", 13));
 });
 
+test("one that comes late with a number that was passed long ago doesn't bring the account back to it", async (t) => {
+  const { tx, land, open } = world(t);
+  const numbers = open([["G1", 10n]]);
+  await numbers.sending(tx("G1", 11));
+  land(tx("G1", 11));
+  await numbers.sending(tx("G1", 12));
+  await numbers.sending(tx("G1", 11, "late"));
+  land(tx("G1", 12));
+  await numbers.sending(tx("G1", 13));
+  open([["G1", 12n]]);
+});
+
 test("a number that could not be written down is written by the next try", async (t) => {
   const { tx, open, file } = world(t);
   const numbers = open([["G1", 10n]]);

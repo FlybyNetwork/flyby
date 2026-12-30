@@ -350,10 +350,10 @@ function open(
     settled: () => hub.settled(),
     appFees,
     missed,
-    stellar: { getEvents: hub.getEvents, getHealth: async () => ({ latestLedger: hub.ledger }), getLedgerEntries: async () => ({ latestLedger: hub.ledger, entries: hub.lacks-- > 0 ? [] : [{}] }) },
-    client: engine,
+    stellar: { getEvents: hub.getEvents, getHealth: async () => ({ latestLedger: hub.ledger }), getLedgerEntries: async () => ({ latestLedger: hub.ledger, entries: hub.lacks-- > 0 ? [] : [{}] }) } as never,
+    client: engine as never,
     calls: hub.calls,
-    wallet,
+    wallet: wallet as never,
     port: new Uint8Array(32) as ContractAddress,
     tokens,
     progress,
@@ -367,7 +367,7 @@ function open(
     },
     report: (e: BridgeEvent) => events.push(e),
     onClosed: () => events.push({ kind: "note", why: "closed" }),
-  } as unknown as BridgeOptions);
+  });
   const stop = async () => {
     await bridge.stop();
     payments.close();
@@ -1087,6 +1087,23 @@ test("an app that commits faster than Stellar takes it stays bounded and current
   }
 });
 
+test("with more than 200 bundles waiting only the newest state of each record is kept", async () => {
+  const [hub, engine] = [new PretendHub(), new PretendEngine()];
+  hub.trouble = () => "before";
+  const [records, last] = [900n, 3n];
+  for (let d = 1n; d <= records; d++) hub.give(app, d);
+  const b = open(hub, {}, engine);
+  for (let n = 1n; n <= last; n++) {
+    for (let d = 1n; d <= records; d++) engine.commit([d], n);
+    await until("the reading", () => (b.saved.current?.block ?? 0n) > n * records, 60);
+  }
+  await b.stop();
+  const { bundles } = b.saved.current!;
+  assert(bundles.length <= 200, `${bundles.length} bundles wait`);
+  const newest = new Map(bundles.flatMap((one) => one.commits).map((c) => [c.delegation, c.number]));
+  assert.deepEqual([newest.size, new Set(newest.values())], [Number(records), new Set([last])]);
+});
+
 test("a record on its way home does not wait for hundreds of other apps, however busy they are", async () => {
   const hub = new PretendHub();
   hub.calls.atOnce = () => 8;
@@ -1204,10 +1221,14 @@ test("a release that Stellar failed beside others waits two ledgers at most for 
   assert(ordinary - before >= 0.4 * ledgers * busy);
 });
 
-test("too many records of one contract go straight back, and get nothing that releases get", async () => {
+test("too many records of one contract go straight back, and get nothing that releases get", async (t) => {
   const stranger = fromEngine(address(8));
   const [hub, engine] = [new PretendHub(), new PretendEngine()];
   hub.fee = 60n;
+  /** It went back, but nobody answered, and what the engine sent of it is read late. */
+  const LOST = 1500n;
+  let isLost = false;
+  t.mock.method(FlybyPort.v0_1.delegation, "view", async ({ args }: any) => ({ value: args.delegation === 2000n ? { engine_app: address(9), app: address(8) } : null }));
   const receive = Buffer.from(FlybyPort.v0_1.receive.entrypoint);
   const wallet = {
     executeAndWait: async ({ invocation }: any, { timeoutMs }: any) => {
@@ -1222,6 +1243,12 @@ test("too many records of one contract go straight back, and get nothing that re
       await clock.sleep(10);
       // Its app has this one already, from before a restart.
       if (arrival === 2000n) throw no(3);
+      if (arrival === LOST) {
+        if (isLost) throw no(3);
+        isLost = true;
+        void clock.sleep(25_000).then(() => engine.release(LOST, 1n, address(8)));
+        throw new Error("no answer");
+      }
       engine.release(arrival, 1n, address(8));
     },
   };
@@ -1238,19 +1265,20 @@ test("too many records of one contract go straight back, and get nothing that re
   const { commit } = hub.calls;
   hub.calls.commit = async (b, ...rest) => (sent.push(b), commit(b, ...rest));
   const b = open(hub, { offers: [...offers, others] }, engine, wallet, undefined, undefined, undefined, undefined, undefined, 100n);
+  t.after(() => b.stop());
   const back = () => b.events.filter((e) => e.kind === "arrived" && e.refused === "Too many records of its contract wait").length;
   await until("those above its share", () => back() === 1999, 60);
   assert(b.events.some((e) => e.kind === "arrived" && e.arrival === 5000n && !e.refused));
-  await clock.sleep(20_000);
+  await clock.sleep(40_000);
   // They have cost its share of the day's fees, and the rest of them wait. One that somebody wants back does not.
   const before = sent.length;
   assert(hub.records.size > 1000);
+  assert(isLost && hub.records.has(`${stranger}/${LOST}`));
   const wanted = [4000n, 2000n];
   for (const one of wanted) engine.release(one, 1n, address(8));
   await until("the releases", () => !wanted.some((one) => hub.records.has(`${stranger}/${one}`)), 30);
   assert(sent.slice(before).every((s) => s.commits.every((c) => wanted.includes(c.delegation) || c.delegation <= 1000n)));
   assert(sent.every((s) => s.commits.every((c) => !("isExtra" in c))));
-  await b.stop();
 });
 
 test("strangers whose records are stuck do not cost an app its actions", async () => {
@@ -1638,6 +1666,7 @@ test("one app's commits wait once it has cost its share, and its records still g
   const again = open(hub, b.saved.current!, engine, {}, undefined, undefined, undefined, undefined, undefined, 100n);
   await clock.sleep(500);
   assert.equal(at(greedy, 1n), 3n);
+  assert.deepEqual(again.events.flatMap((e) => (e.kind === "stuck" ? e.what : [])), [`commits of ${fromEngine(greedy)}`]);
   engine.release(1n, 5n, greedy);
   await until("the way home", () => at(greedy, 1n) === undefined);
   await again.stop();
@@ -1762,6 +1791,21 @@ test("a lower number of payouts a day lets none of those who wait go before thei
   assert.deepEqual([drain(), health().spaced], [[], 6]);
   t.mock.timers.tick(24 * HOUR + 1);
   assert.equal(drain().length, 6);
+});
+
+test("a lower number of payouts a day holds for what was asked while one was on its way, too", (t) => {
+  const { drain, owe, next, paid, health, again } = taker(t, 2);
+  owe(cashOut("shop", 1n, 1n));
+  assert.equal(drain().length, 1);
+  owe(cashOut("shop", 2n, 1n));
+  const sent = next()!;
+  owe(cashOut("shop", 3n, 1n));
+  again(1);
+  paid(sent);
+  t.mock.timers.tick(12 * HOUR + 1);
+  assert.deepEqual([drain(), health().spaced], [[], 1]);
+  t.mock.timers.tick(12 * HOUR);
+  assert.deepEqual([drain(), health().spaced], [["shop"], undefined]);
 });
 
 /** An account by its number, as the engine's events have real ones. */
