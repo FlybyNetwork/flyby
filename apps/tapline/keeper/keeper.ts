@@ -500,11 +500,11 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
   };
 }
 
-/** A feed from before it kept its last prices can't say which one a tap counts at, or whether the exchanges are apart. */
+/** A feed from before it kept when its prices were seen can't say which one a tap counts at. */
 async function knowsMoments({ client }: Flyby, feed: ContractAddress) {
   for (let tries = 1; ; tries++) {
     try {
-      return void (await FlybyMoments.v0_1.first.view({ client, address: feed, args: { at: 0n } }));
+      return void (await FlybyMoments.v0_1.seenSince.view({ client, address: feed, args: { at: 0n } }));
     } catch (cause) {
       // An old one answers this all the same. If it doesn't, the session is what fails.
       await FlybyFeed.v0_1.quote.view({ client, address: feed, args: undefined });
