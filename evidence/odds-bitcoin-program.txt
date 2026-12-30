@@ -4,7 +4,8 @@ A program learnt from past Bitcoin prices and then played Tapline's odds on days
 exchange, a price every tenth of a second, from 26 June 2025 on. It played the 369 days from 25 December 2025 to 28 December 2026,
 in four parts: for each part both the program and the odds it played against were made only from days before that part began. It
 sees what a player sees, works out how likely each square really is, and taps when it hopes to get more than its stake back. A tap
-is 120 ms on its way and counts at the odds of that moment. The recorded prices are too big to be in the project, and the program
+is 120 ms on its way and counts at the odds of that moment, and its stake comes back if they fell by more than 30% or, above 5x, by
+more than half. The recorded prices are too big to be in the project, and the program
 is not in it either. It is 120 small decision trees of five questions each, learnt from 2.5 million squares, which correct the
 chance that the odds expect. With all that plays and counts it is about 750 lines.
 
