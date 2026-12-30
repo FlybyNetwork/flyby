@@ -30,7 +30,7 @@ and they need no account, key or wallet. Everything below is yours to do: don't 
 Before you install anything, check the system and chip (`uname -sm`), the free disk (`df -h "$HOME"`) and the memory (`free -h`, on a Mac `sysctl -n hw.memsize`).
 
 - Disk: 10 GB free. The tools and the project take about 5 GB, and the first build some more for a while. With less, tell the user and stop before you install.
-- Memory: 4 GB and 2 processor threads are enough. The build used up to 1.4 GB with 2 threads, and more with more. If less than 3 GB is free, put `CARGO_BUILD_JOBS=1` before `npm run setup` and `npm run contracts`.
+- Memory: 2 GB for the build were enough with 2 processor threads. It used up to 1.4 GB, and with more threads it uses more. If less than 4 GB is free, put `CARGO_BUILD_JOBS=2` before `npm run setup` and `npm run contracts`.
 - Short of disk later: `rm -rf engine/target stellar/target` in the project frees about 600 MB, and the next build takes longer.
 
 Then see what's there already, and install only what's missing:
@@ -89,7 +89,7 @@ npm run contracts
 npm run dev
 ```
 
-It starts as a working counter. All of it, with everything from step 2 but Node, took 4 minutes on a PC with 4 threads, 5½ on 2 threads with 4 GB of memory, and 7 on a busy Mac. Run `setup` and `contracts` in the background with their output in a file,
+It starts as a working counter. All of it, with everything from step 2 but Node, took 4 minutes on a PC with 4 threads, 5½ on 2 threads with 2 GB of memory, and 7 on a busy Mac. Run `setup` and `contracts` in the background with their output in a file,
 and look at it now and then. `dev` deploys the app and then goes on serving the page, so it stays in the background.
 
 It worked if `setup` ends with `Done`, `contracts` with `Built`, and `dev` prints `Contracts: C…` and `Local: http://127.0.0.1:5180/`, or another port if that one is taken. Ignore npm's warnings about `allow-remote`.
@@ -97,6 +97,7 @@ It worked if `setup` ends with `Done`, `contracts` with `Built`, and `dev` print
 - `rust-src` or `library/Cargo.lock` is missing: `rustup toolchain uninstall nightly-2026-07-01; rustup toolchain install nightly-2026-07-01 --component rust-src --target riscv32im-unknown-none-elf`
 - `linker cc not found`: the C compiler is missing.
 - A build is killed, or ends without an error of its own: too little memory. Put `CARGO_BUILD_JOBS=1` before it.
+- `cargo test` stops at `valid_indices_.size()`: your container may only use processor cores with high numbers. Give it those from 0, as in `--cpuset-cpus 0-1`.
 - The session doesn't answer: look at https://session.flyby.network/status, and try again later.
 
 ### 4. Build what the user wants
