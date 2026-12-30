@@ -5,12 +5,16 @@
 <p class="lede">Flyby is open source. It runs on Stellar testnet, and nobody has audited it.</p>
 <section id="versions">
 <h2>Versions</h2>
+<p>Each version is a <a href="https://github.com/FlybyNetwork/flyby/releases">release on GitHub</a>. Before 1.0 any function or format can change, and the <a href="/docs/changelog/">changelog</a> says what did.</p>
+<details>
+<summary>What to do after an update</summary>
 <ul>
 <li>Each version is a <a href="https://github.com/FlybyNetwork/flyby/releases">release on GitHub</a>, with the SDK as a file and an archive of the core without the apps. If you work from another commit of the repository, note which.</li>
 <li>Before 1.0 any function or format can change. See the <a href="/docs/changelog/">changelog</a>.</li>
 <li>After an update, rebuild your contracts and deploy them again.</li>
 <li>A hub on Stellar has no owner and can't be upgraded, so a new version is a new hub.</li>
 </ul>
+</details>
 </section>
 <section id="sessions">
 <h2>Who runs it</h2>
@@ -18,6 +22,9 @@
 </section>
 <section id="real">
 <h2>What's real, what's a stand-in</h2>
+<p>The contracts, the transactions and the prices are real, on Stellar's testnet. The money is test money, and many of the players and offers are our own programs.</p>
+<details>
+<summary>Each stand-in</summary>
 <p>The hub, the apps' contracts and every transaction are on Stellar's testnet. Prices are real, each made from eleven exchanges and <a href="/docs/prices/">checked against two other sources</a>. These are stand-ins:</p>
 <ul>
 <li><b>Money:</b> XLM from testnet's faucet, and test dollars that we issue. We fill the banks of Tapline, Roulette and Up or down.</li>
@@ -27,9 +34,13 @@
 <li><b>Lots in Sealed bids:</b> nothing is delivered.</li>
 <li><b>Holdfast's looks:</b> a copy of the repository shows plain shapes for the soldiers, hands and guns, as we may not pass on the models, moves and sounds we bought. The <a data-app="holdfast">live game</a> shows them.</li>
 </ul>
+</details>
 </section>
 <section id="costs">
 <h2>What it costs</h2>
+<p>So far only test XLM, for Stellar's fees. A deposit cost 0.033 XLM and a lock of our counter's record 0.079, and whoever locks or deposits pays that. The operator pays for commits and releases.</p>
+<details>
+<summary>Each fee, and a server of your own</summary>
 <ul>
 <li><b>Stellar's fees</b> on testnet: 0.033 XLM for a deposit, 0.059 for a player's first and 0.091 for the first on a hub. Locking our counter's record cost 0.079, the hub's first lock 0.115, and larger records cost more. <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/fees.txt">Those eight transactions</a> are from 29 December 2026, and Stellar's price for storage moves. A commit cost 0.0006 to 0.042, nine of ten under 0.001, and a release 0.0010 to 0.0035. The first lock with new contract code also pays to keep that code on Stellar: 2.75 XLM for our counter's. An app's commits go out once a ledger at most, so one of 0.00064 XLM in every ledger makes about 11 XLM a day.</li>
 <li><b>Most of a deposit's fee</b> keeps a note of it on the hub, so that a session can catch up after a long absence. The hub keeps one of each lock too. Hubs from before this change keep no such notes: a deposit there costs 0.0011 XLM, and a lock 0.018 to about 0.10.</li>
@@ -37,6 +48,7 @@
 <li><b>A server of your own</b>, if you don't want to use ours. Ours has 8 cores. A session keeps about 2&nbsp;GB a day when idle, and far more in use.</li>
 <li><b>Trust:</b> your users trust whoever runs the session, and what they won in the last minutes is lost if that one goes silent. So it isn't for real money.</li>
 </ul>
+</details>
 </section>
 <section id="real-money">
 <h2>Before real money</h2>
@@ -51,6 +63,9 @@
 </section>
 <section id="source">
 <h2>The code</h2>
+<p>Flyby is the hub and the port, the gateway, the council, our patches to the engine, the SDK and these pages. On it are eleven apps, which use the same SDK and hub contract as yours would.</p>
+<details>
+<summary>Which files to read first, and how much code it is</summary>
 <p>Read these four files first:</p>
 <ul>
 <li><a href="https://github.com/FlybyNetwork/flyby/blob/main/stellar/hub/src/lib.rs"><code>stellar/hub/src/lib.rs</code></a>, the hub: locks records, checks commits, holds deposits.</li>
@@ -66,9 +81,13 @@
 <p>Flyby itself is the hub and the port, the gateway, the council, our patches to the engine, the SDK and these pages. On it are eleven apps, each with its contracts and its page. They use the same SDK and the same hub contract as yours would.</p>
 <p>Ten of the apps were made for Flyby. Holdfast was a game without a blockchain before. Of its lines about 60,000 come from that game, as it was on 25 December 2026, and 13,000 were written for Flyby: the contract that checks every step and shot, the page's link to the session, the program that runs the bots, the choice of region, and plain shapes for the models that we may not pass on.</p>
 <p>In lines, the apps are the larger part. Of about 165,000 on 30 December 2026, Flyby is about 43,000, the code that the apps share 8,000, ten of the apps 42,000 and Holdfast 73,000. Holdfast is that big as its page is a whole 3D shooter. Empty lines, tests, evidence and files that a program writes aren't counted.</p>
+</details>
 </section>
 <section id="bridge">
 <h2>How the bridge sends</h2>
+<p>The bridge carries records, commits and withdrawals to Stellar. After a refusal, a lost answer or a restart it asks the hub what has landed before it sends again.</p>
+<details>
+<summary>Step by step, what always holds, and the tests of it</summary>
 <p>Each app has a queue of commits and actions, and withdrawals have one of their own. The functions are in <code>gateway/src/bridge.ts</code>, unless another file is named.</p>
 <ul>
 <li><b>At the same time:</b> up to eight transactions of commits, each for another app and from another account, as <code>startBridge</code> runs <code>sendCommits</code> eight times. After a start the first goes alone until it has landed. One withdrawal goes beside them, or the results that withdrawals need.</li>
@@ -87,9 +106,13 @@
 <li><b>Nothing goes out from a block that the engine could still lose</b> (<code>collect</code>). Test: <i>nothing is sent from a block that a kill could still undo</i>.</li>
 </ul>
 <p>Not on Stellar: a state that a newer one replaced, one that Stellar goes on refusing, and <a href="/docs/commits/#dropped">a dropped action</a>.</p>
+</details>
 </section>
 <section id="tests">
 <h2>Tests</h2>
+<p>Start with <code>npm ci</code>, then <code>npm run test:quick</code>. It needs no engine and no Docker.</p>
+<details>
+<summary>All the tests</summary>
 <p>Start with <code>npm ci</code>, then <code>npm run test:quick</code>. It runs the gateway's tests that need no engine and no Docker.</p>
 <p><code>npm test</code> needs Docker for a private Stellar network. Stop your session first, as it uses the same ports. Port 8400 has to be free too.</p>
 <p>Before the first <code>npm test</code>, run <code>npm start -- --network local</code> until every page is up, then stop it with <code>Ctrl-C</code>.</p>
@@ -99,22 +122,30 @@
 npm run check:templates</code></pre>
 <p><code>npm test</code> covers most of the TypeScript: what the apps share, each app, the gateway. <code>stellar</code> has the hub and the apps' Stellar contracts, <code>engine</code> the session contracts and the apps' rules. <code>check:templates</code> makes an app from every template, and needs what building contracts does.</p>
 <p><a href="https://github.com/FlybyNetwork/flyby/blob/main/gateway/test/crash.test.ts"><code>gateway/test/crash.test.ts</code></a> kills the gateway five times, then counts every token. In <a href="https://github.com/FlybyNetwork/flyby/blob/main/gateway/test/council.test.ts"><code>gateway/test/council.test.ts</code></a> the operator lies.</p>
+</details>
 </section>
 <section id="take-part">
 <h2>Take part</h2>
+<p><a href="https://github.com/FlybyNetwork/flyby/issues">Open an issue</a> for a bug, send a change as a pull request, or <a href="/docs/council/">join a council</a>. Report a hole that could cost somebody something <a href="https://github.com/FlybyNetwork/flyby/blob/main/SECURITY.md">in private</a>.</p>
+<details>
+<summary>What to send with it</summary>
 <ul>
 <li><a href="https://github.com/FlybyNetwork/flyby/issues">Open an issue</a> for a bug, with the commit you're on and what the gateway printed.</li>
 <li>Send a change as a pull request, after <a href="#tests">the tests</a>. <a href="https://github.com/FlybyNetwork/flyby/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a> says which go with which folder. If you change a contract, commit what <code>npm run contracts</code> builds. CI builds it again and compares, and <a href="/docs/templates/#built-files">wants files from a Mac with an Apple chip</a>.</li>
 <li>Don't open an issue for a hole that could cost somebody something. <a href="https://github.com/FlybyNetwork/flyby/blob/main/SECURITY.md">SECURITY.md</a> says how to report it.</li>
 <li><a href="/docs/council/">Join a council</a>. It only helps if different people run its members.</li>
 </ul>
+</details>
 </section>
 <section id="licence">
 <h2>Licence</h2>
 <p>Apache 2.0, for contributions too. You can use it, change it and sell what you build.</p>
+<details>
+<summary>The engine, and what we bought for Holdfast</summary>
 <ul>
 <li>The engine is <a href="https://github.com/thruputchain">Thruput</a>, the work of its developers, also Apache 2.0 and installed separately. <code>engine-patches</code> holds our patches for how a session uses it.</li>
 <li>Some of Holdfast's models, moves and sounds are bought. They aren't in the repository and may not be passed on. A few tables in the code are numbers that we measured on the soldier we bought: how it stands, aims, swims, turns and strides.</li>
 </ul>
+</details>
 </section>
 </article>
