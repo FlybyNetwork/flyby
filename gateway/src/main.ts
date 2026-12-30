@@ -266,7 +266,16 @@ const checkingClock = setInterval(() => void clockOff(stellar.rpcUrl).then((now)
 }, () => {}), 60_000);
 parts.push(() => clearInterval(checkingClock));
 going(() => clockFault(clock), "This computer's clock is right again");
-const catching = await catchUp(() => lastTime(client), onError);
+const posted = new Map<string, CalmSource>();
+/** When the newest price of a feed landed, by the time of its block in milliseconds. */
+const landed = async (name: string) => {
+  const { value } = await FlybyFeed.v0_1.quote.view({ client, address: session.feeds.find((f) => f.name === name)!.engine, args: undefined });
+  return value ? Number(value.at / 1_000_000n) : undefined;
+};
+const catching = await catchUp(() => lastTime(client), async (since) => {
+  const all = await Promise.all([...posted.keys()].map(landed));
+  return all.length > 0 && all.every((at) => at !== undefined && at > since);
+}, onError);
 parts.push(catching.stop);
 let waited = false;
 const tellingWait = setInterval(() => {
@@ -330,7 +339,6 @@ await lookForJoining();
 const lookingForJoining = setInterval(lookForJoining, 10_000);
 parts.push(() => clearInterval(lookingForJoining));
 const poster = { execute: session.wallet.execute, join: together(session.wallet) };
-const posted = new Map<string, CalmSource>();
 const old = (await Promise.all(session.feeds.map(async ({ name, engine }) => ((await canMark(client, engine)) ? [] : [name])))).flat();
 if (old.length) log({ kind: "note", why: `This session began with an older Flyby, whose contracts can't tell apps that the exchanges disagree about ${old.join(" and ")}. Their prices go on without that. For the newer contracts, close this session and start one in a new folder` });
 const post = (name: string, from: PriceSource) => {
@@ -339,10 +347,7 @@ const post = (name: string, from: PriceSource) => {
   posted.set(name, source);
   noticed(name, source, "not posted, as it is in stopped-feeds.json, its source is silent or no sound second source agrees with it", "posted again");
   parts.push(source.stop, postPrices(poster, feed, source, pace, onError, !old.includes(name)));
-  taken(name, source, async () => {
-    const { value } = await FlybyFeed.v0_1.quote.view({ client, address: feed, args: undefined });
-    return value ? Number(value.at / 1_000_000n) : undefined;
-  }, () => off.includes(name));
+  taken(name, source, () => landed(name), () => off.includes(name));
 };
 // Reflector is minutes old, so an honest price can be some way from it.
 const FAR = 0.1;

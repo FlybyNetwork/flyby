@@ -18,7 +18,7 @@ import { close, edgeAt, type Funds, type Offer, quotes, result, scarce, type Set
 const CODE = new URL("../../../contracts/engine/exchange.rv32a", import.meta.url);
 /** A price older than this is not one to trade at. */
 const STALE_MS = 5000;
-/** A price from so much later than now is one that stands still, as the session's clock was set back. */
+/** A price from so much later than now is one that stands still, as the session's clock was set back, or this computer's is behind. */
 const AHEAD_MS = 1000;
 /** Its offers end this many seconds after the price they were made at, so that they do not
  * outlive it by long. It makes them again when half of that is over. */
@@ -258,15 +258,16 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
   async function round() {
     const { value: latest, stateBlockHeight: tip } = await FlybyFeed.v0_1.quote.view({ client, address: feed, args: undefined });
     if (latest && latest.at !== heard.at) heard = { at: latest.at, when: performance.now() };
+    const isAhead = () => Number(heard.at / 1_000_000n) - Date.now() > AHEAD_MS;
     const old = () => {
       const age = Date.now() - Number(heard.at / 1_000_000n);
-      return age > STALE_MS || age < -AHEAD_MS || performance.now() - heard.when > STALE_MS;
+      return age > STALE_MS || isAhead() || performance.now() - heard.when > STALE_MS;
     };
     const wait = async (why = "no fresh price") => {
       if ((await mine()).length) await put([]);
       now(why);
     };
-    if (!latest || old()) return wait();
+    if (!latest || old()) return wait(isAhead() ? "its price is from later than this computer's clock" : undefined);
     const price = fromFeed(Number(latest.price));
     // A wrong price would not even look like a loss, as trades are counted at it.
     const jumped = steady.price > 0 && Math.abs(price / steady.price - 1) > JUMP;

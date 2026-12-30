@@ -1012,6 +1012,14 @@ test("if futures leave the coin, those that trade the coin itself are enough, al
   near(xlm.latest()?.price, 0.1);
 });
 
+test("with nothing learned yet, exchanges that are all heard but disagree are not too few", (t) => {
+  const { all, say } = lines(t), xlm = all.of("XLM");
+  for (const name of NAMES) say(name, "48000", "1", "48000", "1", "BTC");
+  NAMES.forEach((name, i) => { const price = String(0.1 * (1 + 0.0008 * i)); say(name, price, "1", price, "1"); });
+  assert.equal(xlm.latest(), undefined);
+  assert.equal(xlm.why!(), "The exchanges are too far apart");
+});
+
 test("a source says why it has no price", (t) => {
   const { all, say } = lines(t);
   const xlm = all.of("XLM"), why = () => (xlm.latest(), xlm.why!());

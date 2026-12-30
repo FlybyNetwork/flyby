@@ -325,11 +325,12 @@ test("prices asked for together are one call, and one that is refused does not c
   await assert.rejects(join(push("d")), /away/);
 });
 
-test("a feed is asked three times whether it can mark a price, and in doubt goes without", async (t) => {
-  let answers = [false, false, true];
-  t.mock.method(FlybyMoments.v0_1.first, "view", (async () => { if (!answers.shift()) throw new Error("no such call"); return { value: undefined }; }) as never);
+test("a feed is asked for five seconds whether it can mark a price if the engine is away, and in doubt goes without", async (t) => {
+  let away = 6, asked = 0;
+  t.mock.method(FlybyMoments.v0_1.first, "view", (async () => { asked++; if (away-- > 0) throw new Error("away"); return { value: undefined }; }) as never);
   const feed = new Uint8Array(32) as ContractAddress;
   assert.equal(await canMark({} as never, feed), true);
-  answers = [];
+  assert.equal(asked, 7);
+  away = Infinity;
   assert.equal(await canMark({} as never, feed), false);
 });

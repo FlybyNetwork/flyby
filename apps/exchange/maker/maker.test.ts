@@ -263,7 +263,7 @@ test("while the session's clock is behind its price, it offers nothing and fills
   await until("its offers are in the book", () => open.length === 16);
   const at = Date.now() + 8000;
   pricedAt = () => at;
-  await until("they are gone", () => !open.length && said.at(-1) === "no fresh price");
+  await until("they are gone", () => !open.length && said.at(-1) === "its price is from later than this computer's clock");
   const cheapest = 41_000_000n;
   theirs = [{ price: cheapest, lots: 5n }];
   const before = puts;

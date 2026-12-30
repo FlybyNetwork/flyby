@@ -47,6 +47,7 @@ import { topUp } from "../../apps/saved.ts";
 import { STORAGE } from "../../apps/storage.ts";
 import { Practice } from "../../site/src/practice.ts";
 import { startPace } from "../src/pace.ts";
+import { canMark } from "../src/prices.ts";
 import { post } from "../src/post.ts";
 import { Shooter, SHOT_MS } from "../../apps/holdfast/src/game.ts";
 import { BYTES_A_CALL, KEPT_BYTES, LIMITS, MAX_HELD_ASKING, MAX_HELD_EACH, newAccount, type ServerOptions, startServer } from "../src/server.ts";
@@ -1527,6 +1528,7 @@ test("a call that the engine never took is no better off once the session is ful
 
 test("while the blocks wait for the computer's clock, only what brings money out goes on, and what ran before", async (t) => {
   let waits = 0;
+  t.after(() => (waits = 0));
   const engine = await loud(t, 9738, { waits: () => waits });
   const from = "8.9.8.3";
   assert.equal(await engine.send(from, { hash: "before" }), 200);
@@ -1544,11 +1546,17 @@ test("while the blocks wait for the computer's clock, only what brings money out
   // The operator's own programs come from this computer.
   assert.equal(await told({ hash: "keeper" }, {}), undefined);
   assert.equal(engine.asked, asked + 3);
-  waits = 300;
-  const from2 = performance.now();
-  assert.equal(await told({ hash: "soon" }), undefined);
-  assert(performance.now() - from2 >= 299);
+  // One that has to wait only a little does so itself, also if that takes longer than was said, and is one of its sender's at once.
+  waits = 100;
+  let turnedAway = 0;
+  const over = Promise.all(Array.from({ length: 150 }, (_, i) => told({ hash: `soon${i}` }).catch(() => void turnedAway++)));
+  await shows(async () => turnedAway, 50);
+  await sleep(300);
+  assert.equal(engine.asked, asked + 3);
+  assert.equal(await told({ hash: "out soon", isExit: true }, { "x-forwarded-for": "8.9.8.7" }), undefined);
   waits = 0;
+  await over;
+  assert.deepEqual([turnedAway, engine.asked], [50, asked + 104]);
   const from3 = performance.now();
   for (let i = 0; i < 50; i++) assert.equal(await told({ hash: `usual${i}` }), undefined);
   assert(performance.now() - from3 < 2500, `${performance.now() - from3} ms for 50 calls`);
@@ -2572,9 +2580,18 @@ test("the last block has this computer's time, so nobody waits for it", async (t
     const last = await lastTime(options.client);
     assert(Math.abs(Date.now() - last!) < 5000, `${last}`);
     return last;
-  }, assert.ifError);
+  }, async () => true, assert.ifError);
   t.after(catching.stop);
-  assert.equal(catching.ms(), 0);
+  await shows(async () => catching.ms(), 0);
+});
+
+test("a feed from before the mark says at once that it has none, and one of today that it has", async () => {
+  const older = readFileSync(new URL("older-feed.rv32a", import.meta.url));
+  const [old, now] = await Promise.all([older, engineCode("flyby_feed")].map((code) =>
+    deploy(operator, code, 20n * TOKEN, (at) => FlybyFeed.v0_1.initialize.invocation(at, gas(), { keeper: operator.account.address }))));
+  const from = performance.now();
+  assert.deepEqual([await canMark(options.client, old!), await canMark(options.client, now!)], [false, true]);
+  assert(performance.now() - from < 3000);
 });
 
 test("the status says for how many seconds the session takes no calls, if a call can't wait for that itself", async (t) => {

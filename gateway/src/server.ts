@@ -193,7 +193,7 @@ export interface ServerOptions {
   isFull: () => boolean;
   /** What may still be called then. */
   waysOut: () => WaysOut;
-  /** For how many milliseconds the blocks' time stands still, as this computer's clock was set back. */
+  /** For how many milliseconds nobody may call at the least, as this computer's clock was set back and the blocks' time stands still. */
   waits: () => number;
   names: Names;
   callers: Callers;
@@ -651,16 +651,25 @@ export async function startServer(options: ServerOptions) {
     }
     const settles = settle && method === "sendTransaction" && held.fits(who, mostHeld());
     const waits = method === "getTransactionStatus" || settles;
+    const mine = waits ? held : asked;
     // Before anything is charged for it.
     if (!waits && !asked.fits(who, MAX_ASKED_EACH)) throw new Refusal(429, "Too many questions at once");
     const mayLog = method === "sendTransaction" && news.isOn() ? MAY_LOG : 0;
     let settleLogs: ReturnType<typeof keeps>;
     // The feeds take no price meanwhile, so whoever knows better could play at an old one. The operator's own programs have to go on.
-    const behind = method === "sendTransaction" && !own ? options.waits() : 0;
-    if (behind > WAITED_MS) {
-      const { count, before } = options.journal.exits(params, options.waysOut());
-      if (!count && !(before !== undefined && (await hasTaken(before)))) return refused(id, setBack(behind));
-    } else if (behind) await sleep(behind);
+    const behind = () => (method === "sendTransaction" && !own ? options.waits() : 0);
+    if (behind()) {
+      // It counts from the look for room on, or a burst gets past that while the engine is asked.
+      mine.add(who, 1);
+      try {
+        const { count, before } = options.journal.exits(params, options.waysOut());
+        if (!count && !(before !== undefined && (await hasTaken(before)))) {
+          for (let ms; (ms = behind()) > 0; await sleep(ms)) if (ms > WAITED_MS) return refused(id, setBack(ms));
+        }
+      } finally {
+        mine.add(who, -1);
+      }
+    }
     if (method === "sendTransaction") {
       // The operator's own programs settle and pay out.
       const isFull = options.isFull() && !isOurs(who);
@@ -700,7 +709,6 @@ export async function startServer(options: ServerOptions) {
     // A batch is computed anew as a whole.
     const { invocations } = (params ?? {}) as { invocations?: unknown };
     const many = Array.isArray(invocations) ? Math.max(1, invocations.length) : 1;
-    const mine = waits ? held : asked;
     mine.add(who, 1);
     /** Has the logs of this call counted once it ran, unless they are already, as one that is sent again runs once. */
     const counts = (hash?: string) => {

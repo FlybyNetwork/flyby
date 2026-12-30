@@ -367,7 +367,11 @@ export function blend(shares: Shares = new Map(), without: (why: "few" | "apart"
       now = count(said);
     }
     // Without a price nothing is learned, or a split would become what is usual.
-    if (!now || now.apart > FAR) return void without(now ? "apart" : "few");
+    if (!now || now.apart > FAR) {
+      // With nothing learned, enough of them make none only if they agree too little to begin with.
+      const isEnough = said.size >= ENOUGH && [...said.keys()].filter((name) => !isFuture(name)).length >= ENOUGH_SPOT;
+      return void without(now || (!shares.size && isEnough) ? "apart" : "few");
+    }
     if (performance.now() - learnt >= LEARN_MS) {
       learn(said, now.price);
       learnt = performance.now();

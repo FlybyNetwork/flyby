@@ -1,5 +1,5 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import type { ContractAddress } from "@thruputchain/client";
+import { type ContractAddress, isThruputError } from "@thruputchain/client";
 import { FlybyFeed, FlybyMoments } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { gas, type Wallet } from "@flyby/sdk";
 import type { Pace } from "./pace.ts";
@@ -118,9 +118,9 @@ export async function canMark(client: Parameters<typeof FlybyMoments.v0_1.first.
     try {
       await FlybyMoments.v0_1.first.view({ client, address: feed, args: { at: 0n } });
       return true;
-    } catch {
-      // A price without the mark is taken by every feed, so in doubt it goes without.
-      if (tries === 3) return false;
+    } catch (e) {
+      // A price without the mark is taken by every feed, so in doubt it goes without. An engine that is busy can still say it.
+      if (isThruputError(e, "contractViewFailed") || tries === 25) return false;
       await sleep(200);
     }
   }

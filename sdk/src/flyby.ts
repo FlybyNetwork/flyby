@@ -229,7 +229,8 @@ async function statusOf(url: string): Promise<Status> {
   return answer.json();
 }
 
-function hasRoom({ full }: Status) {
+function hasRoom({ full, waits }: Status) {
+  if (waits) throw new NotTaken(`The clock of this session's computer was set back, so it takes calls again in ${waits} seconds`);
   if (full) throw new NotTaken("This session has nearly run out of room, so it takes nothing in for now");
 }
 
@@ -534,7 +535,7 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
       return (await statusOf(url)).feeds;
     },
 
-    /** Throws a `NotTaken` while the session is nearly out of room. Ask before you hand a record over, as it would come
+    /** Throws a `NotTaken` while the session is nearly out of room, or waits for its computer's clock. Ask before you hand a record over, as it would come
      * straight back. */
     async hasRoom() {
       hasRoom(await statusOf(url));

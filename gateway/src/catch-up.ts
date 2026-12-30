@@ -3,6 +3,10 @@ import type { Client } from "@flyby/sdk";
 /** Blocks less far ahead of this clock are nothing to wait for. */
 const MOST_MS = 100;
 const LOOK_MS = 100;
+/** How often the engine is asked for its last block while nothing is wrong: a clock can jump ahead and back between two looks at it. */
+const READ_MS = 3000;
+/** No app of ours takes a bet at a price that looks older than this: Tapline's `STALE` is 0.5 seconds, and that of Up or down 0.7. */
+export const OLDEST_MS = 2000;
 
 /** The time of the last block, in milliseconds. */
 export async function lastTime(client: Pick<Client, "getChainTip" | "getBlockByHeight">) {
@@ -12,32 +16,43 @@ export async function lastTime(client: Pick<Client, "getChainTip" | "getBlockByH
 }
 
 /** The time of blocks never goes back. If this computer's clock is set back, it stands still until the clock is there again: the feeds take
- * no price meanwhile, and no contract can see that the one it has is old. So whoever knows better must not call until then. `read` gives the
- * time of the last block in milliseconds. */
-export async function catchUp(read: () => Promise<number | undefined>, onError: (error: unknown) => void) {
+ * no price meanwhile, and no contract can see that the one it has is old. So whoever knows better must not call until each feed has a new one,
+ * or the old one looks old. `read` gives the time of the last block in milliseconds, and `isTaken` whether each feed has a price from after a
+ * time in blocks. */
+export async function catchUp(read: () => Promise<number | undefined>, isTaken: (since: number) => Promise<boolean>, onError: (error: unknown) => void) {
   /** No block is from later than this. Not known until the engine has said it once. */
   let last: number | undefined;
-  let waits = false, isBusy = false;
-  /** Once it waits, it does until the end, as prices are taken again only just before that. */
+  let waits = false, isBusy = false, readAt = -Infinity;
+  /** Whether the engine has said it since the wait began. */
+  let isRead = false;
   const ms = () => {
-    const left = (last ?? 0) - Date.now();
-    waits = left > (waits ? 0 : MOST_MS);
-    return waits ? left : 0;
+    const left = (last ?? 0) - Date.now(), was = waits;
+    waits = left > (was ? -OLDEST_MS : MOST_MS);
+    if (waits && !was) isRead = false;
+    return waits ? Math.max(left, LOOK_MS) : 0;
   };
   const look = async () => {
-    if (last !== undefined && !ms()) return void (last = Math.max(last, Date.now()));
-    if (isBusy) return;
+    if (!ms() && last !== undefined) last = Math.max(last, Date.now());
+    if (isBusy || (!waits && last !== undefined && performance.now() - readAt < READ_MS)) return;
     isBusy = true;
     try {
-      last = (await read()) ?? last;
+      if (waits && isRead && last! <= Date.now()) {
+        if (await isTaken(last!)) waits = last! > Date.now();
+        return;
+      }
+      const at = await read();
+      if (at === undefined) return;
+      [last, isRead, readAt] = [at, true, performance.now()];
     } finally {
       isBusy = false;
     }
   };
   await look().catch(onError);
+  // It may have been set back before this gateway began, and be there again only just now.
+  waits = true;
   const looking = setInterval(() => void look().catch(onError), LOOK_MS);
   return {
-    /** For how long nobody may call, or 0. */
+    /** For how long nobody may call at the least, or 0. */
     ms,
     stop: () => clearInterval(looking),
   };
