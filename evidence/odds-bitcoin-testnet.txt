@@ -22,9 +22,9 @@ counted by minutes, and in brackets are the taps.
 
 At other times it was less: on 369 days of one exchange's trades the squares below the most gave back 96.8 of every 100, see odds-bitcoin-program-testnet.txt.
 
-Settings: row 200000000, more 0, thin 1, lean 50, near 0, likely 0, jumpy 0, most 10000, wild 1021, cut 5, wildest 1540, apart 10
-
 $ node apps/tapline/backtest/replay.ts btc btc-2026-*.csv.gz
+
+Settings: row 200000000, more 0, thin 1, lean 50, near 0, likely 0, jumpy 0, most 10000, wild 1021, cut 5, wildest 1540, apart 10
 
 Bitcoin, 598.0 hours. Back of every 100 staked, by minutes, for taps that count if the odds fell by 30%, half above 5x, at the most.
 
@@ -334,6 +334,8 @@ A person's taps that counted and won: pays 1.05x to 2x 58.0%, pays 2x to 6x 25.7
 The same on the first seven of these days, 28 November to 4 December, when the price fell and jumped most:
 
 $ node apps/tapline/backtest/replay.ts btc btc-2026-11-*.csv.gz btc-2026-12-0[1-4].csv.gz
+
+Settings: row 200000000, more 0, thin 1, lean 50, near 0, likely 0, jumpy 0, most 10000, wild 1021, cut 5, wildest 1540, apart 10
 
 Bitcoin, 161.0 hours. Back of every 100 staked, by minutes, for taps that count if the odds fell by 30%, half above 5x, at the most.
 

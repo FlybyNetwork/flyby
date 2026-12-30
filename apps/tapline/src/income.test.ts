@@ -3,18 +3,17 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { type Board, type Count, DAY, days, flow, HOUR, lastDay, type Note, pool, readNotes, sinceStart, TESTED, trim } from "./income.ts";
 import { barsOf, dollars, named, notedOn, partOf, saysOf, scaleOf, tableOf, testedOf } from "./income-page.ts";
-import { DOLLAR, PAIRS, TIGHTER } from "./market.ts";
+import { DOLLAR, oddsOf, PAIRS, TIGHTER } from "./market.ts";
 
 const MIDNIGHT = Date.UTC(2026, 11, 28), MADE = MIDNIGHT - 10 * HOUR;
 const both: Board[] = ["btc", "xlm"];
 // The sums below are worked out with these, whatever our tests say.
-const published = { ...TESTED };
-Object.assign(TESTED, { btc: 4, xlm: 13 });
+const tested = { btc: 4, xlm: 13 };
 const units = (sum: number) => String(BigInt(Math.round(sum * 100)) * (DOLLAR / 100n));
 const count = (staked: number, paid: number, more: Partial<Count> = {}): Count =>
   ({ taps: String(staked), staked: units(staked), paid: units(paid), held: units(1000 + staked - paid), owed: "0", since: MADE, app: String(more.since ?? MADE), ...more });
 const at = (hours: number, btc: Count, xlm?: Count): Note => ({ at: MIDNIGHT + hours * HOUR + 2000, boards: { btc, ...(xlm && { xlm }) } });
-const of = (notes: Note[], boards = both) => ({ boards, notes });
+const of = (notes: Note[], boards = both) => ({ boards, notes, tested });
 const short = (flows: ReturnType<typeof days>) => flows.map((flow) => [named(flow), flow.staked, flow.paid, flow.kept]);
 
 test("each day has what came in and went out in it, a loss with its sign", () => {
@@ -151,7 +150,7 @@ test("a market that is made later is right from its first note on, also as a thi
   const since = MIDNIGHT + 20 * HOUR, all = [at(-1, count(50, 40), count(5, 5)), at(0, count(60, 50), count(5, 5)), at(1, count(60, 50), count(5, 5)), at(24, count(90, 70), count(25, 5)), at(25, count(100, 70), count(25, 5))];
   const third = [undefined, undefined, undefined, count(8, 9, { since }), count(10, 9, { since })];
   const notes = all.map((note, i) => ({ ...note, boards: { ...note.boards, ...(third[i] && { third: third[i] }) } }));
-  const { heads, under, day, all: whole } = tableOf({ boards: [...both, "third" as Board], notes });
+  const { heads, under, day, all: whole } = tableOf(of(notes, [...both, "third" as Board]));
   assert.deepEqual([heads, under], [["Last 24 hours", "Bitcoin", "XLM", "Third", "Together"], ["until 29 Dec, 01:00", "", "", "5 h 0 min", ""]]);
   assert.deepEqual(day.slice(0, 5), [
     ["Staked", "$40.00", "$20.00", "$10.00", "$70.00"],
@@ -185,10 +184,11 @@ test("what a pool was given has the stakes of open taps, and what was taken out 
   assert.equal(pool([at(0, open)], "xlm"), undefined);
 });
 
-test("the share of our tests is the one in the evidence", (t) => {
+test("the share of our tests is the one in the evidence", () => {
   const evidence = (file: string) => readFileSync(new URL(`../../../evidence/${file}`, import.meta.url), "utf8");
   const kept = (file: string) => Math.round(100 - Number(/^all +(.*)$/m.exec(evidence(file))![1]!.match(/[\d.]+(?= ±)/g)![3]));
-  assert.deepEqual({ btc: kept("odds-bitcoin-testnet.txt"), xlm: kept("odds-xlm-testnet.txt") }, published);
+  assert.deepEqual({ btc: kept("odds-bitcoin-testnet.txt"), xlm: kept("odds-xlm-testnet.txt") }, TESTED.testnet);
+  assert.deepEqual({ btc: kept("odds-bitcoin-replay.txt"), xlm: kept("odds-xlm-replay.txt") }, TESTED.tighter);
   // New settings need a new recording.
   const played = (file: string) => Object.fromEntries([.../^Settings: (.*)$/m.exec(evidence(file))![1]!.matchAll(/(\w+) (\d+)/g)].map(([, key, value]) => [key, BigInt(value!)]));
   for (const [coin, of] of [["btc", "odds-bitcoin"], ["xlm", "odds-xlm"]] as const) {
@@ -196,10 +196,11 @@ test("the share of our tests is the one in the evidence", (t) => {
     assert.deepEqual(played(`${of}-testnet.txt`), asked, `${name}'s odds aren't those of the evidence`);
     assert.deepEqual(played(`${of}-replay.txt`), { ...asked, ...TIGHTER[coin] }, `${name}'s tighter odds aren't those of the evidence`);
   }
-  assert.deepEqual([testedOf(["btc"]), testedOf(["xlm"])], ["$4.00", "$13.00"]);
-  Object.assign(TESTED, { btc: -3, xlm: 0 });
-  t.after(() => void Object.assign(TESTED, { btc: 4, xlm: 13 }));
-  assert.deepEqual([testedOf(["btc"]), testedOf(["xlm"])], ["−$3.00", "$0.00"]);
+  const its = { btc: -3, xlm: 0 };
+  assert.deepEqual([testedOf(["btc"], its), testedOf(["xlm"], its), testedOf(["xlm"], { btc: 4 }), testedOf(["btc"])], ["−$3.00", "$0.00", "–", "–"]);
+  // A market may be older than our newest odds.
+  const old = { ...PAIRS.btc, ...TIGHTER.btc };
+  assert.deepEqual([PAIRS.btc, old, { ...old, more: 141n }, { ...PAIRS.btc, wildest: 1n }].map((one) => oddsOf("btc", one)), ["testnet", "tighter", undefined, undefined]);
 });
 
 test("a market that takes the place of another goes on from its sums, and leaves the other board alone", () => {
@@ -275,10 +276,9 @@ test("the chart's lines are round, reach every bar and have one at nothing", () 
 });
 
 test("whatever happens to the markets and the notes, every sum adds up and the page can be drawn", (t) => {
-  const pairs = PAIRS as Record<string, (typeof PAIRS)["btc"]>, tested = TESTED as Record<string, number>;
+  const pairs = PAIRS as Record<string, (typeof PAIRS)["btc"]>, tested: Record<string, number> = { btc: 4, xlm: 13, third: 9 };
   pairs.third = { ...PAIRS.btc, name: "Third" };
-  tested.third = 9;
-  t.after(() => [delete pairs.third, delete tested.third]);
+  t.after(() => delete pairs.third);
   const three = [...both, "third"] as Board[];
   let seed = 7;
   const random = () => (seed = (seed * 48_271) % 2_147_483_647) / 2_147_483_647;
@@ -346,7 +346,7 @@ test("whatever happens to the markets and the notes, every sum adds up and the p
       }
       if (!kept.length || random() > (hour < 60 ? 0.6 : 0.06)) continue;
 
-      const its = { boards, notes: kept }, where = `history ${history}, hour ${hour}`;
+      const its = { boards, notes: kept, tested }, where = `history ${history}, hour ${hour}`;
       const table = tableOf(its);
       assert.doesNotMatch(JSON.stringify([table, notedOn(its), days(kept, boards).map(saysOf)]), /NaN|Infinity|undefined|Invalid|null/, where);
       for (const names of [...boards.map((name) => [name]), boards]) {
@@ -371,10 +371,10 @@ test("whatever happens to the markets and the notes, every sum adds up and the p
       seen.whole++;
       assert.equal(sinceStart(kept, boards)!.staked, sumOf(markets.flatMap((one) => [one.now, ...one.others])), where);
       assert.ok(boards.every((name) => lastDay(kept, [name])), `${where}: a board without a day of its own`);
-      const shares = boards.map((name) => TESTED[name]!);
+      const shares = boards.map((name) => tested[name]!);
       for (const flow of [together, sinceStart(kept, boards)!, ...days(kept, boards)]) {
         if (!flow.staked) continue;
-        const share = Number(testedOf(boards, flow).slice(1));
+        const share = Number(testedOf(boards, tested, flow).slice(1));
         assert.ok(share >= Math.min(...shares) && share <= Math.max(...shares), `${where}: ${share}`);
       }
     }

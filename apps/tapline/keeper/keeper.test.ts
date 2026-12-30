@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock, test, type TestContext } from "node:test";
-import { type Flyby, gas, NETWORKS, NoAnswer } from "@flyby/sdk";
+import { type Flyby, gas, NETWORKS, NoAnswer, NotTaken } from "@flyby/sdk";
 import { flyby_engine, FlybyFeed, FlybyMoments } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { nativeToScVal, StrKey } from "@stellar/stellar-sdk";
 import { type ContractAddress, ThruputError, toBase58 } from "@thruputchain/client";
@@ -536,7 +536,8 @@ test("the pool is stocked from the faucet, and a keeper stopped halfway asks onl
     }),
     balance: async (token: ContractAddress) => (toBase58(token) === toBase58(address(8)) ? held : 0n),
     faucet: async () => {
-      if (++gifts === 3 && broken) throw new NoAnswer("the gateway stopped");
+      if (broken && gifts === 2) throw new NoAnswer("the gateway stopped");
+      gifts++;
       // Once it has no dollars itself.
       if (gifts !== 5) held += 1000n;
     },
@@ -549,11 +550,11 @@ test("the pool is stocked from the faucet, and a keeper stopped halfway asks onl
   assert.equal(held, 2000n);
   broken = false;
   await (await start()).stop();
-  assert.deepEqual([held, gifts], [0n, 7]);
+  assert.deepEqual([held, gifts], [0n, 6]);
   assert(free >= 5000n);
   assert.equal(JSON.parse(readFileSync(file, "utf8")).funded, true);
   await (await start()).stop();
-  assert.equal(gifts, 7, "a pool that is there is not filled twice");
+  assert.equal(gifts, 6, "a pool that is there is not filled twice");
 });
 
 test("what the pool lost is put back from the faucet: once, up to a quarter of the pool a day, and not while the market ends", async (t) => {
@@ -570,8 +571,10 @@ test("what the pool lost is put back from the faucet: once, up to a quarter of t
   /** What went into the market each time. */
   const came: bigint[] = [];
   let [allowed, asking, atOnce] = [0n, 0, 0];
-  /** What goes wrong with the next call: it is lost, or only its answer is. */
-  let fails: "faucet" | "call" | "answer" | undefined;
+  /** What goes wrong: a call is not taken, or lost, or only its answer is. */
+  let fails: "faucet" | "approve" | "refused" | "call" | "answer" | undefined;
+  /** So many draws fail. */
+  let refusals = 0, passes = 0;
   t.mock.method(Tapline.v0_1.totals, "view", (async () => ({ value: { held: has.market * DOLLAR } })) as never);
   t.mock.method(Tapline.v0_1.fund, "invocation", ((_app: unknown, _gas: unknown, { amount }: { amount: bigint }) => ({ amount: amount / DOLLAR })) as never);
   const flyby = {
@@ -580,6 +583,7 @@ test("what the pool lost is put back from the faucet: once, up to a quarter of t
       account: { address: address(7) },
       executeAndWait: async ({ invocation: { amount } }: { invocation: { amount?: bigint } }) => {
         if (amount !== undefined) {
+          if (fails === "refused") throw new NotTaken("too much to do");
           if (fails === "call") throw new NoAnswer("it never came");
           assert.ok(amount <= allowed && amount <= has.owner);
           came.push(amount);
@@ -591,13 +595,17 @@ test("what the pool lost is put back from the faucet: once, up to a quarter of t
     }),
     balance: async () => has.owner * DOLLAR,
     faucet: async () => {
-      if (fails === "faucet") throw new NoAnswer("the gateway stopped");
+      if (fails === "faucet" || refusals-- > 0) throw new NoAnswer("the gateway stopped");
+      now += passes;
       atOnce = Math.max(atOnce, ++asking);
       await Promise.resolve();
       asking--;
       [has.owner, has.given] = [has.owner + 1000n, has.given + 1000n];
     },
-    approve: async (_wallet: unknown, _coin: unknown, _app: unknown, amount: bigint) => void (allowed += amount / DOLLAR),
+    approve: async (_wallet: unknown, _coin: unknown, _app: unknown, amount: bigint) => {
+      if (fails === "approve") throw new NotTaken("too much to do");
+      allowed += amount / DOLLAR;
+    },
     client: { getChainTip: async () => ({ blockHeight: 1n }) },
     follow: () => () => {},
   } as unknown as Flyby;
@@ -645,13 +653,13 @@ test("what the pool lost is put back from the faucet: once, up to a quarter of t
   await again();
   assert.equal(await plays(), pool);
   assert.deepEqual([came.at(-1), has.given, heard()], [5000n, given, ["retrying", "refilled"]]);
+  // One whose faucet says no is asked again a second later. 21,000 of the day's 25,000 are used, as one that may have come counts too.
   fails = "faucet";
   assert.equal(await plays(5000n), 95_000n);
   fails = undefined;
-
-  // 21,000 of the day's 25,000 are used, as one that may have come counts too.
+  await new Promise((done) => setTimeout(done, 1200));
+  assert.deepEqual([has.market, came.at(-1), heard()], [99_000n, 4000n, ["refilled"]]);
   assert.equal(await plays(5000n), 94_000n);
-  assert.deepEqual([came.at(-1), heard()], [4000n, ["retrying", "refilled"]]);
   assert.equal(await plays(), 94_000n);
   assert.equal(await plays(), 94_000n);
   assert.deepEqual(heard(), ["warning"], "said once a day");
@@ -660,6 +668,29 @@ test("what the pool lost is put back from the faucet: once, up to a quarter of t
   now += 86_400_000;
   assert.equal(await plays(12_000n), pool);
   assert.equal(atOnce, 8);
+  heard();
+
+  // What was not taken uses up nothing of a day.
+  now += 86_400_000;
+  for (fails of ["approve", "refused"] as const) assert.equal(await plays(fails === "approve" ? 25_000n : 0n), 75_000n);
+  fails = undefined;
+  assert.equal(await plays(), pool);
+  assert.deepEqual(heard(), ["retrying", "retrying", "refilled"]);
+
+  // It turns midnight while the faucet gives: all of it is of the new day.
+  now = Date.UTC(2030, 0, 9, 23, 59);
+  passes = 60_000;
+  assert.equal(await plays(20_000n), pool);
+  passes = 0;
+  assert.equal(await plays(20_000n), 85_000n);
+  now += 86_400_000;
+  assert.equal(await plays(), pool);
+
+  // One draw of several fails.
+  now += 86_400_000;
+  refusals = 1;
+  assert.equal(await plays(9000n), pool);
+  heard();
   assert.equal(await plays(-30_000n), 130_000n, "it keeps what it won");
   assert.ok(has.owner < 1000n, "the faucet gave no more than was needed");
   await again(true);

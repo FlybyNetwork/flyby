@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock, test } from "node:test";
 import type { ContractAddress } from "@thruputchain/client";
-import { type Board, days, HOUR, type Income, sinceStart } from "../src/income.ts";
-import { DOLLAR } from "../src/market.ts";
+import { type Board, days, HOUR, type Income, sinceStart, TESTED } from "../src/income.ts";
+import { DOLLAR, PAIRS, TIGHTER } from "../src/market.ts";
 import { Tapline } from "../src/tapline.ts";
 import { fileFor, startIncome } from "./income.ts";
 
@@ -29,10 +29,17 @@ function setUp(t: { after: (done: () => void) => void }) {
     if (gone.has(address[0]!) || down.has(address[0] === 2 ? "xlm" : "btc")) throw new Error("no answer");
     return { value: { ...all.get(address[0]!)! } };
   }) as never);
+  /** Bitcoin's market has our newest odds, XLM's is older. */
+  const rules = mock.method(Tapline.v0_1.config, "view", (async ({ address }: { address: Uint8Array }) => {
+    if (down.has(address[0] === 2 ? "xlm" : "btc")) throw new Error("no answer");
+    const { row, wildest, ...share } = address[0] === 2 ? { ...PAIRS.xlm, ...TIGHTER.xlm } : PAIRS.btc;
+    return { value: { row, wildest, share } };
+  }) as never);
   mock.timers.setTime(NOON + 1000);
   t.after(() => {
     mock.timers.reset();
     view.mock.restore();
+    rules.mock.restore();
     rmSync(dir, { recursive: true });
   });
   const start = (boards = ["btc", "xlm"]) => startIncome({ client: {} } as never, {
@@ -61,6 +68,20 @@ function setUp(t: { after: (done: () => void) => void }) {
   return { its, dir, start, pass, play, replace, notes, kept };
 }
 
+test("the page is told what our tests say of the odds that each market has, once it answers", async (t) => {
+  const { its, dir, start, pass } = setUp(t);
+  const tested = () => (JSON.parse(readFileSync(join(dir, "income.json"), "utf8")) as Income).tested;
+  its.down.add("xlm");
+  await (await start(["xlm"])).stop();
+  assert.deepEqual(tested(), {});
+  const income = await start();
+  t.after(income.stop);
+  assert.deepEqual(tested(), { btc: TESTED.testnet.btc });
+  its.down.clear();
+  await pass(HOUR);
+  assert.deepEqual(tested(), { btc: TESTED.testnet.btc, xlm: TESTED.tighter.xlm });
+});
+
 test("a note comes at the start and at each full hour, and goes on after a restart", async (t) => {
   const { start, pass, play, notes } = setUp(t);
   const first = await start();
@@ -87,7 +108,7 @@ test("a page that was built before the first note gets the notes all the same, a
   const served = () => JSON.parse(readFileSync(join(dir, "served/income.json"), "utf8")) as Income;
   writeFileSync(join(dir, "served/income.json"), JSON.stringify({ notes: [{}, {}] }));
   const income = await start();
-  assert.deepEqual([notes(), served()], [[], { boards: ["btc", "xlm"], notes: [] }]);
+  assert.deepEqual([notes(), served()], [[], { boards: ["btc", "xlm"], notes: [], tested: {} }]);
   rmSync(join(dir, "served/income.json"));
   its.down.clear();
   await pass(60_000);

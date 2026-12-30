@@ -5,7 +5,8 @@ import { basename, join, resolve } from "node:path";
 import { engineAddress, type Flyby } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { load, save } from "../../saved.ts";
-import { type Board, BOARDS, type Count, countsOf, DAY, FILE, HOUR, type Income, LATE, type Note, readNotes, trim } from "../src/income.ts";
+import { type Board, BOARDS, type Count, countsOf, DAY, FILE, HOUR, type Income, LATE, type Note, readNotes, TESTED, trim } from "../src/income.ts";
+import { oddsOf, PAIRS, playedOn } from "../src/market.ts";
 import { Tapline } from "../src/tapline.ts";
 
 /** Before markets that did not answer are asked again. */
@@ -48,10 +49,11 @@ export async function startIncome({ client }: Pick<Flyby, "client">, { file, mar
   }
   let notes = read ?? [];
   const boards = BOARDS.filter((board) => markets.some(({ name }) => name === board) || notes.some((note) => note.boards[board]));
+  const tested: Income["tested"] = {};
   /** Also into a page that was built without them. */
   function publish() {
     for (const to of pages.filter(existsSync).map((folder) => join(folder, FILE))) attempt("publish the notes", () => {
-      writeFileSync(`${to}.new`, JSON.stringify({ boards, notes } satisfies Income));
+      writeFileSync(`${to}.new`, JSON.stringify({ boards, notes, tested } satisfies Income));
       renameSync(`${to}.new`, to);
     });
   }
@@ -63,6 +65,15 @@ export async function startIncome({ client }: Pick<Flyby, "client">, { file, mar
     const { value: { taps, staked, paid, held, owed, since } } = await Tapline.v0_1.totals.view({ client, address: engineAddress(app), args: undefined });
     return [name, { taps: String(taps), staked: String(staked), paid: String(paid), held: String(held), owed: String(owed), since: Number(since) * 1000, app }];
   }
+
+  /** A market keeps its odds, so each is asked until it says them. */
+  const known = new Set<Board>();
+  const askOdds = () => Promise.all(running.filter(({ name }) => !known.has(name)).map(async ({ name, app }) => {
+    const { value } = await Tapline.v0_1.config.view({ client, address: engineAddress(app), args: undefined });
+    known.add(name);
+    const odds = oddsOf(name, playedOn(PAIRS[name], value));
+    if (odds) tested[name] = TESTED[odds][name];
+  })).catch((e) => report({ kind: "retrying", job: "read the odds", why: String(e) }));
 
   /** Each market in the notes, as it was last noted. */
   function noted() {
@@ -104,9 +115,12 @@ export async function startIncome({ client }: Pick<Flyby, "client">, { file, mar
   let isClosed = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   async function next() {
+    await askOdds();
     await note().catch((e) => report({ kind: "retrying", job: "note the totals", why: String(e) }));
     if (!isClosed) timer = setTimeout(next, isNoted() ? HOUR - (clock() % HOUR) : AGAIN_MS);
   }
+  await askOdds();
+  publish();
   if (!isNoted()) await next();
   else timer = setTimeout(next, HOUR - (clock() % HOUR));
 

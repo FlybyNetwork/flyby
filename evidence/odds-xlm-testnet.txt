@@ -19,9 +19,9 @@ decides it. Someone who lets the odds fall by less is refused, unless they rose 
 price will be. A person's tap takes 120 ms. "nearest squares" are those of the column that closes next. A plus or minus is one standard error,
 counted by minutes, and in brackets are the taps.
 
-Settings: row 1000, more 0, thin 30, lean 50, near 0, likely 0, jumpy 300, most 5000, wild 691, cut 5, wildest 990, apart 10
-
 $ node apps/tapline/backtest/replay.ts xlm XLM-evening.csv.gz XLM-night.csv.gz
+
+Settings: row 1000, more 0, thin 30, lean 50, near 0, likely 0, jumpy 300, most 5000, wild 691, cut 5, wildest 990, apart 10
 
 XLM, 11.8 hours. Back of every 100 staked, by minutes, for taps that count if the odds fell by 30%, half above 5x, at the most.
 

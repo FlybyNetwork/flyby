@@ -70,6 +70,11 @@ export const TIGHTER = {
 } satisfies Record<keyof typeof PAIRS, Partial<Pair>>;
 /** A pair as this market has it: one keeps the numbers that it was made with, whatever new ones get. */
 export const playedOn = (pair: Pair, { row, share, wildest }: Pick<tapline.v0_1.Config, "row" | "share" | "wildest">): Pair => ({ ...pair, ...share, row, wildest });
+/** Which of our odds a market has, as one keeps those that it was made with: what we say of a test is only true of the same odds. */
+export function oddsOf(coin: keyof typeof PAIRS, its: Pair) {
+  const has = (wanted: Partial<Pair>) => Object.entries({ ...PAIRS[coin], ...wanted }).every(([key, value]) => its[key as keyof Pair] === value);
+  return has({}) ? "testnet" : has(TIGHTER[coin]) ? "tighter" : undefined;
+}
 /** A test dollar, in its smallest unit. */
 export const DOLLAR = 10_000_000n;
 /** What all taps of a player on one square pay together at most, in dollars. The market has it from here. */

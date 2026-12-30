@@ -13,8 +13,9 @@ export const LATE = 600_000;
 const KEPT = 200;
 
 export type Board = keyof typeof PAIRS;
-/** What the pool kept of every $100 in our tests, below zero if it lost: see `evidence/odds-bitcoin-testnet.txt` and `odds-xlm-testnet.txt`. */
-export const TESTED: Partial<Record<Board, number>> = { btc: -2, xlm: -3 };
+/** What the pool kept of every $100 in our tests, below zero if it lost: see `evidence/odds-bitcoin-testnet.txt` and `odds-xlm-testnet.txt`,
+ * and for the tighter odds `odds-bitcoin-replay.txt` and `odds-xlm-replay.txt`. */
+export const TESTED = { testnet: { btc: -2, xlm: -3 }, tighter: { btc: 20, xlm: 20 } };
 
 /** A market's totals since it was made, in the token's smallest unit. */
 export interface Count {
@@ -39,6 +40,8 @@ export interface Income {
   /** Those with a market that runs, or with notes. */
   boards: Board[];
   notes: Note[];
+  /** What `TESTED` has for the odds of the markets that run. */
+  tested?: Partial<Record<Board, number>>;
 }
 
 export interface Flow {

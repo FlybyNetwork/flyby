@@ -14,6 +14,8 @@ import { COLUMN, COLUMNS, KEPT, LEAD, leastFor, outcome, type Pair, PAIRS, PATIE
 import { ROWS as BOARD } from "../src/chart.ts";
 import { heightOf, isCut, isWild, LEAST, LOOKS, type Market, mostAt, multiplier, price, ROWS } from "../src/odds.ts";
 
+const unknown = process.argv.slice(2).find((arg) => arg.startsWith("--") && !["--tighter", "--write"].includes(arg));
+if (unknown) throw new Error(`There is no ${unknown}`);
 const [coin, ...files] = process.argv.slice(2).filter((arg) => !arg.startsWith("--")) as ["btc" | "xlm", ...string[]];
 const pair: Pair = { ...PAIRS[coin], ...(process.argv.includes("--tighter") ? TIGHTER[coin] : {}) };
 const LONG = COLUMN * 1000;
@@ -368,6 +370,8 @@ else {
   }).join("");
   const steps = (all.hours * 3600) / COLUMN;
   const share = (n: number, of: number) => `${((100 * n) / of).toFixed(1)}%`;
+  const { feed: _feed, name: _name, mostLost: _mostLost, digits: _digits, file: _file, ...odds } = pair;
+  console.log(`Settings: ${Object.entries(odds).map((one) => one.join(" ")).join(", ")}\n`);
   console.log(`${pair.name}, ${all.hours.toFixed(1)} hours. Back of every 100 staked, by minutes, for taps that count if the odds fell by ${USUAL}, at the most.\n`);
   console.log("".padEnd(60) + ["saw it first", "best guesser", "nearest squares", "anywhere"].map((name) => name.padStart(20)).join(""));
   const kinds = [...new Set(Object.keys(all.sums).map((kind) => kind.split("|")[0]!))].sort((a, b) => a.localeCompare(b, "en", { numeric: true }));

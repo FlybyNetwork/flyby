@@ -1,4 +1,4 @@
-import { type Board, dayAgain, days, FILE, type Flow, type Income, lastDay, type Note, pool, readNotes, sinceStart, startOf, TESTED } from "./income.ts";
+import { type Board, dayAgain, days, FILE, type Flow, type Income, lastDay, type Note, pool, readNotes, sinceStart, startOf } from "./income.ts";
 import { PAIRS } from "./market.ts";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -31,8 +31,8 @@ function spanOf({ from, until }: Flow) {
 }
 
 /** What the pools kept of every $100 in our tests: for more than one board by what was staked on each in the same time. */
-export function testedOf(names: Board[], flow?: Flow) {
-  const share = names.length === 1 ? TESTED[names[0]!] : flow?.staked ? flow.stakes.reduce((sum, its, i) => sum + (its && its * (TESTED[names[i]!] ?? NaN)), 0) / flow.staked : undefined;
+export function testedOf(names: Board[], tested: Income["tested"] = {}, flow?: Flow) {
+  const share = names.length === 1 ? tested[names[0]!] : flow?.staked ? flow.stakes.reduce((sum, its, i) => sum + (its && its * (tested[names[i]!] ?? NaN)), 0) / flow.staked : undefined;
   return share === undefined || Number.isNaN(share) ? "–" : dollars(share);
 }
 
@@ -40,7 +40,7 @@ export function testedOf(names: Board[], flow?: Flow) {
 const add = (names: Board[], of: (name: Board) => number | undefined) => names.reduce((sum, name) => sum + (of(name) ?? NaN), 0);
 
 /** The last 24 hours and all in this session, with a column for each board and one for all together. */
-export function tableOf({ boards, notes }: Income) {
+export function tableOf({ boards, notes, tested }: Income) {
   const columns = [...boards.map((name) => [name]), boards];
   const day = columns.map((names) => lastDay(notes, names)), all = columns.map((names) => sinceStart(notes, names));
   const row = (flows: (Flow | undefined)[], name: string, of: (flow: Flow, i: number) => string) => [name, ...flows.map((flow, i) => (flow ? of(flow, i) : "–"))];
@@ -49,7 +49,7 @@ export function tableOf({ boards, notes }: Income) {
     row(flows, "Paid out", ({ paid }) => dollars(paid)),
     row(flows, "Kept", ({ kept }) => dollars(kept)),
     row(flows, "Kept per $100", ({ kept, staked }) => shareOf(kept, staked)),
-    ["In our tests", ...columns.map((names, i) => testedOf(names, flows[i]))],
+    ["In our tests", ...columns.map((names, i) => testedOf(names, tested, flows[i]))],
   ];
   const pools = columns.map((names) => ({ holds: add(names, (name) => pool(notes, name)?.holds), given: add(names, (name) => pool(notes, name)?.given) }));
   return {
@@ -153,8 +153,8 @@ const tablesOf = ({ boards, notes }: Income) => {
 };
 
 async function show() {
-  const { boards, notes: noted } = await fetch(`/${FILE}`, { cache: "no-store" }).then((r) => r.json() as Promise<Income>);
-  const notes = readNotes({ notes: noted }), its = { boards: boards.filter((name) => name in PAIRS), notes };
+  const { boards, notes: noted, tested } = await fetch(`/${FILE}`, { cache: "no-store" }).then((r) => r.json() as Promise<Income>);
+  const notes = readNotes({ notes: noted }), its = { boards: boards.filter((name) => name in PAIRS), notes, tested };
   if (!notes.length) return void ($("h-note").textContent = "There are no notes yet. Our program makes the first once a market answers it.");
   const { heads, under, day, start, all } = tableOf(its);
   $("h-heads").replaceChildren(...heads.map((text, i) => {
@@ -169,7 +169,7 @@ async function show() {
   $("h-days").replaceChildren(...tables.filter((one) => one.days.length).map((one) => {
     const table = $<HTMLTemplateElement>("h-table").content.cloneNode(true) as DocumentFragment;
     table.querySelector("summary")!.textContent = `Every day in numbers, ${one.name}`;
-    table.querySelector("tbody")!.replaceChildren(...one.days.toReversed().map((flow) => rowed([partOf(flow), dollars(flow.staked), dollars(flow.paid), dollars(flow.kept), `${shareOf(flow.kept, flow.staked)}\n${testedOf(one.names, flow)}`])));
+    table.querySelector("tbody")!.replaceChildren(...one.days.toReversed().map((flow) => rowed([partOf(flow), dollars(flow.staked), dollars(flow.paid), dollars(flow.kept), `${shareOf(flow.kept, flow.staked)}\n${testedOf(one.names, tested, flow)}`])));
     return table;
   }));
   $("h-all").hidden = false;
