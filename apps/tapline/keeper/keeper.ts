@@ -535,7 +535,7 @@ async function setUp(
         row: pair.row,
         more: pair.more,
         thin: pair.thin,
-        soon: pair.soon,
+        likely: pair.likely,
         jumpy: pair.jumpy,
         most: pair.most,
         wild: pair.wild,

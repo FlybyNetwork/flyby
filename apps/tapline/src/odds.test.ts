@@ -43,10 +43,12 @@ for (const pair of ["btc", "xlm"] as const) test(`squares of the ${pair} market,
   assert.ok(squares.length >= 100);
   for (const n of squares) {
     const [now, fast, slow, low, high] = n as [number, number, number, number, number];
-    const [starts, wait, row, height, more, thin, soon, jumpy, most, wild, cut, pays] = n.slice(11) as [number, number, number, number, number, number, number, number, number, number, number, number];
+    const [starts, wait, row, height, more, thin, likely, jumpy, most, wild, cut, pays] = n.slice(11) as [number, number, number, number, number, number, number, number, number, number, number, number];
     assert.ok(BigInt(height) >= PAIRS[pair].row, "write them anew: backtest/replay.ts");
-    const got = multiplier({ price: now, fast, slow, low, high, then: n.slice(5, 11) }, starts / 5, wait, row, { row: BigInt(height), more: BigInt(more), thin: BigInt(thin), soon: BigInt(soon), jumpy: BigInt(jumpy), most: BigInt(most), wild: BigInt(wild), cut: BigInt(cut), apart: 0n });
-    assert.equal(got, pays, n.join(" "));
+    const ask = (likely: number) => multiplier({ price: now, fast, slow, low, high, then: n.slice(5, 11) }, starts / 5, wait, row, { row: BigInt(height), more: BigInt(more), thin: BigInt(thin), likely: BigInt(likely), jumpy: BigInt(jumpy), most: BigInt(most), wild: BigInt(wild), cut: BigInt(cut), apart: 0n });
+    assert.equal(ask(likely), pays, n.join(" "));
+    const plain = ask(0), less = plain < 200 ? Math.floor((plain * 93) / 100) : plain;
+    assert.equal(ask(7), less >= 105 ? less : 0, n.join(" "));
   }
 });
 

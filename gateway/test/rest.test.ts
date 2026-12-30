@@ -91,11 +91,11 @@ test("after a long rest the first visitor plays at once, at a price of now, and 
   });
   ends.push(stopServices);
 
-  const { row, more, thin, soon, jumpy, most, wild, cut, wildest, apart } = PAIRS.btc, lead = BigInt(LEAD);
+  const { row, more, thin, likely, jumpy, most, wild, cut, wildest, apart } = PAIRS.btc, lead = BigInt(LEAD);
   const pool = 40_000n * TOKEN;
   const dollar = await put("flyby_token", (at) => ERC20.v0_1.initialize.invocation(at, gas(), { administrator: me }));
   await run(wallet, ERC20.v0_1.mint.invocation(dollar, gas(), { receiver: me, amount: pool + TOKEN }));
-  const market = await put("tapline", (at) => Tapline.v0_1.initialize.invocation(at, gas(), { owner: me, token: dollar, feed, row, more, thin, soon, jumpy, most, wild, cut, wildest, apart, lead, leastStake: 1n, mostPayout: 500n * TOKEN }));
+  const market = await put("tapline", (at) => Tapline.v0_1.initialize.invocation(at, gas(), { owner: me, token: dollar, feed, row, more, thin, likely, jumpy, most, wild, cut, wildest, apart, lead, leastStake: 1n, mostPayout: 500n * TOKEN }));
   await run(wallet, ERC20.v0_1.adjustAllowance.invocation(dollar, gas(), { spender: market, difference: pool + TOKEN }));
   await run(wallet, Tapline.v0_1.fund.invocation(market, gas(), { amount: pool }));
 
