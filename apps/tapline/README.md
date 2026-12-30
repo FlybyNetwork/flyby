@@ -89,7 +89,8 @@ One operator runs the session and posts the prices. Read
   has started. Otherwise a player could wait for the touch and choose which of their taps gets it. The keeper asks as soon as the price is there, the player's page after 0.8 seconds, and anyone else may ask too.
 - **A tap can't hold out for its odds.** The contract refuses one that asks for more than 80% of the odds it comes at, so its player's
   limit always holds, except for a tap whose price the feed has forgotten: that one counts at 1x. In our
-  test a player who could ask for all of them got back more than they staked, by counting mainly when the odds rose.
+  test a player who could ask for all of them got back more than they staked, by counting mainly when the odds rose. So the board offers
+  no slippage under 20%, and with 20% any fall on the way is enough: 3 of 10 taps came back [in our test](../../evidence/odds-bitcoin-testnet.txt).
 - **A column stays open while a tap on it isn't decided,** for up to an hour. Until then the pool can't use what is set aside for it.
 - **The contract needs a price feed that has `seen_since`.** A session opened before that was added needs to be opened anew. If an
   earlier version made the market, only that one can settle its bets, so end the session with it first. Otherwise `npm start` and the keeper

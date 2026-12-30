@@ -217,13 +217,13 @@ async function refusal() {
 async function later() {
   world.isAlone = true;
   const page = await board();
-  await page.addInitScript(() => localStorage.setItem("tapline-drop", "20"));
+  await page.addInitScript(() => localStorage.setItem("tapline-drop", "10"));
   await page.goto(`${HERE}/`);
   await sleep(6000);
   const seen = () => page.evaluate(() => ({ link: document.querySelector("#pairs").checkVisibility(), falls: document.getElementById("falls").textContent, pick: document.getElementById("drop").value, loads: globalThis.shown.length }));
   const alone = await seen();
   check("without XLM's board nothing leads there", !alone.link, alone);
-  check("a limit that isn't offered any more is named", alone.falls.startsWith("The 20% limit is gone") && alone.pick === "", alone);
+  check("a limit that isn't offered any more is named", alone.falls.startsWith("10% slippage is gone") && alone.pick === "", alone);
   world.isAlone = false;
   await sleep(16_000);
   const both = await seen();

@@ -97,12 +97,14 @@ const readSlip = () => {
 };
 readSlip();
 const drop = $<HTMLSelectElement>("drop");
-drop.append(...[undefined, ...SLIPS].map((one) => new Option(one === undefined ? "30%, half above 5x" : one === 100 ? "any drop" : `up to ${one}%`, String(one ?? ""), !one, one === slip)));
+/** With 20% every fall on a tap's way has it refused. So many came back in our replays, evidence/odds-*-testnet.txt. */
+const often = pair === PAIRS.xlm ? "4 in 10" : "3 in 10";
+drop.append(...[undefined, ...SLIPS].map((one) => new Option(one === undefined ? "Auto (30%, 50% above 5x)" : one === 20 ? `20% (${often} come back)` : `${one}%`, String(one ?? ""), !one, one === slip)));
 const showFalls = () => {
   const least = leastFor(3000, slip) / 100;
   // As short as the usual one, which a phone has just room for.
-  $("falls").textContent = gone ? `The ${gone}% limit is gone: a 30x square may count at ${least}x. Under that, your stake comes back.`
-    : least ? `A 30x square may count at ${least}x or more. Under that, your whole stake comes back.` : "A tap counts at any odds. A 30x square may pay much less.";
+  $("falls").textContent = gone ? `${gone === 100 ? "“Any drop”" : `${gone}% slippage`} is gone: a 30x square may count at ${least}x. Under that, your stake comes back.`
+    : `A 30x square may count at ${least}x or more. Under that, your whole stake comes back.`;
 };
 showFalls();
 drop.onchange = () => {
