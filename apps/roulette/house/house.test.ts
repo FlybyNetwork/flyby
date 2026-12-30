@@ -33,6 +33,8 @@ interface World {
   stop?: number;
   isAlone?: () => boolean;
   isCleared?: (round: number) => boolean;
+  /** Whether the table lets nobody clear a round for others. */
+  isOlder?: boolean;
 }
 interface Asked {
   filters: [{ addresses: [ContractAddress] }];
@@ -117,6 +119,7 @@ async function house(t: TestContext, at: number, left: object = {}, world: World
   invoke(clear, (of, { round, left }: { round: bigint; left: { player: ContractAddress; spots: bigint[] }[] }) => (who) => {
     calls.push(`clear ${round}${of === 7 ? "" : ` of ${of}`} by ${who}: ${left.map(({ player, spots }) => `${player[0]} on ${spots.length > 5 ? spots.length : spots}`).join(", ")}`);
     if (world.isCleared?.(Number(round))) throw new NotTaken("NothingToCollect");
+    if (world.isOlder) throw Object.assign(new Error("no"), { name: "ThruputError", code: "transactionFailed", transaction: { outcome: "failed" } });
   });
   t.mock.method(roulette.v0_1.BetEvent, "filter", ((about: object) => about) as never);
   t.mock.method(roulette.v0_1.BetEvent, "decode", ((e: { fields?: object }) => (e.fields ? e : undefined)) as never);
@@ -447,6 +450,37 @@ test("rounds in a file from an older version, which didn't note their table, are
     assert.deepEqual(clears(it).sort(), rounds.map((round) => `clear ${round}${at} by 1: 20 on 17`).sort());
     assert.deepEqual([it.saved().aside, it.saved().old.filter((one: { isOpen?: true }) => !one.isOpen), it.said.filter(({ kind }) => kind !== "stocked")], [[], [], []]);
   }
+});
+
+test("a table that clears no round is asked ever less often, and then left until the next start", async (t) => {
+  const it = await house(t, late + CLEAR_MS, { clear: ROUND }, { balls: { [ROUND]: LANDED }, isOlder: true });
+  it.placed[ROUND] = [[20, 17]];
+  const asked = () => it.said.filter(({ kind, job }) => kind === "retrying" && job === `clear ${ROUND}`).length;
+  let now = late + CLEAR_MS;
+  const turns = async (many: number, ms: number) => {
+    for (let i = 0; i < many; i++) {
+      it.to(now += ms);
+      await it.house.act();
+    }
+  };
+  await it.house.act();
+  await turns(3, 60_000);
+  assert.equal(asked(), 2, "again after two minutes");
+  await turns(12, 3_600_000);
+  assert.deepEqual([asked(), it.said.filter(({ kind }) => kind === "left")], [8, [{ kind: "left", job: `clear ${ROUND}` }]]);
+  assert.deepEqual(it.saved().aside, [{ app: APP, round: ROUND }]);
+});
+
+test("a table that is back keeps its rounds if another one takes its place before it has a bank", async (t) => {
+  const old = toBase58(address(5)), next = [{ app: old, from: ROUND - 9, to: ROUND - 2, isOpen: true }];
+  const poor: World = { banked: 0n, faucet: 0n, isPoor: true };
+  // It is back, but nobody approves anything yet. Then the file goes to a house at another table.
+  const back = await house(t, late, { app: toBase58(address(6)), old: [{ ...next[0], app: APP }] }, poor);
+  assert.equal(back.saved().clear, ROUND - 9);
+  back.house();
+  const saved = JSON.parse(JSON.stringify(back.saved()).replaceAll(APP, old));
+  const it = await house(t, late, saved, poor);
+  assert.deepEqual(it.saved().old.find((one: { app: string }) => one.app === old), { app: old, from: ROUND - 9, to: ROUND - 9, isOpen: true });
 });
 
 test("while nothing can be cleared it goes back only so far, and it makes up for that later", async (t) => {
