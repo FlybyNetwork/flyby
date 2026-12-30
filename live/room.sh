@@ -4,10 +4,12 @@
 # What npm start keeps on Stellar for a page is told by a file such as app-kept.json.
 # Run it every ten minutes, by cron for example. It needs node, and prints one line: "ok", "soon" or "now" first, and why.
 # What is used and then freed still counts as used, so big files that came and went can warn too early for up to a day.
+# A session with --keep-hours fills its disk and frees it again, so there only what is free counts, not the pace.
+# If its /status has no keepHours yet, put KEEP_HOURS=24, or what it keeps, in front of sh.
 set -eu
 # At 10 GB a session slows down, and at 35% of its memory too. At 55% it takes only cash-outs: gateway/src/space.ts.
 SLOW_GB=10 SOON_DAYS=10 NOW_DAYS=5 NOW_GB=30 SOON_MEMORY=0.3 NOW_MEMORY=0.5
-[ $# -ge 2 ] || { sed -n '2,6p' "$0"; exit 1; }
+[ $# -ge 2 ] || { sed -n '2,8p' "$0"; exit 1; }
 gateway=$1 file=$2; shift 2
 command -v node > /dev/null || { echo "now: this needs node, so nobody looks after $gateway"; exit; }
 now=$(date +%s)
@@ -19,7 +21,7 @@ flat() {
 }
 status=$(curl -fsS -m 20 "$gateway/status" 2>/dev/null | flat)
 of() { printf '%s\n' "$status" | sed -n "s|^$1=||p"; }
-gb=$(of freeGb) memory=$(of memory)
+gb=$(of freeGb) memory=$(of memory) keep=${KEEP_HOURS:-$(of keepHours)}
 [ -n "$gb" ] || { echo "now: $gateway doesn't answer"; exit; }
 # In seconds. Cash-outs go one a ledger, so a minute or two is only a queue.
 SLOW=300
@@ -73,7 +75,7 @@ done
 seen=$({ cat "$file" 2>/dev/null || true; echo "$now $gb"; } | awk -v day=$((now - 86400)) '$1 >= day')
 lost=
 { [ ! -d "$file" ] && echo "$seen" > "$file.new" && mv "$file.new" "$file"; } 2>/dev/null || lost=", but $file can't be written"
-echo "$seen" | awk -v slow=$SLOW_GB -v soon=$SOON_DAYS -v act=$NOW_DAYS -v least=$NOW_GB -v memory="$memory" -v much=$SOON_MEMORY -v most=$NOW_MEMORY -v lost="$lost" -v stuck="$stuck" -v warn="$warn" '
+echo "$seen" | awk -v slow=$SLOW_GB -v soon=$SOON_DAYS -v act=$NOW_DAYS -v least=$NOW_GB -v memory="$memory" -v much=$SOON_MEMORY -v most=$NOW_MEMORY -v lost="$lost" -v stuck="$stuck" -v warn="$warn" -v keep="$keep" '
   NR == 1 { from = $1; low = $2 }
   # Room that was freed takes nothing off what was used. Up and down by one is only rounding, as the session tells whole GB.
   $2 < low { used += low - $2; low = $2 }
@@ -82,10 +84,10 @@ echo "$seen" | awk -v slow=$SLOW_GB -v soon=$SOON_DAYS -v act=$NOW_DAYS -v least
   END {
     # A short burst counts as six hours of use, and one GB less can be next to nothing.
     time = to - from < 21600 ? 21600 : to - from
-    days = used > 1 ? (has - slow) / used * time / 86400 : 999
+    days = used > 1 && !(keep > 0) ? (has - slow) / used * time / 86400 : 999
     if (days < 0) days = 0
     word = has < least || days < act || memory + 0 > most + 0 || lost || stuck ? "now" : days < soon || warn || memory + 0 > much + 0 ? "soon" : "ok"
-    left = days < 999 ? sprintf("%.1f days until it slows down", days) : "no growth to tell yet"
+    left = keep > 0 ? "the blocks of the last " keep " hours are kept" : days < 999 ? sprintf("%.1f days until it slows down", days) : "no growth to tell yet"
     share = memory == "" ? "an unknown part" : sprintf("%d%%", memory * 100)
     printf "%s: %d GB free, %s, %s of the memory in use%s%s\n", word, has, left, share, stuck, warn lost
   }'
