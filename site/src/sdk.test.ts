@@ -324,7 +324,8 @@ test("a compiler that can't be fetched, isn't the right file or doesn't run here
   const right = `echo "thruput ${THRUPUT} (test) flyby.3"`;
   for (const [name, says, options, why] of [
     ["strange", `touch ran; ${right}`, { sha256: "0".repeat(64) }, "it isn't the file that this repository names: its SHA-256 is [0-9a-f]{64}"],
-    ["too-new", "echo \"thruput: /lib/libc.so.6: version 'GLIBC_2.39' not found\" >&2; exit 1", {}, "thruput: /lib/libc.so.6: version 'GLIBC_2.39' not found"],
+    ["too-new", "echo \"thruput: /lib/libc.so.6: version 'GLIBC_2.39' not found\" >&2; exit 1", {}, "thruput doesn't start: thruput: /lib/libc.so.6: version 'GLIBC_2.39' not found"],
+    ["hollow", right, { tar: "exit 0" }, "spawn thruput ENOENT"],
     ["unlike", "echo thruput 0.48.0 flyby.1", {}, "it's thruput 0.48.0 flyby.1"],
     ["nowhere", right, { hasBuild: false }, "there's none for this system"],
     ["killed", right, { tar: "kill -9 $$" }, "it ended with SIGKILL"],
@@ -339,20 +340,28 @@ test("a compiler that can't be fetched, isn't the right file or doesn't run here
 });
 
 test("setting up twice at once fetches the compiler for both, and a stop leaves nothing", async (t) => {
-  const { project, setUp } = await toSetUp(t, "twice", `sleep 0.5; echo "thruput ${THRUPUT} (test) flyby.3"`);
+  const { project, tools, setUp } = await toSetUp(t, "twice", `sleep 0.5; echo "thruput ${THRUPUT} (test) flyby.3"`);
   for (const { status, stdout } of await Promise.all([setUp(), setUp()])) {
     assert.equal(status, 0);
     assert.doesNotMatch(stdout, /cargo/);
   }
   assert.deepEqual(readdirSync(join(project, ".tools")).sort(), ["LICENSE", "THIRD-PARTY.txt", "bin"]);
-  rmSync(join(project, ".tools"), { recursive: true });
-  const child = spawn(process.execPath, ["contracts/setup/setup.ts"], { cwd: project, env: { PATH: `${join(at, "twice-tools")}:/usr/bin:/bin` } });
-  const ended = once(child, "close");
-  await once(child.stdout, "data");
-  await until(20, async () => readdirSync(join(project, ".tools")).some((name) => name.startsWith("part-")));
-  child.kill("SIGINT");
-  assert.deepEqual(await ended, [1, null]);
-  assert.deepEqual(readdirSync(join(project, ".tools")), ["bin"]);
+  const start = () => spawn(process.execPath, ["contracts/setup/setup.ts"], { cwd: project, env: { PATH: `${tools}:/usr/bin:/bin` } });
+  // It writes for as long as nobody stops it, within reason.
+  writeFileSync(join(tools, "tar"), "#!/bin/sh\nwhile [ \"$n\" != 50000 ]; do n=$((n + 1)); : > $n; done\n", { mode: 0o755 });
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
+    rmSync(join(project, ".tools"), { recursive: true });
+    const child = start(), ended = once(child, "close");
+    await until(20, async () => existsSync(join(project, ".tools")) && readdirSync(join(project, ".tools"), { recursive: true }).length > 100);
+    child.kill(signal);
+    assert.deepEqual(await ended, [1, null]);
+    assert.deepEqual(readdirSync(join(project, ".tools")), ["bin"], signal);
+  }
+  // While rustup fetches the nightly, a stop is just that.
+  rmSync(join(tools, "tar"));
+  writeFileSync(join(tools, "rustc"), "#!/bin/sh\nkill -INT $PPID\n", { mode: 0o755 });
+  const child = start(), said = text(child.stderr);
+  assert.deepEqual([await once(child, "close"), await said], [[null, "SIGINT"], ""]);
 });
 
 test("setting up is done only once the compiler runs", async (t) => {
