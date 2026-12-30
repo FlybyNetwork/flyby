@@ -28,7 +28,7 @@ test("a new project gets all of its files", () => {
 });
 
 test("npm run new makes an app from the starter and from every template", () => {
-  const copy = join(at, "copy"), templates = ["dice", "auction", "predict", "budget", "stream"];
+  const copy = join(at, "copy"), templates = ["dice", "auction", "predict", "budget", "stream", "board"];
   const parts = ["new.ts", "package.json", "apps/renamed.ts", "gateway/src/version.ts", "sdk/src", "stellar/counter", "engine/counter", "engine/Cargo.*", "stellar/Cargo.*", ...["starter", ...templates].map((app) => `apps/${app}`)];
   const files = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...parts], { cwd: root, encoding: "utf8" });
   for (const file of files.split("\0").filter(Boolean)) cpSync(join(root, file), join(copy, file));

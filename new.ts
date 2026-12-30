@@ -1,6 +1,6 @@
 // Makes a new app in apps/<name>: a contract for each side, a program that deploys them, and a page.
 // It starts out as a working counter, or as one of the templates.
-// Usage: npm run new -- <name> [--from budget|stream|auction|predict|dice]
+// Usage: npm run new -- <name> [--from budget|stream|auction|predict|dice|board]
 // With --out <folder> --rev <commit>, sdk/pack.ts has it make a project for sdk/src/create.ts to copy. That one needs nothing else of
 // this repository, and takes the crates from the commit on GitHub.
 
@@ -14,7 +14,7 @@ import { FILE, fileOf, isKey, REPOSITORY, SDK, whyNotCalled } from "./sdk/src/pr
 
 const root = import.meta.dirname;
 const SESSION = "https://session.flyby.network";
-const TEMPLATES = ["budget", "stream", "auction", "predict", "dice"];
+const TEMPLATES = ["budget", "stream", "auction", "predict", "dice", "board"];
 const { values: { from, out, rev }, positionals: [name = ""] } = parseArgs({ allowPositionals: true, options: { from: { type: "string" }, out: { type: "string" }, rev: { type: "string" } } });
 const app = join(out ?? root, "apps", name);
 if (name && existsSync(app)) fail(`apps/${name} is there already`);

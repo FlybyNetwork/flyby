@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Red or blue</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <main>
+      <h1>Red or blue</h1>
+      <p>Everybody presses on the same board. A side wins the round once it's <b id="lead">–</b> presses ahead, or if it's ahead when the time is up.</p>
+      <p>Round <b id="round">–</b> <span id="time"></span></p>
+      <div id="bar" aria-hidden="true"><span id="mark"></span></div>
+      <div id="sides">
+        <button id="red" disabled>Red <b id="reds">–</b></button>
+        <button id="blue" disabled>Blue <b id="blues">–</b></button>
+      </div>
+      <p id="notice" role="status">Looking for the board</p>
+      <dl>
+        <div><dt>Rounds won</dt><dd id="won">–</dd></div>
+        <div><dt>Saved on Stellar</dt><dd id="saved">–</dd></div>
+      </dl>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

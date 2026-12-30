@@ -1,5 +1,5 @@
 <title>Start from a template</title>
-<meta name="description" content="Six small Flyby apps to copy: a counter, a budget for a program, pay by the second, a sealed-bid auction, an up-or-down market and a dice game." />
+<meta name="description" content="Seven small Flyby apps to copy: a counter, a budget for a program, pay by the second, a sealed-bid auction, an up-or-down market, a dice game and one board for everybody." />
 <article>
   <h1>Start from a template</h1>
   <p class="lede">Each is a whole app: two contracts, their tests and a page.</p>
@@ -13,6 +13,7 @@
       <tr><td><a href="/docs/templates/auction/">auction</a></td><td>Bids that other bidders can't read until bidding is over</td><td>A record for each thing anyone opens, ended by a timer. Sealed values, deposits, paying a seller on Stellar</td></tr>
       <tr><td><a href="/docs/templates/predict/">predict</a></td><td>Up or down in the next 10 seconds</td><td>Live and past prices, timers, a bank</td></tr>
       <tr><td><a href="/docs/templates/dice/">dice</a></td><td>Roll for a pot, and bank it before you roll a one</td><td>Random values, and a table on Stellar</td></tr>
+      <tr><td><a href="/docs/templates/board/">board</a></td><td>Everybody presses for red or blue at once</td><td>One record for all visitors. A timer ends each round and saves it</td></tr>
     </tbody>
   </table>
   </div>
@@ -27,6 +28,7 @@
         <tr><td>A shop or gallery that sells single items</td><td>auction</td><td>Sealed bids up to the last second. The buyer and the price end on Stellar</td><td>Bids come minutes apart, or our program mustn't see them early</td></tr>
         <tr><td>A market on short price moves</td><td>predict</td><td>Bets that land while the price still holds, settled by a contract that reads the price itself</td><td>You trade real assets, or need Stellar's pools in the same call</td></tr>
         <tr><td>A game with scores or prizes on Stellar</td><td>dice</td><td>Each move is a contract call, with random values. The score is committed</td><td>Players take turns. Stellar alone is enough, with nobody extra to trust</td></tr>
+        <tr><td>A poll, a live tally or a room that everybody shares</td><td>board</td><td>Many calls at once on one record. Rounds end and are saved without a page open</td><td>Each person may count only once. A key costs nothing, so one person can have many</td></tr>
       </tbody>
     </table>
     </div>
@@ -40,7 +42,7 @@ npm run dev -w @flyby/garden</code></pre>
     <ul>
       <li>Your copy is in <code>apps/garden</code>. Its page is at <a href="http://127.0.0.1:5180">127.0.0.1:5180</a>.</li>
       <li>Without <code>--from</code> you get the counter.</li>
-      <li>To try a template as it is, run <code>npm start -- --apps stream</code>.</li>
+      <li>To try a template as it is, run <code>npm start -- --apps stream</code>. The counter and the board have to be copied first.</li>
     </ul>
   </section>
   <section id="change">
