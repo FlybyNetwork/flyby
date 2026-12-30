@@ -1,21 +1,19 @@
+# Of the gateway only what is in git: `npm run backup -- save <copy>` puts a session's folder beside it, with all that it has.
+gateway/*
+!gateway/package.json
+!gateway/scripts
+!gateway/src
+!gateway/test
 .git
 .tools
 **/node_modules
 **/target
 **/dist
 **/data
-# A session's folder that was copied elsewhere, by what is in it.
+# A copy of a session's folder, elsewhere than beside the gateway.
 **/session.json*
 **/*.db*
 **/chain
-**/refused.jsonl*
-**/numbers*.json*
-**/names.json*
-**/members.json*
-**/ways-out.json*
-**/stopped-feeds.json*
-**/usual-prices.json*
-**/copied.json*
 **/*-[A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9]*.json*
 **/key.json*
 **/keys.json*

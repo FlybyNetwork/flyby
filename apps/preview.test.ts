@@ -89,7 +89,7 @@ test("a file with keys stays out of git, the image and the dev server, wherever 
   const beside = ["app.json", "app-kept.json", "alive.json", "app.json.new", "app-kept.json.new", "alive.json.new"].map((name) => `apps/garden/public/${name}`);
   assert.deepEqual(ignored(project, beside), beside);
   assert.deepEqual([...files, ...own].filter((file) => isKey(basename(file))), files);
-  const lines = readFileSync(join(root, ".dockerignore"), "utf8").trim().split("\n");
+  const lines = readFileSync(join(root, ".dockerignore"), "utf8").trim().split("\n").filter((line) => !/^[#!]/.test(line));
   const tracked = spawnSync("git", ["ls-files"], { cwd: root, encoding: "utf8" }).stdout.trim().split("\n");
   assert(tracked.length > 500);
   assert.deepEqual(ignored(root, tracked), [], "git leaves out a file that it has");
@@ -101,13 +101,16 @@ test("a file with keys stays out of git, the image and the dev server, wherever 
 
 test("the image takes along no log and nothing that a program wrote for this machine's session, and lacks no file that a page needs", { skip: noGit }, () => {
   const lines = readFileSync(join(root, ".dockerignore"), "utf8").trim().split("\n").filter((line) => !line.startsWith("#"));
-  // Docker leaves out all that is in a folder too.
-  const leftOut = (file: string) => lines.some((line) => matchesGlob(file, line) || matchesGlob(file, `${line}/**`));
+  // Docker leaves out all that is in a folder too, and the last line that fits a file decides, where ! takes it back in.
+  const leftOut = (file: string) => {
+    const last = lines.findLast((line) => [line, `${line}/**`].some((one) => matchesGlob(file, one.replace("!", ""))));
+    return !!last && !last.startsWith("!");
+  };
   const git = readFileSync(join(root, ".gitignore"), "utf8").split("\n");
   const written = git.filter((line) => /^(apps|site)\/.*public\//.test(line)).map((line) => line.replace("apps/*", "apps/auction").replace("/*-", "/oracle-").replace(/\/$/, "/item.json"));
   assert(written.length > 9);
-  // What the gateway keeps of a session, in a copy that `npm run backup -- save monday` makes.
-  const copied = ["session.json", "payments-8402.db", "payments-8402.db-wal", "results-8402.db", "seen.db", "keys.json", "numbers.json", "numbers-commits.json", "names.json", "refused.jsonl", "ways-out.json", "stopped-feeds.json", "usual-prices.json", "copied.json", "chain/blocks/0001"].map((name) => `gateway/monday/${name}`);
+  // Copies of a session's folder, by `npm run backup -- save monday`, and what is private in one that is put elsewhere.
+  const copied = [...["session.json", "blocks/1.zst", "banned-names.json", "accounts/own.json", "state/1", "chain/1", "index-before/1", "index-next/1", "orphan-committed-1.outbox", "anything"].map((name) => `gateway/monday/${name}`), "gateway/anything", "monday/session.json", "monday/payments-8402.db-wal", "monday/chain/1", "gateway/src/data/session.json"];
   assert.deepEqual([...written, ...copied, "npm-debug.log", "gateway/run.log", "apps/auction/public/app.json.new"].filter((file) => !leftOut(file)), []);
   const tracked = spawnSync("git", ["ls-files"], { cwd: root, encoding: "utf8" }).stdout.trim().split("\n");
   assert.deepEqual(tracked.filter(leftOut), []);

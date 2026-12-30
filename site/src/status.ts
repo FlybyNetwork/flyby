@@ -1,9 +1,7 @@
 // Asks every part of Flyby whether it works, for as long as the page is open.
 
-import { connect, engineAddress, isCrowded, type Status } from "@flyby/sdk";
+import { connect, engineAddress, isCrowded, readBacking, type Status, TOKEN } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
-import { holdings } from "../../live/holdings.ts";
-import { booksNow, cell, counter, from, readSums, type Sums } from "./books.ts";
 import { AWAY, type Council, NOBODY, readCouncil, seatText, trustText, UNREAD, works } from "./council.ts";
 import { type Good, headline } from "./headline.ts";
 import { appNow } from "./homes.ts";
@@ -32,47 +30,56 @@ function show(name: string, good: Good, text: string) {
   if (title.textContent !== verdict) title.textContent = verdict;
 }
 
+/** The money's reading takes a second or so, every five seconds. One that took this long isn't used, and one that is this old isn't shown. */
+const OLD_MS = 30_000;
+interface Sums { symbol: string; held?: bigint; owed?: bigint; waiting?: bigint }
+/** The last reading of the money, and when that was. */
+let books: { of: Status; at: number; good: boolean; text: string; sums: Sums[] } | undefined;
 const table = document.getElementById("books") as HTMLTableElement;
-let sums: Sums[] = [];
-const shortfalls = counter();
+/** To the last unit, where a number would round it. */
+const cell = (units?: bigint) => (units === undefined ? "Unknown" : `${(units / TOKEN).toLocaleString("en")}.${String(units % TOKEN).padStart(7, "0")}`);
+
+/** Only here it is decided what stands there of the money, by the time of the last reading, whyever there is no newer one. */
+function drawMoney() {
+  const now = performance.now(), last = status && books && isSession(status, books.of) && now - books.at < OLD_MS ? books : undefined;
+  const sums: Sums[] = last?.sums ?? (status ?? books?.of)?.tokens.map(({ symbol }) => ({ symbol })) ?? [];
+  const heads = [...table.tHead!.rows[0]!.cells].map(({ textContent }) => textContent!);
+  const lines = sums.map(({ symbol, held, owed, waiting }) => [symbol, cell(held), cell(owed), cell(waiting)]);
+  if (table.dataset.now !== String(lines)) {
+    table.dataset.now = String(lines);
+    table.tBodies[0]!.replaceChildren(...lines.map((line) => {
+      const row = document.createElement("tr");
+      row.append(...line.map((text, i) => {
+        const made = document.createElement("td");
+        made.dataset.in = heads[i];
+        made.textContent = text;
+        return made;
+      }));
+      return row;
+    }));
+  }
+  // Of a session that is away its own row speaks.
+  if (status) show("money", last?.good, last?.text ?? (now - since < OLD_MS ? "Asking" : "Unknown, as it can't be read now"));
+}
 
 let status: Status | undefined;
-/** When it was asked for, by the clock that nobody sets. */
-let asked = 0;
-const looks = new Set<() => void>();
-/** The session's first answer that was asked for at `since` or later, however long that takes. */
-const answerSince = (since: number) => new Promise<Status>((done) => {
-  const look = () => {
-    if (!status || asked < since) return;
-    looks.delete(look);
-    done(status);
-  };
-  looks.add(look);
-  look();
-});
-/** The session that the shortfalls were counted for. One that doesn't answer for a moment is still the same. */
-let counted: Status | undefined;
+/** When the session last answered, and since when it is this one. */
+let [heard, since] = [0, 0];
 /** What the checks need is known once the session was asked. */
 let begin!: () => void;
 const begun = new Promise<void>((done) => (begin = done));
 onSession((s, crowded) => {
   const isOther = !isSession(status ?? {}, s?.status ?? {});
   status = s?.status;
-  asked = s ? performance.now() - (Date.now() - s.asked) : 0;
+  heard = performance.now();
+  if (isOther) since = heard;
   // What an app was on the session before says nothing of it on this one.
   if (isOther) for (const name of Object.keys(APPS)) show(name, undefined, "Asking");
-  if (s && counted && !isSession(counted, s.status)) shortfalls.forget();
-  counted = s?.status ?? counted;
-  if (isOther && sums.length) {
-    drawBooks(sums.map(({ token, symbol }) => ({ token, symbol })));
-    show("money", undefined, "Asking");
-  }
-  for (const look of looks) look();
+  drawMoney();
   begin();
   if (!s) {
     show("session", crowded ? undefined : false, crowded ? "Too many calls from your network. Trying again" : "It isn't answering");
     for (const name of ["blocks", "btc", "xlm", "link", "cashouts", "money", "disk", "memory", "council"]) show(name, undefined, crowded ? "Unknown until then" : "Unknown while the session isn't answering");
-    if (!crowded && sums.length) drawBooks(sums.map(({ token, symbol }) => ({ token, symbol })));
     return;
   }
   const { closing, full, waits } = s.status;
@@ -123,55 +130,33 @@ async function price(name: string, feed: string) {
   }
 }
 
-/** A reading that took longer is left out. */
-const OLD_MS = 15_000;
-/** How often the hub's own balance is read. */
-const WHOLE_MS = 60_000;
-/** What the hub has, which hub that is, and when it was read. */
-let whole: { hub: string; now: Awaited<ReturnType<typeof holdings>> | null; at: number } | undefined;
-
-function drawBooks(all: Sums[]) {
-  sums = all;
-  table.tBodies[0]!.replaceChildren(...all.map((one) => {
-    const row = document.createElement("tr");
-    const [name, ...columns] = [...table.tHead!.rows[0]!.cells].map(({ textContent }) => textContent!);
-    row.append(...[[name!, one.symbol], ...[one.held, one.owed, one.waiting].map((units, i) => [columns[i]!, cell(units)])].map(([title, text]) => {
-      const made = document.createElement("td");
-      Object.assign(made.dataset, { in: title });
-      made.textContent = text!;
-      return made;
-    }));
-    return row;
-  }));
-}
-
+/** The session whose last reading had too little. */
+let short: Status | undefined;
 /** Read from Stellar and from the session by this browser, so nobody has to believe the operator's sums. Which hub it is the session says
  * itself, so its address stands there, to compare with the one that the operator has made known. */
 async function money() {
   if (!status) return;
-  const { hub, operator, tokens, network } = status, start = performance.now();
+  const of = status, start = performance.now();
   try {
     client ??= await connect(`${GATEWAY}/rpc?background`, { timeoutMs: ANSWER_MS });
-    const all = await readSums(tokens, from({ ...status, network: serverOf(network) }, client, answerSince));
-    // It may be gone by now, or another. And after a long wait, as while it refuses calls, too much was paid meanwhile to say anything.
-    if (performance.now() - start > OLD_MS || status?.hub !== hub || status.operator !== operator) return;
-    drawBooks(all);
-    const { waiting = 0, failed = 0, spaced = 0 }: Partial<Status["cashOuts"]> = status.cashOuts ?? {};
-    const [good, text] = booksNow(all, whole?.hub === hub && performance.now() - whole.at < 2 * WHOLE_MS ? whole.now : undefined, shortfalls.count(all, waiting + failed + spaced));
-    show("money", good, `${text}. The hub is ${hub}`);
+    const all = await readBacking({ ...of, network: serverOf(of.network) }, client), at = performance.now();
+    if (at - start > OLD_MS || !status || !isSession(status, of)) return;
+    const lacks = all.find((t) => t.held < t.owed), isFirst = !short || !isSession(short, of);
+    short = lacks && of;
+    // Once can be a Stellar server that is a ledger behind.
+    if (lacks && isFirst) return;
+    // The engine has let go of what waits, and only the operator knows how much that is.
+    const unpaid = at - heard < OLD_MS ? status.cashOuts?.unpaid : undefined;
+    const sums = all.map(({ symbol, held, owed }, i) => {
+      const waits = unpaid?.[of.tokens[i]!.stellar]?.amount;
+      return { symbol, held, owed, waiting: waits === undefined ? undefined : BigInt(waits) };
+    });
+    const says = lacks ? `Only ${cell(lacks.held)} ${lacks.symbol} in the hub's books for ${cell(lacks.owed)} in the session` : "The hub's books have all that the accounts in the session have";
+    books = { of, at, good: !lacks, text: `${says}. What waits to be paid out comes on top and stands in its own column. The hub is ${of.hub}`, sums };
+    drawMoney();
   } catch (e) {
-    if (!status || isCrowded(e)) return;
-    drawBooks(tokens.map(({ stellar, symbol }) => ({ token: stellar, symbol })));
-    show("money", undefined, "Unknown, as it can't be read now");
+    console.warn("The money can't be read:", e);
   }
-}
-
-/** The hub's own balance, against its books for all its operators. Once a minute, but sooner for another hub and after no answer. */
-async function tokensThere() {
-  if (!status || (whole?.hub === status.hub && performance.now() - whole.at < (whole.now ? WHOLE_MS : 15_000))) return;
-  const { hub, network, tokens } = status;
-  const now = await holdings({ hub, tokens, network: serverOf(network) }).catch((e) => (console.warn("The hub's tokens can't be read:", e), null));
-  whole = { hub, now, at: performance.now() };
 }
 
 interface Region { title: string; gateway: string }
@@ -253,4 +238,4 @@ document.getElementById("elsewhere")!.hidden = !import.meta.env.VITE_HOLDFAST_RE
 const checks = [() => price("btc", "BTC/USD"), () => price("xlm", "XLM/USD"), money, council, ...Object.keys(APPS).map((name) => () => app(name))];
 void watchChange(document.getElementById("keys")!, onSession);
 for (const check of checks) void begun.then(() => often(check));
-void begun.then(() => often(tokensThere));
+setInterval(drawMoney, 1000);

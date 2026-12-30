@@ -4,7 +4,7 @@ import { registerHooks } from "node:module";
 import { test } from "node:test";
 import * as sdk from "@flyby/sdk";
 
-test("the status page shows a shortfall only once it stays, and no sum of an operator that is gone", async (t) => {
+test("what the status page says of the money is never older than half a minute", async (t) => {
   // Vite puts it there.
   registerHooks({
     load(url, context, next) {
@@ -20,122 +20,116 @@ test("the status page shows a shortfall only once it stays, and no sum of an ope
   const made = () => ({ dataset: {}, textContent: "", cells: [] as { textContent: string }[], append(...all: { textContent: string }[]) { this.cells.push(...all); } });
   let table: ReturnType<typeof made>[] = [];
   const heads = [.../<table[^>]*id="books">.*?<\/table>/s.exec(page)![0].matchAll(/<th>(.*?)<\/th>/g)].map(([, textContent]) => ({ textContent }));
-  const books = { tHead: { rows: [{ cells: heads }] }, tBodies: [{ replaceChildren: (...all: typeof table) => void (table = all) }] };
+  const books = { dataset: {}, tHead: { rows: [{ cells: heads }] }, tBodies: [{ replaceChildren: (...all: typeof table) => void (table = all) }] };
   Object.assign(globalThis, { document: { hidden: false, createElement: made, getElementById: (id: string) => (id === "books" ? books : { textContent: "", hidden: false }), querySelectorAll: () => rows } });
-  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: Date.now() });
   t.mock.method(performance, "now", () => Date.now());
 
-  let hears!: (session?: object) => void;
-  let holds: () => Promise<{ deposited: bigint; paid: bigint }>;
+  let hears!: (session?: object, crowded?: boolean) => void;
+  /** What a reading ends with, and how long it takes. */
+  let [held, owed, takes, fails] = [100n, 90n, 0, false];
+  const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
   const never = () => new Promise(() => {});
   const mocked = (path: string, namedExports: object) => t.mock.module(path.startsWith(".") ? new URL(path, import.meta.url).href : path, { namedExports });
-  const real = { ...(await import("./books.ts")) };
-  mocked("@flyby/sdk", { ...sdk, connect: async () => ({}) });
-  mocked("./books.ts", { ...real, from: (_: unknown, __: unknown, status: object) => ({ status, pool: () => holds(), owed: async () => 90n }) });
-  let [isStellarAway, isStellarSlow] = [true, false];
-  let looks = 0;
-  mocked("../../live/holdings.ts", { holdings: async () => (looks++, isStellarSlow ? never() : isStellarAway ? Promise.reject(new Error("No answer")) : { tokens: [{ symbol: "XLM", books: 300n, has: 300n }], isAll: true }) });
+  mocked("@flyby/sdk", { ...sdk, connect: async () => ({}), readBacking: async ({ tokens }: { tokens: { symbol: string }[] }) => {
+    const sums = tokens.map(({ symbol }) => ({ symbol, held, owed }));
+    if (takes) await wait(takes);
+    if (fails) throw new Error("No answer");
+    return sums;
+  } });
   mocked("./council.ts", { AWAY: "", NOBODY: "", UNREAD: "", readCouncil: never, seatText() {}, trustText() {}, works() {} });
   mocked("./pulse.ts", { ANSWER_MS: 4000, GATEWAY: "", LOW_GB: 10, LOW_MEMORY: 0.35, isLow() {}, isResting() {}, onLedger() {}, onSession: (take: typeof hears) => (hears = take), paceText() {} });
   mocked("./shell.ts", { APPS: {} });
   mocked("./signers.ts", { watchChange() {} });
   t.mock.method(console, "warn", () => {});
-  const settled = async () => {
-    for (let i = 0; i < 20; i++) await new Promise((done) => setImmediate(done));
-  };
-  const after = async (ms: number) => {
-    t.mock.timers.tick(ms);
-    await settled();
-  };
-  /** One more count: the page reads the hub, and then the session answers again. */
-  const next = async (session: object | undefined = status) => {
-    await after(5000);
-    await answers(session, 2000);
-  };
-  const answers = async (session: object | undefined, ms: number) => {
-    await after(ms);
-    hears(session && { status: session, asked: Date.now() });
-    await settled();
+  const status = { hub: "HUB", operator: 1, network: {}, feeds: [], tokens: [{ symbol: "XLM", stellar: "CX", engine: "x" }], freeGb: 100, cashOuts: { waiting: 1, seconds: 0, failed: 0, unpaid: { CX: { amount: "10", surely: "0" } } } };
+  /** Time goes on, a second at a time, and the session answers every other one, unless it is `away`, or refuses the calls. */
+  const after = async (seconds: number, session: object | "crowded" | "away" = status) => {
+    for (let i = 0; i < seconds; i++) {
+      t.mock.timers.tick(1000);
+      if (typeof session === "object" && i % 2 === 0) hears({ status: { ...session }, asked: Date.now() });
+      if (session === "away") hears(undefined);
+      for (let turns = 0; turns < 10; turns++) await new Promise((done) => setImmediate(done));
+    }
   };
   const shown = () => {
     const row = rows.find(({ dataset }) => dataset.check === "money")!;
-    return [row.className, row.querySelector("dd").textContent, table.map(({ cells }) => cells.map(({ textContent }) => textContent))];
+    return [row.className, row.querySelector("dd").textContent, ...table.map(({ cells }) => cells.map(({ textContent }) => textContent).join(" "))];
   };
-  const waiting = (amount: string) => ({ waiting: 0, seconds: 0, failed: 0, unpaid: { CX: { amount, surely: amount } } });
-  const status = { hub: "HUB", operator: 1, network: {}, feeds: [], tokens: [{ symbol: "XLM", stellar: "CX", engine: "11111111111111111111111111111111" }], freeGb: 100, cashOuts: waiting("10") };
+  const BESIDE = "What waits to be paid out comes on top and stands in its own column. The hub is HUB";
+  const good = ["good", `The hub's books have all that the accounts in the session have. ${BESIDE}`, "XLM 0.0000100 0.0000090 0.0000010"];
+  const none = "XLM Unknown Unknown Unknown", unknown = ["", "Unknown, as it can't be read now", none];
   await import("./status.ts");
 
-  holds = async () => ({ deposited: 100n, paid: 0n });
-  await answers(status, 0);
-  await answers(status, 2000);
-  assert.deepEqual(shown().slice(0, 2), ["", "The hub's books have all that the session owes. Whether it has the tokens too can't be read now. The hub is HUB"]);
-  isStellarAway = false;
-  for (let i = 0; i < 3; i++) await next();
-  assert.deepEqual([looks, ...shown()], [2, "good", "The hub holds all that the session owes. The hub is HUB", [["XLM", "0.0000100", "0.0000090", "0.0000010"]]], "asked again soon after no answer");
+  await after(6);
+  assert.deepEqual(shown(), good);
+  assert.deepEqual(table[0]!.cells.map((one) => (one as unknown as { dataset: { in: string } }).dataset.in), ["Token", "The hub holds", "Accounts have", "Waits to be paid out"]);
 
-  // It is paid out after the last answer, so that one is too old to compare. The page waits for one that was asked for later.
-  holds = async () => ({ deposited: 100n, paid: 10n });
-  await after(5000);
-  assert.equal(shown()[0], "good");
-  hears({ status, asked: Date.now() });
-  await settled();
-  assert.equal(shown()[0], "good", "the gateway may have counted a second ago");
-  await answers({ ...status, cashOuts: waiting("0") }, 2000);
-  assert.deepEqual(shown(), ["good", "The hub holds all that the session owes. The hub is HUB", [["XLM", "0.0000090", "0.0000090", "0.0000000"]]]);
-  // While the session refuses calls nothing is compared, and nothing that was read long before.
-  holds = async () => ({ deposited: 90n, paid: 10n });
-  await after(5000);
-  await answers(status, 60_000);
-  assert.equal(shown()[0], "good");
-
-  const short = { deposited: 109n, paid: 10n };
-  holds = async () => short;
-  for (let i = 0; i < 3; i++) await next();
-  assert.deepEqual(shown().slice(0, 2), ["", "At the last count the hub held less than the session owes. Counting again. The hub is HUB"], "a server can be a few ledgers behind");
-  await next();
-  assert.deepEqual(shown().slice(0, 2), ["bad", "The hub holds 0.0000001 XLM less than the session owes. The hub is HUB"]);
-
-  // An answer that doesn't come says nothing about the money.
-  for (let i = 0; i < 6; i++) {
-    if (i % 3 === 2) {
-      hears(undefined);
-      assert.equal(shown()[1], "Unknown while the session isn't answering");
-      await answers(status, 2000);
-    }
-    await next();
-    assert.equal(shown()[0], "bad", `after ${i} more`);
+  // Stellar's server doesn't answer, answers too late, or refuses. For half a minute what was read stands, and then it doesn't.
+  for (const [ms, isRefused] of [[30_000, true], [40_000, false], [0, true]] as const) {
+    [takes, fails] = [ms, isRefused];
+    await after(20);
+    assert.deepEqual(shown(), good);
+    await after(20);
+    assert.deepEqual(shown(), unknown, `${ms} ms`);
+    await after(600);
+    assert.deepEqual(shown(), unknown, `${ms} ms, for long`);
+    [takes, fails] = [0, false];
+    await after(50);
+    assert.deepEqual(shown(), good);
   }
-  // A balance that was read an hour ago, before the page was hidden, says nothing now.
-  holds = async () => ({ deposited: 110n, paid: 10n });
-  await next();
-  assert.equal(shown()[0], "good");
-  isStellarSlow = true;
-  await after(3_600_000);
-  await answers(status, 2000);
-  await next();
-  assert.deepEqual(shown().slice(0, 2), ["", "The hub's books have all that the session owes. Looking whether it has the tokens too. The hub is HUB"]);
-  isStellarSlow = false;
-  holds = async () => short;
-  for (let i = 0; i < 4; i++) await next();
+  // A slow one is good enough, and so is a lack that it shows.
+  takes = 14_000;
+  for (let i = 0; i < 60; i++) {
+    await after(1);
+    assert.deepEqual(shown(), good);
+  }
+  held = 50n;
+  await after(60);
+  const bad = ["bad", `Only 0.0000050 XLM in the hub's books for 0.0000090 in the session. ${BESIDE}`, "XLM 0.0000050 0.0000090 0.0000010"];
+  assert.deepEqual(shown(), bad);
+  [held, takes] = [100n, 0];
+  await after(20);
+  assert.deepEqual(shown(), good);
+
+  // The tab is hidden for an hour, in which it reads nothing.
+  (globalThis.document as { hidden: boolean }).hidden = true;
+  await after(3600);
+  assert.deepEqual(shown(), unknown);
+  (globalThis.document as { hidden: boolean }).hidden = false;
+  await after(6);
+  assert.deepEqual(shown(), good);
+
+  // The session refuses calls: what waits is as old as its last answer.
+  await after(40, "crowded");
+  assert.deepEqual(shown(), [...good.slice(0, 2), "XLM 0.0000100 0.0000090 Unknown"]);
+  fails = true;
+  await after(40, "crowded");
+  assert.deepEqual(shown(), unknown);
+  fails = false;
+  await after(6);
+  assert.deepEqual(shown(), good);
+
+  // One count can be a server that is behind. A second one isn't, also if the session didn't answer in between.
+  held = 80n;
+  await after(5);
+  assert.deepEqual(shown(), good);
+  await after(1, "away");
+  assert.deepEqual(shown(), ["", "Unknown while the session isn't answering", none]);
+  await after(10);
+  assert.equal(shown()[0], "bad");
+  // Nor does it say anything of another operator.
+  const other = { ...status, operator: 2 };
+  await after(1, other);
+  assert.deepEqual(shown(), ["", "Asking", none]);
+  await after(5, other);
+  assert.deepEqual(shown(), ["", "Asking", none]);
+  await after(5, other);
   assert.equal(shown()[0], "bad");
 
-  // An answer that was asked for before the change comes after it.
-  let late!: (pool: typeof short) => void;
-  holds = () => new Promise((done) => (late = done));
-  await after(5000);
-  const other = { ...status, operator: 2 };
-  await answers(other, 2000);
-  const unknown = [["XLM", "Unknown", "Unknown", "Unknown"]];
-  assert.deepEqual(shown(), ["", "Asking", unknown]);
-  holds = async () => short;
-  late(short);
-  await settled();
-  await answers(other, 2000);
-  assert.deepEqual(shown(), ["", "Asking", unknown]);
-  await next(other);
-  assert.equal(shown()[0], "", "the new operator's are counted anew");
-  assert.match(String(shown()[1]), /^At the last count/);
-
-  hears(undefined);
-  assert.deepEqual(shown(), ["", "Unknown while the session isn't answering", unknown]);
+  // Exact also where a number would round it, and an older gateway doesn't say what waits.
+  [held, owed] = [90071992547409931234567n, 90071992547409931234567n];
+  const { unpaid, ...older } = status.cashOuts;
+  await after(10, { ...other, cashOuts: older });
+  assert.deepEqual([shown()[0], shown()[2]], ["good", "XLM 9,007,199,254,740,993.1234567 9,007,199,254,740,993.1234567 Unknown"]);
 });
