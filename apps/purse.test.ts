@@ -1689,6 +1689,25 @@ test("money left in a session that was replaced is found by the note of its toke
   assert.deepEqual([next.left, stellar.looks], [[], 2]);
 });
 
+test("a session is known by the mark of its test money, and still is once its last withdrawal is dropped", () => {
+  const it = playing(), { status } = it.flyby, now = status.operator, player = toBase58(it.account.address);
+  localStorage.setItem(`app-given-${status.hub}-${3000 + now}-${player}`, "yes");
+  localStorage.setItem(`app-given-${status.hub}-${4000 + now}-${toBase58(address(3))}`, "yes");
+  status.operator = 1000 + now;
+  const then = it.open();
+  keep(then, { id: "a", symbol: "XLM", to: me, amount: "5", total: "5", isPaid: true, isSaid: true, calls: called(), at: Date.now() - 8 * 86_400_000 });
+  status.operator = now;
+  // Without room for a note it stays.
+  const { setItem } = localStorage;
+  localStorage.setItem = () => { throw new Error("QuotaExceededError"); };
+  const known = () => { const { before } = it.open(); return [before.map(({ session }) => session.status.operator - now).sort(), before.flatMap(({ outs }) => outs).length]; };
+  assert.deepEqual(known(), [[1000, 3000], 1]);
+  localStorage.setItem = setItem;
+  for (const _ of [1, 2]) assert.deepEqual(known(), [[1000, 3000], 0]);
+  // XLM is all that this browser knows of them, and the note doesn't make that more.
+  assert.deepEqual(it.open().before.map(({ isWhole }) => isWhole), [false, false]);
+});
+
 test("Stellar isn't asked any more about a withdrawal that the player took off the list", async () => {
   const { open } = playing(), [purse, other] = [open(), open()];
   keep(purse, { id: "a", symbol: "XLM", to: friend, amount: "5", total: "5", calls: called(), at: Date.now() });

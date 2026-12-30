@@ -165,16 +165,18 @@ export class Purse {
     this.file = `${name}-file-${whose}`;
     this.lists = `${name}-tokens-${hub}-${operator}`;
     this.heard = new Set(this.outs.filter((out) => !isUnknown(out) && !out.isUntold).map(({ id }) => id));
-    // The note of a session's tokens is there also if nothing of it is on its way. Whoever plays here now may not have played then.
+    // The note of a session's tokens and the mark of the test money that `Account` gave are there also if nothing is on its way. The note doesn't say who played.
     const sessions = Object.keys(localStorage).flatMap((key) => {
-      const [, what, hub, operator, ...whose] = key.startsWith(`${name}-`) ? /^(outs|in|more-\d+|back|tokens)-(\w+)-(\d+)(?:-(\w+))?(?:-(\w+))?/.exec(key.slice(name.length + 1)) ?? [] : [];
+      const [, what, hub, operator, ...whose] = key.startsWith(`${name}-`) ? /^(outs|in|more-\d+|back|given|tokens)-(\w+)-(\d+)(?:-(\w+))?(?:-(\w+))?/.exec(key.slice(name.length + 1)) ?? [] : [];
       return (what === "tokens" || whose.includes(toBase58(me.address))) && (hub !== flyby.status.hub || Number(operator) !== flyby.status.operator) ? `${hub}-${operator}` : [];
     });
     this.before = isBefore ? [] : [...new Set(sessions)].map((one) => {
       const [hub, operator] = one.split("-");
       const old = new Purse({ ...flyby, status: { ...flyby.status, hub: hub!, operator: Number(operator) } }, name, me, () => this.changed(), (out) => this.over(out), true);
       // The list doesn't show those that ended and were said, so they don't pile up.
-      for (const out of old.outs) if (hasEnd(out) && !out.isOver && (out.isSaid ?? !out.isUntold) && Date.now() - out.at > PILED_MS) old.drop(out.id);
+      const gone = old.outs.filter((out) => hasEnd(out) && !out.isOver && (out.isSaid ?? !out.isUntold) && Date.now() - out.at > PILED_MS), tokens = old.session.status.tokens.map(({ stellar }) => stellar);
+      // They may be all that names the session or a token of it, so the note has that first.
+      if (gone.length && (tokens.every((one) => old.noted.includes(one)) || old.tryNote(old.lists, tokens.join(" ")))) for (const { id } of gone) old.drop(id);
       return old;
     });
   }
@@ -263,6 +265,17 @@ export class Purse {
   get left(): Purse[] {
     const { lost } = this;
     return this.before.filter((old) => old.canLeave && old.due.length && !old.outs.some((out) => !hasEnd(out) || out.isOver) && !lost.some((one) => one.old === old));
+  }
+
+  /** Whether the browser had room for it. */
+  private tryNote(place: string, text: string) {
+    try {
+      localStorage.setItem(place, text);
+      return true;
+    } catch (e) {
+      console.warn(`This browser has no room to note ${place}:`, e);
+      return false;
+    }
   }
 
   /** Whether the browser had no room for its record, which is gone with the page then. */
@@ -736,11 +749,7 @@ export class Purse {
     this.came = came;
     for (const one of [this, ...this.before]) one.takeOver();
     this.tellEnds();
-    try {
-      localStorage.setItem(this.lists, this.coins.map(({ stellar }) => stellar).join(" "));
-    } catch (e) {
-      console.warn("This browser has no room to note this session's tokens:", e);
-    }
+    this.tryNote(this.lists, this.coins.map(({ stellar }) => stellar).join(" "));
     for (const old of this.before) void old.asksHub();
     for (const one of [this, ...this.before]) for (const out of one.outs) void (out.isPaid ? one.link(out) : one.follow(out));
     void this.settleAll();
