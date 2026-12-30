@@ -48,6 +48,8 @@ test("on a page opened later LOBSTR is connected again before it signs", async (
 
 test("without LOBSTR's extension it is shown as missing, and its refusal is passed on", async () => {
   extension({ REQUEST_ACCESS: { error: "refused" } });
-  assert.equal(await new Lobstr().isAvailable(), false);
+  const start = performance.now();
+  assert.equal(await new Lobstr().isAvailable(20), false);
+  assert(performance.now() - start < 500, "it waits no longer than it's told");
   await assert.rejects(new Lobstr().getAddress(), (why) => why === "refused");
 });
