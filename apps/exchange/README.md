@@ -51,7 +51,7 @@ npm run maker -w @flyby/exchange -- --dir data/mine --gateway https://session.fl
 - Put your own numbers in `settings.json` there. `DEFAULTS` in `maker/quotes.ts` lists them, and how it sets its prices is in the same file. With
   one or two `levels` its bids almost never keep the sum that the last ones had when the price moves, and with only a few hundred XLM they often
   don't. With three they keep it on about four of five moves at $1. More of its calls move tokens then.
-- It doesn't start with a value outside its range, and says which one. No new offer asks less than the fair price at that moment. One that is
+- It doesn't start with a value outside its range, and says which one. No new offer asks less than the price the maker last read. One that is
   open already may stay for a few seconds while the price moves.
 - Ctrl-C takes its offers out of the book, which can go on for up to 20 seconds after npm has ended.
 

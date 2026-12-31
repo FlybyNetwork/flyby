@@ -100,7 +100,7 @@ export function quotes(price: number, move: number, funds: Funds, settings: Sett
   const centre = price * (1 - (2 * held - 1) * edge);
   const offers: Offer[] = [];
   for (const buy of [true, false]) {
-    // With much of one token the centre can be so far off that an ask from it would be below the fair price. A bid never gets above it.
+    // With much of one token the centre can be so far off that an ask from it would be below the fair price. At usual moves of up to 5% no bid gets above it.
     const least = Math.ceil(price);
     // A little less, so that `level` has room when the price moves.
     const all = budget(buy, price, funds, settings) * 0.995;
