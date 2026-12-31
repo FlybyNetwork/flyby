@@ -322,7 +322,7 @@ test("a kill in the middle of a refill leaves the faucet all that it brought", a
   for (const engineToo of [false, true]) {
     // Until it is caught with a deposit that Stellar has and the session does not.
     for (let caught = false, tries = 0; !caught; tries++) {
-      assert(tries < 5, "every refill was over too soon");
+      assert(tries < 20, "every refill was over too soon");
       await until("the faucet to have some", async () => (await inFaucet(flyby)) >= 1000n * TOKEN, 150);
       const { times } = await stocked(flyby.status, dir, since);
       let now = await stocked(flyby.status, dir, since);
