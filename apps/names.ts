@@ -198,7 +198,8 @@ async function agree() {
   if (!isOn) return;
   const who = whoPlays();
   const [here, usual] = [known.get(mine!.account), defaultOf(mine!.account)];
-  const own = chosen();
+  // What a region refused for good is no name for the account either.
+  const own = refused?.until === Infinity && chosen() === refused.name ? undefined : chosen();
   // They had one before they last logged out, or signed up. The key's own usual one is what a guest has who wanted none, and one who emptied
   // theirs wants none, whatever a region still has.
   const had = own !== "" && here && here !== usual && here !== defaultName(mine!.account) ? here : own;

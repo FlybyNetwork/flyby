@@ -453,6 +453,24 @@ test("a name that a guest emptied doesn't come back from another region once the
   assert.deepEqual([whoIs()!.name, at.us![account]], ["Bell", "Bell"]);
 });
 
+test("a guest whose name a region refused for good and who signs up there isn't called by it", async () => {
+  const { refuses, at, account, visit } = await regions();
+  const page = await visit("eu");
+  await pass();
+  await page.pick("Ash");
+  refuses.us = new Response("That name isn't possible here. Pick another one.", { status: 422 });
+  page.to("us");
+  await pass();
+  refuses.us = undefined;
+  playsFor(address);
+  signedIn(who);
+  await pass(10_000);
+  assert.deepEqual([page.nameOf(), at.us![account]], [usual, usual], "it sees what the others see");
+  page.to("eu");
+  await pass();
+  assert.equal(whoIs()!.name, "Ash", "the other region has it");
+});
+
 test("the menu of someone whose name a region puts off holds that name, and saving it untouched keeps it", async () => {
   const { refuses, at, account, visit } = await regions();
   playsFor(address);
