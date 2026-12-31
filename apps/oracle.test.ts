@@ -118,11 +118,11 @@ mock.method(globalThis, "fetch", async (url: string) => {
 });
 
 const rust = (half: string) => readFileSync(new URL(`oracle/${half}/src/lib.rs`, import.meta.url), "utf8");
-/** What the guard asks where there is no other oracle. */
-const LOCAL = ["Flyby", "Reflector", "Reflector"].map((tag) => ({ kind: { tag }, address: HOME }));
+/** What the guard asks on testnet. */
+const SOURCES = [{ kind: { tag: "Flyby" }, address: HOME }, ...(await import("./guarded.ts")).OTHERS];
 /** Of an asset in the record, as both contracts say. */
 const BYTES = 200;
-const upToDate = { home: HOME, bytes: BYTES, hash: hashOf("stellar/flyby_oracle.wasm"), assets: ["BTC"], guard: { home: contract(10), hash: hashWith("stellar/flyby_guard.wasm", LOCAL) }, worth: { home: contract(9), hash: hashWith("stellar/flyby_worth.wasm", contract(10)), tx: "worth-tx" } };
+const upToDate = { home: HOME, bytes: BYTES, hash: hashOf("stellar/flyby_oracle.wasm"), assets: ["BTC"], guard: { home: contract(10), hash: hashWith("stellar/flyby_guard.wasm", SOURCES) }, worth: { home: contract(9), hash: hashWith("stellar/flyby_worth.wasm", contract(10)), tx: "worth-tx" } };
 const running = { app: APP, hash: hashOf("engine/oracle.rv32a"), madeFor: HOME, funded: true };
 let runs = 0;
 /** Runs the setup with these files, and returns what it left in them, what it said and what it wrote for the page. */
@@ -205,7 +205,7 @@ test("the prices are waited for while the session before still runs", async () =
 test("a contract on the session made for another one on Stellar is made again", async () => {
   // The file of the half on Stellar was moved away.
   const { here } = await setUp({ home: {}, here: { ...running, madeFor: contract(5) } });
-  assert.deepEqual(did, ["deploy", "deploy app", "open", "deploy guard", "deploy worth"]);
+  assert.deepEqual(did, ["deploy", "deploy app", "open"]);
   assert.equal(here.madeFor, HOME);
   did = [];
   heldBy(1);
@@ -229,8 +229,8 @@ test("the oracle of the version before this one is closed", async () => {
 
 test("a transaction found on a later run reaches the site that is built", async () => {
   heldBy(1);
-  const { page, served } = await setUp({ home: { ...upToDate, worth: { ...upToDate.worth, tx: undefined } }, served: true });
-  assert.deepEqual(page, { hub: HUB, home: HOME, worth: "worth-tx" });
+  const { page, served } = await onTestnet({ home: { ...upToDate, worth: { ...upToDate.worth, tx: undefined } }, served: true });
+  assert.deepEqual([did, page], [["wake"], { hub: HUB, home: HOME, guard: contract(10), worth: "worth-tx" }]);
   assert.deepEqual(served, page);
 });
 
@@ -368,11 +368,14 @@ test("on testnet the guard asks three other oracles, and the page hears of it", 
   assert.deepEqual(did, ["wake"]);
 });
 
-test("where there is no other oracle, the page has no guard to show", async () => {
+test("where there is no other oracle no guard is made, as it refuses one address for more than one source", async (t) => {
+  heldBy(1);
+  const warned = t.mock.method(console, "warn", () => {});
   const { page, said } = await setUp({ home: unguarded });
-  assert.deepEqual(sources.map((s) => [s.kind.tag, s.address]), [["Flyby", HOME], ["Reflector", HOME], ["Reflector", HOME]]);
-  assert.deepEqual(page, { hub: HUB, home: HOME, worth: "worth-tx" });
+  assert.deepEqual([did, sources], [["wake"], []]);
+  assert.deepEqual(page, { hub: HUB, home: HOME });
   assert.match(said, /one source here, ours/);
+  assert.equal(warned.mock.callCount(), 0);
 });
 
 test("when the guard refuses, the setup says which oracle is to blame", async () => {

@@ -113,7 +113,7 @@ export class Trip extends Loan {
     return tx.result;
   }
 
-  /** Buys XLM for `pays` at the price on Stellar, and gives how much came. Anybody can, not only the seller. */
+  /** Buys XLM for `pays` at the price on Stellar, and gives the least that came. Anybody can, not only the seller. */
   async buy(pays: bigint) {
     if ((await this.#dollars()) < pays) {
       const token = engineAddress(this.#token("TESTUSD").engine);

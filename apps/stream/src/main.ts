@@ -258,7 +258,7 @@ function show({ mine, approved, found, place }: Awaited<ReturnType<typeof read>>
     $("payouts").replaceChildren();
     put = watched ? 0n : me.put;
     took = "";
-    [links, proving, sent] = [{}, "", undefined];
+    [links, proving, sent, awaited] = [{}, undefined, undefined, ""];
   }
   [balance, ready, now, shown, isRead] = [mine, approved && mine >= TOKEN, found, place, true];
   if (now && !now.over && put !== all()) {
@@ -279,22 +279,22 @@ function show({ mine, approved, found, place }: Awaited<ReturnType<typeof read>>
 }
 
 /** What is looked for, and all that Stellar has paid the worker by now. */
-let [proving, sent]: [string, bigint | undefined] = ["", undefined];
-/** Finds its transactions, a few times if Stellar's servers don't show them yet. They forget them after about a week. */
+let [proving, sent]: [{ what: string } | undefined, bigint | undefined] = [undefined, undefined];
+/** Finds its transactions, and goes on ever more slowly while Stellar's servers don't show them. They forget them after about a week. */
 async function prove() {
   if (!now || !network.passphrase.startsWith("Test")) return;
-  const one = now, total = sent, what = `${one.id} ${one.over} ${total}`;
-  if (proving === what) return;
-  proving = what;
-  for (let i = 0; i < 6; i++) {
+  const one = now, total = sent, mine = { what: `${one.id} ${one.over} ${total}` };
+  if (proving?.what === mine.what) return;
+  proving = mine;
+  for (let i = 0; ; i++) {
     const found = await linksOf(flyby.status, { home: contracts.home, app }, { ...one, to: fromEngine(one.to) }, total)
       .catch((e): Links => (console.warn("Could not find its transactions:", e), {}));
-    if (proving !== what) return;
+    if (proving !== mine) return;
     links = { ...links, ...found };
     draw();
     if (found.terms && (total === undefined || found.payout) && (!one.over || found.end)) return;
-    await new Promise((done) => setTimeout(done, 5000));
-    if (proving !== what) return;
+    await new Promise((done) => setTimeout(done, Math.min(600_000, 5000 * 2 ** Math.max(0, i - 5))));
+    if (proving !== mine) return;
   }
 }
 
@@ -309,7 +309,14 @@ async function follow() {
   const has = (amount: bigint) => {
     // One that the page has not read yet may be on its way as well.
     const there = amount > 0n ? amount : 0n;
-    if (!arrived.has(id) || arrived.get(id)! < there) arrived.set(id, there);
+    if (!arrived.has(id) || arrived.get(id)! < there) {
+      arrived.set(id, there);
+      // The link so far is of less money. The search goes on for the others.
+      if (now?.id === id && sent !== undefined) {
+        [links, sent] = [{ ...links, payout: undefined }, undefined];
+        void prove();
+      }
+    }
     draw();
   };
   try {
@@ -319,7 +326,8 @@ async function follow() {
       return draw();
     }
     has(paid);
-    if (now?.id !== id) return;
+    // An answer that comes late is of an older payout.
+    if (now?.id !== id || arrived.get(id)! > paid) return;
     sent = total;
     void prove();
   } catch (e) {
