@@ -149,10 +149,16 @@ test("a source that is silent for a second leaves one line, which says how long 
   // A busy computer can leave gaps of its own.
   const ofSource = () => said.filter((why) => why.includes("Nobody is heard"));
   assert.deepEqual(ofSource(), []);
+  const quiet = Date.now();
   hears = false;
   await sleep(1000);
   hears = true;
   await shows(async () => ofSource().length, 1, "the gap is told");
   const [, ms] = /^BTC\/USD got no price for (\d+) ms from /.exec(ofSource()[0]!)!;
-  assert(Number(ms) >= 1000 && Number(ms) < 2500, `${ms} ms`);
+  // Between two prices in blocks it can be less than the second, as the last one before it can land late. None lands after half a second.
+  const client = steady(session.client), next = (await firstFrom(client, feed, quiet + 600))!;
+  let last = 0;
+  for (let at: number | undefined = quiet - 2000; (at = await firstFrom(client, feed, at)) !== undefined && at < next; at++) last = at;
+  // Prices are 100 ms apart, so it's none of the gaps that begin or end one price off.
+  assert(Math.abs(Number(ms) - (next - last)) < 50 && Number(ms) < 2500, `told ${ms} ms, and it was ${next - last}`);
 });
