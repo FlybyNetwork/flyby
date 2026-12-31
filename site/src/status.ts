@@ -105,8 +105,9 @@ onSession((s, crowded) => {
 });
 /** Whether Stellar's server stands still, and how often it was found to. What it says of the hub is old then, however new the answer. */
 let [stands, stops] = [false, 0];
-onLedger((l) => {
-  stands = !l;
+onLedger((l, isStill) => {
+  // An answer that is missed once in a while says nothing of what was read a moment ago.
+  stands = !l && (stands || Boolean(isStill));
   if (stands) stops++;
   if (stands && books) books.at = 0;
   drawMoney();
@@ -146,7 +147,7 @@ let short: Status | undefined;
 /** Read from Stellar and from the session by this browser, so nobody has to believe the operator's sums. Which hub it is the session says
  * itself, so its address stands there, to compare with the one that the operator has made known. */
 async function money() {
-  if (!status) return;
+  if (!status || stands) return;
   const of = status, at = Date.now(), before = stops;
   try {
     client ??= await connect(`${GATEWAY}/rpc?background`, { timeoutMs: ANSWER_MS });
@@ -244,4 +245,7 @@ const checks = [() => price("btc", "BTC/USD"), () => price("xlm", "XLM/USD"), mo
 void watchChange(document.getElementById("keys")!, onSession);
 for (const check of checks) void begun.then(() => often(check));
 setInterval(drawMoney, 1000);
-document.addEventListener("visibilitychange", () => (since = Date.now()));
+document.addEventListener("visibilitychange", () => {
+  since = Date.now();
+  drawMoney();
+});

@@ -34,7 +34,7 @@ test("what the status page says of the money is never older than half a minute",
   // This one can stand still while the computer sleeps.
   t.mock.method(performance, "now", () => 0);
 
-  let looks!: () => void, ledger!: (closed?: object) => void;
+  let looks!: () => void, ledger!: (closed?: object, stands?: boolean) => void;
   let hears!: (session?: object, crowded?: boolean) => void;
   /** What a reading ends with, and how long it takes. */
   let [held, owed, takes, fails] = [100n, 90n, 0, false];
@@ -124,18 +124,35 @@ test("what the status page says of the money is never older than half a minute",
   await after(10);
   assert.deepEqual(shown(), good);
 
-  // Stellar's server answers, but has had no new ledger for a while.
+  // One answer that is missed takes nothing away.
   ledger({ sequence: 1 });
-  ledger();
+  ledger(undefined, false);
+  assert.deepEqual(shown(), good);
+  await after(20);
+  assert.deepEqual(shown(), good);
+
+  // Stellar's server answers, but has had no new ledger for a while.
+  ledger(undefined, true);
   assert.deepEqual(shown(), unread);
-  await after(60);
+  await after(30);
+  ledger(undefined, false);
+  await after(30);
   assert.deepEqual(shown(), unread);
-  // What was asked for before it went on is still of the old one.
+  // What was asked for before it went on is still of the old one,
   takes = 8000;
   await after(6);
-  ledger();
   ledger({ sequence: 2 });
-  await after(7);
+  for (let i = 0; i < 7; i++) {
+    await after(1);
+    assert.deepEqual(shown(), unread);
+  }
+  // also if it stood still only while that was read.
+  await after(12);
+  assert.deepEqual(shown(), good);
+  await after(3);
+  ledger(undefined, true);
+  ledger({ sequence: 3 });
+  await after(4);
   assert.deepEqual(shown(), unread);
   takes = 0;
   await after(12);
@@ -147,7 +164,6 @@ test("what the status page says of the money is never older than half a minute",
   assert.deepEqual(shown(), unread);
   (globalThis.document as { hidden: boolean }).hidden = false;
   looks();
-  await after(1);
   assert.deepEqual(shown(), ["", "Asking", unread[2]], "nobody has tried to read it yet");
   await after(6);
   assert.deepEqual(shown(), good);

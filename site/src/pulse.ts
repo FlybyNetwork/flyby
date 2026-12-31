@@ -38,7 +38,7 @@ type Listener<T> = (value: T | undefined, crowded?: boolean) => void;
 export const way = new Way();
 document.addEventListener("visibilitychange", () => document.hidden && way.forget());
 const sessions = new Set<Listener<Session>>();
-const ledgers = new Set<Listener<Ledger>>();
+const ledgers = new Set<Parameters<typeof onLedger>[0]>();
 let readings: Reading[] = [];
 let latest: Session | undefined;
 let every = 2000;
@@ -54,8 +54,8 @@ export function onSession(take: Listener<Session>, everyMs = 2000) {
   }
 }
 
-/** Follows Stellar's ledgers, asking the Stellar node itself. `undefined` means it does not answer, or stands still. */
-export function onLedger(take: Listener<Ledger>) {
+/** Follows Stellar's ledgers, asking the Stellar node itself. `undefined` means it does not answer, or `stands` still. */
+export function onLedger(take: (value: Ledger | undefined, stands?: boolean) => void) {
   ledgers.add(take);
   if (ledgers.size === 1) void readLedgers();
 }
@@ -167,6 +167,7 @@ async function readLedgers() {
       await wait(200);
       continue;
     }
+    let stands = false;
     try {
       const answer = await fetch(rpcUrl, {
         method: "POST",
@@ -177,6 +178,8 @@ async function readLedgers() {
       const { result } = (await answer.json()) as {
         result: { latestLedger: number; latestLedgerCloseTime: string };
       };
+      // It gives an error instead once its newest ledger is over 30 seconds old, also to a page that was opened only then.
+      stands = answer.ok && !result;
       const [sequence, time] = [result.latestLedger, Number(result.latestLedgerCloseTime) * 1000];
       // The two clocks differ, and an answer cannot come before the ledger it names.
       skew = Math.min(skew, performance.now() - time);
@@ -185,7 +188,10 @@ async function readLedgers() {
         closes.push({ sequence, time });
         if (closes.length > GAPS) closes.shift();
         movedAt = performance.now();
-      } else if (performance.now() - movedAt > STOPPED_MS) throw new Error("No new ledgers");
+      } else if (performance.now() - movedAt > STOPPED_MS) {
+        stands = true;
+        throw new Error("No new ledgers");
+      }
       if (told !== sequence) {
         told = sequence;
         const first = closes[0]!;
@@ -194,7 +200,7 @@ async function readLedgers() {
       }
     } catch {
       told = undefined;
-      for (const take of ledgers) take(undefined);
+      for (const take of ledgers) take(undefined, stands);
     }
     await wait(1000);
   }
