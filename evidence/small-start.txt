@@ -1,0 +1,230 @@
+Two first starts with only some of the apps, one of each, from a fresh clone and with empty caches:
+
+                                     npm start -- --apps site,tapline    site,tapline,exchange
+ until every page answered           101 s                               100 s
+ memory in use two minutes later     1,862 MB                            2,145 MB
+ the most, with the disk's cache     3,760 MB                            4,108 MB
+
+On a PC with 6 threads of an AMD Ryzen 7 9850X3D and 8 GB of memory, Linux under WSL2, with nothing else running on it, 31 December 2026.
+
+The steps are those of evidence/first-start.sh, with this command in place of npm start. The clone came from a file on the same PC. Two things
+were added: a count of the test accounts that friendbot filled, and at the end the memory of the whole container and its largest programs, in kB.
+This is all that was printed. The first two lines are the commit and the PC's memory in MB.
+
+commit f78807b52d5278c003b53d652299bbff3c311fe3 from a bundle
+Mem:           22016         833       18406           2        3093       21182
+######## npm start -- --apps site,tapline
+== The engine is downloaded. 2026-12-31 09:06 UTC, AMD Ryzen 7 9850X3D 8-Core Processor, 6 of 16 threads and 8 GB of memory, load 0.84
+Ubuntu 24.04.5 LTS, Node v24.24.0, npm 11.21.3, git, curl, a C compiler and libdbus. A new user with an empty home folder
+
+$ git clone /flyby.bundle flyby
+    0 s | Cloning into 'flyby'...
+= 1 s
+
+Commit f78807b5 of 2026-12-31 07:56:15 +0000
+
+$ npm start -- --apps site,tapline
+    1 s | 
+    1 s | > flyby@0.1.1 prestart
+    1 s | > node old-node.cjs
+    1 s | 
+    1 s | 
+    1 s | > flyby@0.1.1 start
+    1 s | > node start.ts --apps site,tapline
+    1 s | 
+    3 s | npm warn deprecated @ledgerhq/hw-transport-webusb@6.29.12: This package is no longer maintained. Use @ledgerhq/device-transport-kit-web-hid instead.
+    3 s | npm warn deprecated @ledgerhq/errors@6.37.0: This package is no longer maintained and will not receive updates. Published versions remain available.
+    3 s | npm warn deprecated @stellar/freighter-api@6.0.0: @stellar/freighter-api is deprecated. Use @stellar/varial-sdk for new features. Bug fixes continue for now.
+   11 s | 
+   11 s | added 222 packages, and audited 241 packages in 10s
+   11 s | 
+   11 s | 48 packages are looking for funding
+   11 s |   run `npm fund` for details
+   11 s | 
+   11 s | found 0 vulnerabilities
+   11 s | Fetching Thruput's engine with our patches (28 MB, once). They're in engine-patches. `npm start -- --release` takes Thruput's own release.
+   13 s | The engine is thruput 0.49.1 (commit e68283df) flyby.3 with hog-devnode 0.1.38-rc.2, from /home/new/flyby/.tools/engine-8384e0c671a1. It has our patches. `npm start -- --release` takes Thruput's own release.
+   13 s | Opening a session on testnet
+   63 s | flyby: 2026-12-31T09:08:28.674Z {"kind":"credited","arrival":"1","player":"6JwYMzHjTsxTqyiU7f1Wz1gGsVxQePia4H5CZFfJwkEc","token":"CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC","amount":"90000000000"}
+   68 s | flyby: 2026-12-31T09:08:33.473Z {"kind":"credited","arrival":"2","player":"6JwYMzHjTsxTqyiU7f1Wz1gGsVxQePia4H5CZFfJwkEc","token":"CBLUJ5A765SST7YB2QXNXB33UXLMER6INN7DOZM32LRO2YOIF3THUMBX","amount":"10000000000000"}
+   78 s | flyby: 2026-12-31T09:08:43.646Z {"kind":"credited","arrival":"3","player":"6JwYMzHjTsxTqyiU7f1Wz1gGsVxQePia4H5CZFfJwkEc","token":"CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC","amount":"90000000000"}
+   79 s | flyby: 2026-12-31T09:08:44.943Z {"kind":"warning","why":"This system does not tell how full the engine's memory is, so the session does not slow down for it"}
+   79 s | flyby: 2026-12-31T09:08:44.963Z {"kind":"ready","gateway":"http://127.0.0.1:8787","network":"testnet"}
+   80 s | Deploying flyby_counter to the session and Stellar, which takes about 20 seconds
+   80 s | tapline: 2026-12-31T09:08:45.657Z {"kind":"deployed","app":"3rGMsma57oMrdiKYqZyf1gXerPiVE3TuZVGoDJa6Doft","market":"btc"}
+   81 s | tapline: 2026-12-31T09:08:46.343Z {"kind":"stocked","pool":40000,"market":"btc"}
+   81 s | flyby: 2026-12-31T09:08:46.458Z {"kind":"note","why":"BTC/USD got no price for 738 ms from 2026-12-31T09:08:45.456Z: its source had none for 699 ms (Too few exchanges say what USDT is worth, or they are too far apart)"}
+   81 s | flyby: 2026-12-31T09:08:46.459Z {"kind":"note","why":"XLM/USD got no price for 989 ms from 2026-12-31T09:08:45.456Z: its source had none for 986 ms (Too few exchanges say what USDT is worth, or they are too far apart; Too few exchanges are heard)"}
+   81 s | tapline: 2026-12-31T09:08:46.789Z {"kind":"deployed","app":"FqTNxGPBg2T63dPHdw9vLqqSPrap1dhXbTBaKYn9BXVX","market":"xlm"}
+   82 s | tapline: 2026-12-31T09:08:47.422Z {"kind":"stocked","pool":40000,"market":"xlm"}
+   82 s | tapline: 2026-12-31T09:08:47.627Z {"kind":"ready","apps":["3rGMsma57oMrdiKYqZyf1gXerPiVE3TuZVGoDJa6Doft","FqTNxGPBg2T63dPHdw9vLqqSPrap1dhXbTBaKYn9BXVX"]}
+   82 s | tapline page: 
+   82 s | tapline page:   VITE v8.4.5  ready in 149 ms
+   82 s | tapline page: 
+   82 s | tapline page:   ➜  Local:   http://127.0.0.1:5173/
+   99 s | Contracts: CCL5CEKF243V3VEGKRLBWLYW3DDE4APINM4EE4FXWFX3EMB7AQDHS3XV on Stellar, 21bVbTcDnxPPMmm4UKL1zZtZHivq3CRmUdaj3mNB7cku on the session
+   99 s | flyby page: 
+   99 s | flyby page:   VITE v8.4.5  ready in 165 ms
+   99 s | flyby page: 
+   99 s | 
+   99 s | Flyby       http://localhost:5172
+   99 s | Tapline     http://localhost:5173
+   99 s | Gateway     http://127.0.0.1:8787/status
+   99 s | Ctrl-C stops everything.
+   99 s | flyby page:   ➜  Local:   http://127.0.0.1:5172/
+        | http://localhost:5172/fly/ answers
+        | http://localhost:5172 answers
+        | http://localhost:5173 answers
+        | http://127.0.0.1:8787/status answers
+= 100 s
+
+101 s from the clone until every page answered
+
+Friendbot: 18 accounts, 18 requests by now. Each account gets 10,000 test XLM
+  102 s | flyby: 2026-12-31T09:09:08.170Z {"kind":"arrived","arrival":"4"}
+  108 s | flyby: 2026-12-31T09:09:13.528Z {"kind":"committed","app":"CCJT7SRTC7A77JIU5B4R5FR3SQFPS25IUTYUMW7EIWZ5L3KZP6RQ5L5P","bundle":{"app":"CCJT7SRTC7A77JIU5B4R5FR3SQFPS25IUTYUMW7EIWZ5L3KZP6RQ5L5P","actions":[],"commits":[{"key":"xzj8WoP8","delegation":"4","number":"1","state":{"type":"Buffer","data":[0,0,4,162,198,33,248,167,0,0,0,0,107,54,27,182,0,0,4,162,197,124,50,177,0,0,4,163,172,207,222,169,0,0,0,0,107,54,27,158,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,166,1,144,0,0,0,0,107,54,27,182,0,0,0,0,0,166,1,61,0,0,0,0,0,166,26,230,0,0,0,0,107,54,27,158,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]},"release":false,"after":"0"}]},"hash":"b2d8121b158131b086177887604d3e05ee8ab63856bc484e93f8349f6d43bc09"}
+  108 s | flyby: 2026-12-31T09:09:13.607Z {"kind":"arrived","arrival":"5"}
+  108 s | tapline: 2026-12-31T09:09:13.729Z {"kind":"kept","home":"CCPW5PUY3SHTL76GAFTHFCLFYB4AGXWSW3CP6ERWIWK27TV4PMTSE7GU","market":"btc"}
+  113 s | flyby: 2026-12-31T09:09:18.392Z {"kind":"arrived","arrival":"6"}
+  113 s | tapline: 2026-12-31T09:09:18.410Z {"kind":"kept","home":"CBHVL53WYA66T5LKTNOFIM36FCNGOEXJJBBWESZCAAQHLPUMQLIVLT43","market":"xlm"}
+  113 s | flyby: 2026-12-31T09:09:18.474Z {"kind":"committed","app":"CCPW5PUY3SHTL76GAFTHFCLFYB4AGXWSW3CP6ERWIWK27TV4PMTSE7GU","bundle":{"app":"CCPW5PUY3SHTL76GAFTHFCLFYB4AGXWSW3CP6ERWIWK27TV4PMTSE7GU","actions":[{"delegation":"5","number":"1556086784","contract":"CCPW5PUY3SHTL76GAFTHFCLFYB4AGXWSW3CP6ERWIWK27TV4PMTSE7GU","data":"11111111111111111111111111111111111111111111111111111111111Ne6hhgBygETpyHsRHfSYUQ4LuzBwF8btoRVJd3DzePCk8v1sAaSpLB1KGwwfemx63MVeXVYYdrbS7svnt5SD4czaRcZDJNie8KNdDHaGuyuZ7gcZsxyFLqE47bXKQLp"}],"commits":[{"key":"zyvUXUjc","delegation":"5","number":"1","state":{"type":"Buffer","data":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,93,33,219,160,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,107,54,27,157,0,0,0,0,107,54,27,65,0,0,0,0,107,54,27,185,214,232,174,133,25,168,65,236,224,69,193,179,202,240,219,222,98,6,119,21,35,250,30,36,181,229,103,22,201,75,152,177,0,0,4,162,197,48,74,198,0,0,4,163,172,207,222,169]},"release":false,"after":"0"}]},"hash":"633ec13399c471bf3f3c63cc70966568308685ec26040ecec18c028284cf63c1"}
+  117 s | flyby: 2026-12-31T09:09:23.195Z {"kind":"committed","app":"CBHVL53WYA66T5LKTNOFIM36FCNGOEXJJBBWESZCAAQHLPUMQLIVLT43","bundle":{"app":"CBHVL53WYA66T5LKTNOFIM36FCNGOEXJJBBWESZCAAQHLPUMQLIVLT43","actions":[{"delegation":"6","number":"1660944384","contract":"CBHVL53WYA66T5LKTNOFIM36FCNGOEXJJBBWESZCAAQHLPUMQLIVLT43","data":"11111111111111111111111111111111111111111111111111111111111Ne6hhgBygETpyHsRHfSYUQ4LuzBwF8btoRVJd3E5mF2gU7vJEoJdygqoWWMPyGgAPs2e4hAP6zoRe8WnTvbbhT8rHKzv4T2N1gAXQPtQME5w8Tb23zioQnaJxWuESpM"}],"commits":[{"key":"zyvUXUjc","delegation":"6","number":"1","state":{"type":"Buffer","data":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,93,33,219,160,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,107,54,27,158,0,0,0,0,107,54,27,70,0,0,0,0,107,54,27,190,54,95,121,77,138,154,132,196,36,85,73,201,116,67,106,126,248,41,154,119,42,61,251,70,120,15,137,254,232,39,110,119,0,0,0,0,0,165,251,249,0,0,0,0,0,166,26,230]},"release":false,"after":"0"}]},"hash":"2495c19d79186f397c1cea71e2c7946e6b1b01bf8ea51790941bfd922350e08b"}
+  129 s | Oracle: 1,000 XLM are worth 108.814408 dollars to CBUEWHTGYODJFZSIXMB7CPFLJV2556MT4MTGPOC454G4BR4APBSGWFMO
+  129 s | Oracle: CCJT7SRTC7A77JIU5B4R5FR3SQFPS25IUTYUMW7EIWZ5L3KZP6RQ5L5P on Stellar, 3ybax5QZNWovaXyD3zX22UHitihhJsKivtxawQjNYHV6 on the session
+  130 s | Oracle: CCJT7SRTC7A77JIU5B4R5FR3SQFPS25IUTYUMW7EIWZ5L3KZP6RQ5L5P on Stellar, 3ybax5QZNWovaXyD3zX22UHitihhJsKivtxawQjNYHV6 on the session
+  132 s | flyby: 2026-12-31T09:09:38.104Z {"kind":"credited","arrival":"7","player":"6JwYMzHjTsxTqyiU7f1Wz1gGsVxQePia4H5CZFfJwkEc","token":"CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC","amount":"450000000000"}
+  153 s | flyby: 2026-12-31T09:09:58.558Z {"kind":"committed","app":"CCJT7SRTC7A77JIU5B4R5FR3SQFPS25IUTYUMW7EIWZ5L3KZP6RQ5L5P","bundle":{"app":"CCJT7SRTC7A77JIU5B4R5FR3SQFPS25IUTYUMW7EIWZ5L3KZP6RQ5L5P","actions":[],"commits":[{"key":"xzj8WoP8","delegation":"4","number":"2","state":{"type":"Buffer","data":[0,0,4,162,198,78,231,137,0,0,0,0,107,54,27,228,0,0,4,162,141,43,8,65,0,0,4,163,172,207,222,169,0,0,0,0,107,54,27,158,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,166,3,72,0,0,0,0,107,54,27,228,0,0,0,0,0,165,236,203,0,0,0,0,0,166,26,230,0,0,0,0,107,54,27,158,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]},"release":false,"after":"1"}]},"hash":"f6f19d1ea347f55dbbc6d3b7f8f123463dd5534f06254d849cd2d1a70a2c24b6"}
+  178 s | flyby: 2026-12-31T09:10:23.507Z {"kind":"credited","arrival":"8","player":"6JwYMzHjTsxTqyiU7f1Wz1gGsVxQePia4H5CZFfJwkEc","token":"CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC","amount":"450000000000"}
+  202 s | flyby: 2026-12-31T09:10:48.234Z {"kind":"committed","app":"CCJT7SRTC7A77JIU5B4R5FR3SQFPS25IUTYUMW7EIWZ5L3KZP6RQ5L5P","bundle":{"app":"CCJT7SRTC7A77JIU5B4R5FR3SQFPS25IUTYUMW7EIWZ5L3KZP6RQ5L5P","actions":[],"commits":[{"key":"xzj8WoP8","delegation":"4","number":"3","state":{"type":"Buffer","data":[0,0,4,162,237,104,232,202,0,0,0,0,107,54,28,18,0,0,4,162,141,43,8,65,0,0,4,163,44,186,59,176,0,0,0,0,107,54,27,175,0,0,4,162,198,78,231,137,0,0,0,0,107,54,27,228,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,165,240,61,0,0,0,0,107,54,28,18,0,0,0,0,0,165,236,203,0,0,0,0,0,166,4,56,0,0,0,0,107,54,27,175,0,0,0,0,0,166,3,72,0,0,0,0,107,54,27,228,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]},"release":false,"after":"2"}]},"hash":"2b0034dabb6bc12993ba00fb0bf61f9ecba1372caf52fd144243360c15edcd55"}
+Friendbot: 29 accounts, 29 requests two minutes later. Each account gets 10,000 test XLM
+Memory: 1862 MB in use without the disk's cache, at most 3760 MB with it
+1066448 /home/new/flyby/.tools/engine-8384e0c671a1/hog-devnode --listen-host 127.0.0.1 --scheduler-port 0 --readiness stdout --bootstrap-manifest /tmp
+363264 /usr/local/bin/node --import data:text/javascript,import%20%7B%20isMainThread%20%7D%20from%20%22node%3Aworker_threads%22%3Bif%20(isMainThread)%
+184876 /usr/local/bin/node --import data:text/javascript,import%20%7B%20isMainThread%20%7D%20from%20%22node%3Aworker_threads%22%3Bif%20(isMainThread)%
+180260 /usr/local/bin/node --import data:text/javascript,import%20%7B%20isMainThread%20%7D%20from%20%22node%3Aworker_threads%22%3Bif%20(isMainThread)%
+178504 node start.ts --apps site,tapline
+174316 /usr/local/bin/node --import data:text/javascript,import%20%7B%20isMainThread%20%7D%20from%20%22node%3Aworker_threads%22%3Bif%20(isMainThread)%
+82708 npm start --apps site,tapline
+21860 /home/new/flyby/.tools/engine-8384e0c671a1/thruput --no-ui --non-interactive node --hog-devnode-binary /home/new/flyby/.tools/engine-8384e0c671a
+ 3584 ps -eo rss=,args= --sort=-rss
+ 3456 bash /steps.sh downloaded /flyby.bundle
+ 2224 bash /steps.sh downloaded /flyby.bundle
+ 1840 bash /steps.sh downloaded /flyby.bundle
+ 1664 sh -c node start.ts --apps site,tapline
+ 1536 tail -n +1 -f /home/new/start.log
+
+######## npm start -- --apps site,tapline,exchange
+== The engine is downloaded. 2026-12-31 09:11 UTC, AMD Ryzen 7 9850X3D 8-Core Processor, 6 of 16 threads and 8 GB of memory, load 0.76
+Ubuntu 24.04.5 LTS, Node v24.24.0, npm 11.21.3, git, curl, a C compiler and libdbus. A new user with an empty home folder
+
+$ git clone /flyby.bundle flyby
+    0 s | Cloning into 'flyby'...
+= 1 s
+
+Commit f78807b5 of 2026-12-31 07:56:15 +0000
+
+$ npm start -- --apps site,tapline,exchange
+    1 s | 
+    1 s | > flyby@0.1.1 prestart
+    1 s | > node old-node.cjs
+    1 s | 
+    1 s | 
+    1 s | > flyby@0.1.1 start
+    1 s | > node start.ts --apps site,tapline,exchange
+    1 s | 
+    3 s | npm warn deprecated @ledgerhq/errors@6.37.0: This package is no longer maintained and will not receive updates. Published versions remain available.
+    3 s | npm warn deprecated @ledgerhq/hw-transport-webusb@6.29.12: This package is no longer maintained. Use @ledgerhq/device-transport-kit-web-hid instead.
+    3 s | npm warn deprecated @stellar/freighter-api@6.0.0: @stellar/freighter-api is deprecated. Use @stellar/varial-sdk for new features. Bug fixes continue for now.
+   11 s | 
+   11 s | added 222 packages, and audited 241 packages in 10s
+   11 s | 
+   11 s | 48 packages are looking for funding
+   11 s |   run `npm fund` for details
+   11 s | 
+   11 s | found 0 vulnerabilities
+   11 s | Fetching Thruput's engine with our patches (28 MB, once). They're in engine-patches. `npm start -- --release` takes Thruput's own release.
+   13 s | The engine is thruput 0.49.1 (commit e68283df) flyby.3 with hog-devnode 0.1.38-rc.2, from /home/new/flyby/.tools/engine-8384e0c671a1. It has our patches. `npm start -- --release` takes Thruput's own release.
+   13 s | Opening a session on testnet
+   61 s | flyby: 2026-12-31T09:12:43.544Z {"kind":"credited","arrival":"1","player":"BsCSFV6jFQBr4QAikP75wbSZQhi6LbLBFjs8Lgc5kt9c","token":"CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC","amount":"90000000000"}
+   66 s | flyby: 2026-12-31T09:12:48.342Z {"kind":"credited","arrival":"2","player":"BsCSFV6jFQBr4QAikP75wbSZQhi6LbLBFjs8Lgc5kt9c","token":"CAJH4OHEYUSAZDDIFRGBBQIYOAQFSQEV54LH5FIPHJZTP5CWMAKLCUIN","amount":"10000000000000"}
+   76 s | flyby: 2026-12-31T09:12:58.515Z {"kind":"credited","arrival":"3","player":"BsCSFV6jFQBr4QAikP75wbSZQhi6LbLBFjs8Lgc5kt9c","token":"CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC","amount":"90000000000"}
+   78 s | flyby: 2026-12-31T09:13:00.047Z {"kind":"warning","why":"This system does not tell how full the engine's memory is, so the session does not slow down for it"}
+   78 s | flyby: 2026-12-31T09:13:00.064Z {"kind":"ready","gateway":"http://127.0.0.1:8787","network":"testnet"}
+   79 s | Deploying flyby_counter to the session and Stellar, which takes about 20 seconds
+   79 s | tapline: 2026-12-31T09:13:00.854Z {"kind":"deployed","app":"D6UBq5i2cFiaU5jjVkNyNGqBZPLc73o6gWvGAgbMPAay","market":"btc"}
+   79 s | tapline: 2026-12-31T09:13:01.547Z {"kind":"stocked","pool":40000,"market":"btc"}
+   80 s | flyby: 2026-12-31T09:13:01.561Z {"kind":"note","why":"BTC/USD got no price for 837 ms from 2026-12-31T09:13:00.559Z: its source had none for 817 ms (Too few exchanges say what USDT is worth, or they are too far apart)"}
+   80 s | flyby: 2026-12-31T09:13:01.562Z {"kind":"note","why":"XLM/USD got no price for 980 ms from 2026-12-31T09:13:00.560Z: its source had none for 966 ms (Too few exchanges say what USDT is worth, or they are too far apart; Too few exchanges are heard)"}
+   80 s | tapline: 2026-12-31T09:13:01.983Z {"kind":"deployed","app":"3ySMqM17wXJzxzwTzEg7UvKkKKWVmLS77waBHJSZ3szQ","market":"xlm"}
+   81 s | tapline: 2026-12-31T09:13:02.617Z {"kind":"stocked","pool":40000,"market":"xlm"}
+   81 s | tapline: 2026-12-31T09:13:02.806Z {"kind":"ready","apps":["D6UBq5i2cFiaU5jjVkNyNGqBZPLc73o6gWvGAgbMPAay","3ySMqM17wXJzxzwTzEg7UvKkKKWVmLS77waBHJSZ3szQ"]}
+   81 s | tapline page: 
+   81 s | tapline page:   VITE v8.4.5  ready in 152 ms
+   81 s | tapline page: 
+   81 s | tapline page:   ➜  Local:   http://127.0.0.1:5173/
+   92 s | exchange: 2026-12-31T09:13:14.172Z {"kind":"deployed","app":"EzfTrTyYZGEHZJG6qpyhZhER4WbE9bSssBhZgs33nUBa"}
+   92 s | exchange: 2026-12-31T09:13:14.366Z {"kind":"ready","app":"EzfTrTyYZGEHZJG6qpyhZhER4WbE9bSssBhZgs33nUBa","maker":"GeBv8YVm1HSUgRwuvarFvqn5oMq8zEjXErrwn2AR51zw"}
+   92 s | exchange page: 
+   92 s | exchange page:   VITE v8.4.5  ready in 131 ms
+   92 s | exchange page: 
+   92 s | exchange page:   ➜  Local:   http://127.0.0.1:5175/
+   93 s | exchange: 2026-12-31T09:13:14.651Z {"kind":"restocking"}
+   98 s | Contracts: CBDOAHC27DZZ2O2LSS2BLRU52WV4QKXREA534QQK2STCZZADOM27AD5B on Stellar, 5Sy7M1xKHa6KuYjiGsqFbVD1Hya3ir9Ww1WpCB5RguQe on the session
+   98 s | flyby page: 
+   98 s | flyby page:   VITE v8.4.5  ready in 163 ms
+   98 s | flyby page: 
+   98 s | 
+   98 s | Flyby       http://localhost:5172
+   98 s | Tapline     http://localhost:5173
+   98 s | Exchange    http://localhost:5175
+   98 s | Gateway     http://127.0.0.1:8787/status
+   98 s | Ctrl-C stops everything.
+   98 s | flyby page:   ➜  Local:   http://127.0.0.1:5172/
+        | http://localhost:5172/fly/ answers
+        | http://localhost:5172 answers
+        | http://localhost:5173 answers
+        | http://localhost:5175 answers
+        | http://127.0.0.1:8787/status answers
+= 99 s
+
+100 s from the clone until every page answered
+
+Friendbot: 24 accounts, 24 requests by now. Each account gets 10,000 test XLM
+  102 s | flyby: 2026-12-31T09:13:23.636Z {"kind":"arrived","arrival":"4"}
+  102 s | flyby: 2026-12-31T09:13:23.667Z {"kind":"arrived","arrival":"5"}
+  102 s | exchange: 2026-12-31T09:13:24.176Z {"kind":"lent","home":"CCIETXX3CDZ6FO5ZWOC2QYWOALMXRAZRKDJS2TC2PQC7W4YGGZRTQPVZ"}
+  106 s | flyby: 2026-12-31T09:13:28.249Z {"kind":"committed","app":"CDWDZYGCELEVWTUQK5QFDN6LXXPIUDH2OP7GLER6UMIN7WSH5D6C2I2A","bundle":{"app":"CDWDZYGCELEVWTUQK5QFDN6LXXPIUDH2OP7GLER6UMIN7WSH5D6C2I2A","actions":[],"commits":[{"key":"xzj8WoP8","delegation":"4","number":"1","state":{"type":"Buffer","data":[0,0,4,163,209,35,50,108,0,0,0,0,107,54,28,181,0,0,4,163,125,58,160,243,0,0,4,163,230,149,120,185,0,0,0,0,107,54,28,157,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,166,17,61,0,0,0,0,107,54,28,181,0,0,0,0,0,166,2,238,0,0,0,0,0,166,19,72,0,0,0,0,107,54,28,157,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]},"release":false,"after":"0"}]},"hash":"cb867ed839616baa58945189a5231aabd5165b4380d3931eca256c61bd4a204d"}
+  106 s | flyby: 2026-12-31T09:13:28.534Z {"kind":"arrived","arrival":"6"}
+  106 s | flyby: 2026-12-31T09:13:28.547Z {"kind":"credited","arrival":"7","player":"GeBv8YVm1HSUgRwuvarFvqn5oMq8zEjXErrwn2AR51zw","token":"CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC","amount":"500000000000"}
+  107 s | exchange: 2026-12-31T09:13:28.755Z {"kind":"stocked","symbol":"XLM","hash":"a06ac7e73fed49100373da25aa29e43ca4413fccbeb421a69d7a36b3c95a6e9a"}
+  107 s | exchange: 2026-12-31T09:13:29.072Z {"kind":"quoting","price":10883.172}
+  108 s | tapline: 2026-12-31T09:13:30.383Z {"kind":"kept","home":"CBMGKNZWY7LAJVWL7ZCOCOIQ7LGKH2FKPKYKMFQWHDWHBTXKV65ZEN6Z","market":"btc"}
+  111 s | flyby: 2026-12-31T09:13:33.351Z {"kind":"arrived","arrival":"8"}
+  111 s | flyby: 2026-12-31T09:13:33.352Z {"kind":"committed","app":"CBMGKNZWY7LAJVWL7ZCOCOIQ7LGKH2FKPKYKMFQWHDWHBTXKV65ZEN6Z","bundle":{"app":"CBMGKNZWY7LAJVWL7ZCOCOIQ7LGKH2FKPKYKMFQWHDWHBTXKV65ZEN6Z","actions":[{"delegation":"6","number":"1555038208","contract":"CBMGKNZWY7LAJVWL7ZCOCOIQ7LGKH2FKPKYKMFQWHDWHBTXKV65ZEN6Z","data":"11111111111111111111111111111111111111111111111111111111111Ne6hhgBygETpyHsRHfSYUQ4LuzBwF8btoRVJd3cVoSxcaFY6h1ogFjzuLuorsRXHs622nTkmoPWK1a43Fi1BHLQFufBm4ZyvGnf2S89Z7LFEmNSJoWavEZzrRawjjK1"}],"commits":[{"key":"zyvUXUjc","delegation":"6","number":"1","state":{"type":"Buffer","data":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,93,33,219,160,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,107,54,28,156,0,0,0,0,107,54,28,66,0,0,0,0,107,54,28,186,31,171,238,116,30,158,185,170,153,0,67,188,149,78,129,209,97,63,122,110,184,139,78,144,107,174,115,21,84,24,185,64,0,0,4,163,125,58,160,243,0,0,4,164,2,182,191,12]},"release":false,"after":"0"}]},"hash":"fb0bbe94b83badeffe581a5c3ef56bf09b71e5a446311cb5319ffbb1fb057422"}
+  111 s | tapline: 2026-12-31T09:13:33.379Z {"kind":"kept","home":"CC44XS2GIV362OJ7LWDEPK6VJKBAB665GW5I4MWH6R2H3ZRVXIMXX6YM","market":"xlm"}
+  116 s | flyby: 2026-12-31T09:13:38.084Z {"kind":"committed","app":"CC44XS2GIV362OJ7LWDEPK6VJKBAB665GW5I4MWH6R2H3ZRVXIMXX6YM","bundle":{"app":"CC44XS2GIV362OJ7LWDEPK6VJKBAB665GW5I4MWH6R2H3ZRVXIMXX6YM","actions":[{"delegation":"8","number":"1621098496","contract":"CC44XS2GIV362OJ7LWDEPK6VJKBAB665GW5I4MWH6R2H3ZRVXIMXX6YM","data":"11111111111111111111111111111111111111111111111111111111111Ne6hhgBygETpyHsRHfSYUQ4LuzBwF8btoRVJd3cavJnYuTSXmERdhBD26NoVd4VJkJqhKq1kt61dbiDfHSTS1uJ2uzGCYvRnhfEu1w7xQ9LWq66QGhwkxRAxV7UD8b3"}],"commits":[{"key":"zyvUXUjc","delegation":"8","number":"1","state":{"type":"Buffer","data":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,93,33,219,160,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,107,54,28,157,0,0,0,0,107,54,28,69,0,0,0,0,107,54,28,189,84,167,119,196,4,128,112,149,36,26,145,141,134,233,81,52,34,188,202,87,133,201,33,60,29,211,237,66,70,61,106,227,0,0,0,0,0,166,2,238,0,0,0,0,0,166,29,130]},"release":false,"after":"0"}]},"hash":"d7fb9b1ddd72a7bfb8ae987dc856bba90a266800ee418ac0104f5fc93cf78c20"}
+  127 s | Oracle: 1,000 XLM are worth 108.814408 dollars to CCJA5SGF3B6ZXG62J4NRJ4NU2AY4QK6BLZAN46GCPQCHEU5FWA5R6C36
+  127 s | Oracle: CDWDZYGCELEVWTUQK5QFDN6LXXPIUDH2OP7GLER6UMIN7WSH5D6C2I2A on Stellar, 3ybT1wsdaBNVkHBqXRn3KUsdWYvy9QYU2awxprLRKcFd on the session
+  128 s | Oracle: CDWDZYGCELEVWTUQK5QFDN6LXXPIUDH2OP7GLER6UMIN7WSH5D6C2I2A on Stellar, 3ybT1wsdaBNVkHBqXRn3KUsdWYvy9QYU2awxprLRKcFd on the session
+  131 s | flyby: 2026-12-31T09:13:53.159Z {"kind":"credited","arrival":"9","player":"BsCSFV6jFQBr4QAikP75wbSZQhi6LbLBFjs8Lgc5kt9c","token":"CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC","amount":"450000000000"}
+  151 s | flyby: 2026-12-31T09:14:13.484Z {"kind":"committed","app":"CDWDZYGCELEVWTUQK5QFDN6LXXPIUDH2OP7GLER6UMIN7WSH5D6C2I2A","bundle":{"app":"CDWDZYGCELEVWTUQK5QFDN6LXXPIUDH2OP7GLER6UMIN7WSH5D6C2I2A","actions":[],"commits":[{"key":"xzj8WoP8","delegation":"4","number":"2","state":{"type":"Buffer","data":[0,0,4,164,5,7,124,32,0,0,0,0,107,54,28,227,0,0,4,163,125,58,160,243,0,0,4,164,54,160,61,228,0,0,0,0,107,54,28,157,0,0,4,163,209,35,50,108,0,0,0,0,107,54,28,181,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,166,45,116,0,0,0,0,107,54,28,227,0,0,0,0,0,166,2,238,0,0,0,0,0,166,46,29,0,0,0,0,107,54,28,157,0,0,0,0,0,166,17,61,0,0,0,0,107,54,28,181,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]},"release":false,"after":"1"}]},"hash":"7705415960c5cfc26249447244f5836efa291680defe185197d2b3dce1317529"}
+  177 s | flyby: 2026-12-31T09:14:38.585Z {"kind":"credited","arrival":"10","player":"BsCSFV6jFQBr4QAikP75wbSZQhi6LbLBFjs8Lgc5kt9c","token":"CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC","amount":"450000000000"}
+  201 s | flyby: 2026-12-31T09:15:03.184Z {"kind":"committed","app":"CDWDZYGCELEVWTUQK5QFDN6LXXPIUDH2OP7GLER6UMIN7WSH5D6C2I2A","bundle":{"app":"CDWDZYGCELEVWTUQK5QFDN6LXXPIUDH2OP7GLER6UMIN7WSH5D6C2I2A","actions":[],"commits":[{"key":"xzj8WoP8","delegation":"4","number":"3","state":{"type":"Buffer","data":[0,0,4,164,62,151,213,88,0,0,0,0,107,54,29,17,0,0,4,163,207,248,202,152,0,0,4,164,62,151,213,88,0,0,0,0,107,54,28,174,0,0,4,163,209,35,50,108,0,0,0,0,107,54,28,181,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,166,52,135,0,0,0,0,107,54,29,17,0,0,0,0,0,166,10,37,0,0,0,0,0,166,68,104,0,0,0,0,107,54,28,174,0,0,0,0,0,166,17,61,0,0,0,0,107,54,28,181,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]},"release":false,"after":"2"}]},"hash":"8bda33d969f863b85af0b9ac1ff905a8e11b573789fdd171a6ca522adaed9405"}
+Friendbot: 35 accounts, 35 requests two minutes later. Each account gets 10,000 test XLM
+Memory: 2145 MB in use without the disk's cache, at most 4108 MB with it
+1083684 /home/new/flyby/.tools/engine-8384e0c671a1/hog-devnode --listen-host 127.0.0.1 --scheduler-port 0 --readiness stdout --bootstrap-manifest /tmp
+343568 /usr/local/bin/node --import data:text/javascript,import%20%7B%20isMainThread%20%7D%20from%20%22node%3Aworker_threads%22%3Bif%20(isMainThread)%
+248384 /usr/local/bin/node --import data:text/javascript,import%20%7B%20isMainThread%20%7D%20from%20%22node%3Aworker_threads%22%3Bif%20(isMainThread)%
+181088 node start.ts --apps site,tapline,exchange
+179500 /usr/local/bin/node --import data:text/javascript,import%20%7B%20isMainThread%20%7D%20from%20%22node%3Aworker_threads%22%3Bif%20(isMainThread)%
+177892 /usr/local/bin/node --import data:text/javascript,import%20%7B%20isMainThread%20%7D%20from%20%22node%3Aworker_threads%22%3Bif%20(isMainThread)%
+177108 /usr/local/bin/node --import data:text/javascript,import%20%7B%20isMainThread%20%7D%20from%20%22node%3Aworker_threads%22%3Bif%20(isMainThread)%
+172512 /usr/local/bin/node --import data:text/javascript,import%20%7B%20isMainThread%20%7D%20from%20%22node%3Aworker_threads%22%3Bif%20(isMainThread)%
+82920 npm start --apps site,tapline,exchange
+22484 /home/new/flyby/.tools/engine-8384e0c671a1/thruput --no-ui --non-interactive node --hog-devnode-binary /home/new/flyby/.tools/engine-8384e0c671a
+ 3584 ps -eo rss=,args= --sort=-rss
+ 3456 bash /steps.sh downloaded /flyby.bundle
+ 2096 bash /steps.sh downloaded /flyby.bundle
+ 1840 bash /steps.sh downloaded /flyby.bundle
+
+exit 0
