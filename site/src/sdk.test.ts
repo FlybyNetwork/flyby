@@ -50,8 +50,8 @@ const bindings = join(root, "sdk/src/bindings");
 const names = [
   "@flyby/sdk",
   ...readdirSync(bindings).filter((file) => file.endsWith(".ts")).map((file) => `@flyby/sdk/bindings/${file}`),
-  // `offer` is for a reader of /docs/from-soroban/ to make.
-  ...readdirSync(join(bindings, "stellar")).filter((name) => name !== "offer").map((name) => `@flyby/sdk/bindings/stellar/${name}/index.js`),
+  // `offer` is for a reader of /docs/from-soroban/ to make, and `board` to copy.
+  ...readdirSync(join(bindings, "stellar")).filter((name) => !["offer", "board"].includes(name)).map((name) => `@flyby/sdk/bindings/stellar/${name}/index.js`),
 ];
 
 test("the packed SDK exports what the repository's does", async () => {
@@ -277,8 +277,8 @@ async function toSetUp(t: TestContext, name: string, says: string, { sha256 = ""
   for (const file of ["LICENSE", "THIRD-PARTY.txt"]) writeFileSync(join(packed, file), "");
   writeFileSync(join(packed, "thruput"), `#!/bin/sh\n${says}\n`, { mode: 0o755 });
   const archive = execFileSync("tar", ["-czf", "-", "-C", packed, "."]);
-  let asked = 0;
-  const server = createServer((_, res) => (asked++, res.end(archive))).listen(0, "127.0.0.1");
+  let asked = 0, isStalled = false;
+  const server = createServer((_, res) => (asked++, isStalled ? res.write("x") : res.end(archive))).listen(0, "127.0.0.1");
   await once(server, "listening");
   t.after(() => server.close());
   const file = join(project, "contracts/setup/build.ts"), code = readFileSync(file, "utf8");
@@ -290,9 +290,10 @@ async function toSetUp(t: TestContext, name: string, says: string, { sha256 = ""
   writeFileSync(join(tools, "cargo"), `#!/bin/sh
 [ "$1" = --version ] && exit
 echo "cargo $*"
-mkdir -p .tools/bin
-printf '#!/bin/sh\\necho "thruput ${THRUPUT} (test)"\\n' > .tools/bin/thruput
-chmod +x .tools/bin/thruput
+while [ "$1" != --root ]; do shift; done
+mkdir -p "$2/bin"
+printf '#!/bin/sh\\necho "thruput ${THRUPUT} (test)"\\n' > "$2/bin/thruput"
+chmod +x "$2/bin/thruput"
 `, { mode: 0o755 });
   // As with rustup, the folder's file decides which Rust it is.
   writeFileSync(join(tools, "rustc"), `#!/bin/sh\n[ -f rust-toolchain.toml ] && echo "${tools}"\n`, { mode: 0o755 });
@@ -302,7 +303,7 @@ chmod +x .tools/bin/thruput
     const [stdout, stderr, [status]] = await Promise.all([text(child.stdout), text(child.stderr), once(child, "close")]);
     return { status, stdout, stderr };
   };
-  return { project, tools, src, setUp, asked: () => asked };
+  return { project, tools, src, setUp, asked: () => asked, stall: (on = true) => { isStalled = on; } };
 }
 const DONE = "Done, and your PATH can stay as it is. Next: npm run contracts\n";
 
@@ -314,7 +315,8 @@ test("setting up fetches the compiler once, and builds it instead if asked to", 
   assert.match(execFileSync(join(project, ".tools/bin/thruput"), { encoding: "utf8" }), /flyby\.3/);
   assert.deepEqual(await setUp(), { status: 0, stdout: DONE, stderr: "" });
   assert.equal(asked(), 1);
-  assert.deepEqual((await setUp("--compile")).stdout, `cargo install thruput --version ${THRUPUT} --locked --force --root ${realpathSync(project)}/.tools\n${DONE}`);
+  const part = `${realpathSync(project)}/.tools/part-\\w{6}`;
+  assert.match((await setUp("--compile")).stdout, new RegExp(`^cargo install thruput --version ${THRUPUT} --locked --root ${part} --target-dir ${part}/target\n${DONE}$`));
   // That one is Thruput's own, and stays.
   for (const args of [[], ["--compile"]]) assert.equal((await setUp(...args)).stdout, DONE);
   assert.equal(asked(), 1);
@@ -324,7 +326,8 @@ test("a compiler that can't be fetched, isn't the right file or doesn't run here
   const right = `echo "thruput ${THRUPUT} (test) flyby.3"`;
   for (const [name, says, options, why] of [
     ["strange", `touch ran; ${right}`, { sha256: "0".repeat(64) }, "it isn't the file that this repository names: its SHA-256 is [0-9a-f]{64}"],
-    ["too-new", "echo \"thruput: /lib/libc.so.6: version 'GLIBC_2.39' not found\" >&2; exit 1", {}, "thruput: /lib/libc.so.6: version 'GLIBC_2.39' not found"],
+    ["too-new", "echo \"$0: /lib/libc.so.6: version 'GLIBC_2.39' not found\" >&2; exit 1", {}, "thruput doesn't start: thruput: /lib/libc.so.6: version 'GLIBC_2.39' not found"],
+    ["hollow", right, { tar: "exit 0" }, "spawn thruput ENOENT"],
     ["unlike", "echo thruput 0.48.0 flyby.1", {}, "it's thruput 0.48.0 flyby.1"],
     ["nowhere", right, { hasBuild: false }, "there's none for this system"],
     ["killed", right, { tar: "kill -9 $$" }, "it ended with SIGKILL"],
@@ -339,25 +342,106 @@ test("a compiler that can't be fetched, isn't the right file or doesn't run here
 });
 
 test("setting up twice at once fetches the compiler for both, and a stop leaves nothing", async (t) => {
-  const { project, setUp } = await toSetUp(t, "twice", `sleep 0.5; echo "thruput ${THRUPUT} (test) flyby.3"`);
+  const { project, tools, setUp, asked, stall } = await toSetUp(t, "twice", `sleep 0.5; echo "thruput ${THRUPUT} (test) flyby.3"`);
   for (const { status, stdout } of await Promise.all([setUp(), setUp()])) {
     assert.equal(status, 0);
     assert.doesNotMatch(stdout, /cargo/);
   }
   assert.deepEqual(readdirSync(join(project, ".tools")).sort(), ["LICENSE", "THIRD-PARTY.txt", "bin"]);
+  const start = (...options: string[]) => spawn(process.execPath, [...options, "contracts/setup/setup.ts"], { cwd: project, env: { PATH: `${tools}:/usr/bin:/bin` } });
+  // A stop of one leaves the other's folder alone.
+  writeFileSync(join(tools, "tar"), `#!/bin/sh\nwhile [ ! -f "${tools}/go" ] && [ "$n" != 300 ]; do n=$((n + 1)); sleep 0.1; done\nPATH=/usr/bin:/bin exec tar "$@"\n`, { mode: 0o755 });
   rmSync(join(project, ".tools"), { recursive: true });
-  const child = spawn(process.execPath, ["contracts/setup/setup.ts"], { cwd: project, env: { PATH: `${join(at, "twice-tools")}:/usr/bin:/bin` } });
-  const ended = once(child, "close");
-  await once(child.stdout, "data");
-  await until(20, async () => readdirSync(join(project, ".tools")).some((name) => name.startsWith("part-")));
-  child.kill("SIGINT");
-  assert.deepEqual(await ended, [1, null]);
-  assert.deepEqual(readdirSync(join(project, ".tools")), ["bin"]);
+  const parts = () => existsSync(join(project, ".tools")) ? readdirSync(join(project, ".tools")).filter((name) => name.startsWith("part-")) : [];
+  const [stopped, other] = [start(), start()], [stops, ends, says] = [once(stopped, "close"), once(other, "close"), text(other.stdout)];
+  await until(20, async () => parts().length === 2);
+  stopped.kill("SIGINT");
+  assert.deepEqual(await stops, [1, null]);
+  assert.equal(parts().length, 1);
+  writeFileSync(join(tools, "go"), "");
+  assert.deepEqual(await ends, [0, null]);
+  assert.doesNotMatch(await says, /cargo/);
+  assert.deepEqual(readdirSync(join(project, ".tools")).sort(), ["LICENSE", "THIRD-PARTY.txt", "bin"]);
+  // It writes for as long as nobody stops it, within reason.
+  writeFileSync(join(tools, "tar"), "#!/bin/sh\nwhile [ \"$n\" != 50000 ]; do n=$((n + 1)); : > $n; done\n", { mode: 0o755 });
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT"] as const) {
+    rmSync(join(project, ".tools"), { recursive: true });
+    const child = start(), ended = once(child, "close");
+    await until(20, async () => existsSync(join(project, ".tools")) && readdirSync(join(project, ".tools"), { recursive: true }).length > 100);
+    child.kill(signal);
+    assert.deepEqual(await ended, [1, null]);
+    assert.deepEqual(readdirSync(join(project, ".tools")), ["bin"], signal);
+  }
+  rmSync(join(tools, "tar"));
+  // One that comes while the folder is cleared.
+  const late = `import fs from "node:fs"; import { syncBuiltinESMExports } from "node:module";
+    const { rmSync } = fs; fs.rmSync = (...all) => { process.kill(process.pid, "SIGINT"); rmSync(...all); }; syncBuiltinESMExports();`;
+  const lateStart = () => start("--import", `data:text/javascript,${encodeURIComponent(late)}`);
+  assert.deepEqual(await once(lateStart(), "close"), [1, null]);
+  // Nor does cargo build then, if the compiler is no good.
+  writeFileSync(join(tools, "tar"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  writeFileSync(join(tools, "cargo"), readFileSync(join(tools, "cargo"), "utf8").replace("mkdir", "sleep 1\nmkdir"));
+  rmSync(join(project, ".tools"), { recursive: true });
+  const none = lateStart();
+  assert.deepEqual([await once(none, "close"), existsSync(join(project, ".tools/bin/thruput"))], [[1, null], false]);
+  // Nor if the folder can't be cleared.
+  const stuck = start("--import", `data:text/javascript,${encodeURIComponent(late.replace("rmSync(...all)", 'throw new Error("EBUSY")'))}`);
+  assert.deepEqual(await once(stuck, "close"), [1, null]);
+  assert(!existsSync(join(project, ".tools/bin/thruput")));
+  rmSync(join(tools, "tar"));
+  // One during the download, and one while the compiler is asked for its version.
+  writeFileSync(join(tools, "slow"), '#!/bin/sh\n: > "$0.asked"\nexec sleep 60\n', { mode: 0o755 });
+  writeFileSync(join(tools, "tar"), `#!/bin/sh\nexec cp "${tools}/slow" thruput\n`, { mode: 0o755 });
+  const files = () => existsSync(join(project, ".tools")) ? readdirSync(join(project, ".tools"), { recursive: true, encoding: "utf8" }) : [];
+  for (const isDownloading of [false, true]) {
+    if (isDownloading) stall();
+    rmSync(join(project, ".tools"), { recursive: true });
+    const before = asked(), child = start(), ended = once(child, "close");
+    await until(20, async () => isDownloading ? asked() > before : files().some((file) => file.endsWith(".asked")));
+    const at = Date.now();
+    child.kill("SIGINT");
+    assert.deepEqual(await ended, [1, null]);
+    assert.ok(Date.now() - at < 10_000, "it waited");
+    assert.deepEqual(readdirSync(join(project, ".tools")), ["bin"]);
+  }
+  rmSync(join(tools, "tar"));
+  stall(false);
+  // While cargo builds or rustup fetches the nightly, a stop ends that too.
+  writeFileSync(join(tools, "rustc"), "#!/bin/sh\nkill -INT $PPID\n", { mode: 0o755 });
+  const child = start(), said = text(child.stderr);
+  assert.deepEqual([await once(child, "close"), await said], [[1, null], ""]);
+});
+
+const cargo = spawnSync("sh", ["-c", "command -v cargo"], { encoding: "utf8" }).stdout.trim();
+test("a stop while cargo builds ends what it started too, and leaves nothing of the build", { skip: !cargo && "needs Rust" }, async (t) => {
+  const { project, tools } = await toSetUp(t, "halted", "", { hasBuild: false });
+  const [crate, temporary, ticks] = ["crate", "temporary", "ticks"].map((name) => join(project, name)) as [string, string, string];
+  for (const dir of [join(crate, "src"), temporary]) mkdirSync(dir, { recursive: true });
+  writeFileSync(join(crate, "Cargo.toml"), '[package]\nname = "thruput"\nversion = "1.0.0"\nedition = "2021"\n[workspace]\n');
+  writeFileSync(join(crate, "Cargo.lock"), 'version = 4\n[[package]]\nname = "thruput"\nversion = "1.0.0"\n');
+  writeFileSync(join(crate, "src/main.rs"), "fn main() {}\n");
+  writeFileSync(join(crate, "build.rs"), `fn main() { for n in 0..600 { std::fs::write(${JSON.stringify(ticks)}, format!("{} {n}", std::process::id())).unwrap(); std::thread::sleep(std::time::Duration::from_millis(100)); } }\n`);
+  // The real one, for a crate that takes a minute.
+  writeFileSync(join(tools, "cargo"), `#!/bin/sh\n[ "$1" = --version ] && exit\nshift 4\nPATH="${dirname(cargo)}:/usr/bin:/bin" exec "${cargo}" install --path "${crate}" "$@"\n`, { mode: 0o755 });
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT"] as const) {
+    const child = spawn(process.execPath, ["contracts/setup/setup.ts", "--compile"], { cwd: project, env: { PATH: `${tools}:/usr/bin:/bin`, HOME: process.env.HOME, TMPDIR: temporary } });
+    const ended = once(child, "close"), said = text(child.stderr);
+    let pid = 0;
+    await Promise.race([until(50, async () => (pid = Number(readFileSync(ticks, "utf8").split(" ")[0])) > 0), ended.then(async () => assert.fail(await said))]);
+    child.kill(signal);
+    assert.deepEqual(await ended, [1, null]);
+    // Its build ends with it, though the system may take a moment to say so.
+    const at = Date.now();
+    await until(20, async () => spawnSync("ps", ["-p", String(pid)]).status === 1);
+    assert(Date.now() - at < 10_000, "it went on");
+    assert.deepEqual([readdirSync(join(project, ".tools")), readdirSync(temporary)], [["bin"], []], signal);
+    rmSync(ticks);
+  }
 });
 
 test("setting up is done only once the compiler runs", async (t) => {
   const { tools, setUp } = await toSetUp(t, "undone", "", { hasBuild: false });
-  for (const [makes, why] of [["", ""], ["mkdir -p .tools/bin; printf '#!/bin/sh\\necho no library >&2; exit 1\\n' > .tools/bin/thruput; chmod +x .tools/bin/thruput", ": .+/thruput doesn't start: no library"]]) {
+  for (const [makes, why] of [["", ""], ["while [ \"$1\" != --root ]; do shift; done; mkdir -p \"$2/bin\"; printf '#!/bin/sh\\necho no library >&2; exit 1\\n' > \"$2/bin/thruput\"; chmod +x \"$2/bin/thruput\"", ": .+/thruput doesn't start: no library"]]) {
     writeFileSync(join(tools, "cargo"), `#!/bin/sh\n[ "$1" = --version ] && exit\n${makes}\nexit 0\n`, { mode: 0o755 });
     const { status, stdout, stderr } = await setUp();
     assert.equal(status, 1);

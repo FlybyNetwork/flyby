@@ -46,8 +46,9 @@ test("every list of the apps has all of them", () => {
   assert.deepEqual(byName("README.md", "| Contract | On Stellar | Contract | On Stellar |", "\n\n"), order, "README.md");
   assert.deepEqual(byName("evidence/README.md", "| App | Transaction |", "\n\n"), order, "evidence/README.md");
   assert.deepEqual([.../Names for <code>--apps<\/code>.*/.exec(local)![0].matchAll(/<code>(\w+)<\/code>/g)].map(([, name]) => name).filter((name) => name !== "site"), order, "docs/local");
-  const templates = order.filter((name) => existsSync(new URL(`../site/docs/templates/${name}/index.html`, import.meta.url)));
-  assert.equal(templates.length, 5);
+  // The board is no app of ours, and only there to be copied.
+  const templates = [...order, "board"].filter((name) => existsSync(new URL(`../site/docs/templates/${name}/index.html`, import.meta.url)));
+  assert.equal(templates.length, 6);
   // `ports` above is in the order of start.ts, which prints the pages and names them in an error.
   assert.deepEqual([...ports.keys()], ["site", ...order], "start.ts");
   assert.deepEqual([.../const TEMPLATES = \[(.*)\]/.exec(text("new.ts"))![1]!.matchAll(/"(\w+)"/g)].map(([, name]) => name), templates, "new.ts");
@@ -55,7 +56,7 @@ test("every list of the apps has all of them", () => {
   assert.deepEqual(found("site/docs/templates/index.html", /<tr><td><a href="\/docs\/templates\/(\w+)\/">/g), templates, "docs/templates");
   assert.deepEqual(found("site/docs/templates/index.html", /<tr><td>[^<]+<\/td><td>(\w+)<\/td>/g), templates, "docs/templates#fit");
   assert.deepEqual(found("site/public/skill.md", new RegExp(`^- \`(${templates.join("|")})\`:`, "gm")), templates, "skill.md");
-  const said = { budget: "a budget", stream: "pay by the second", auction: "sealed-bid auction", predict: "up or down", dice: "dice" } as Record<string, string>;
+  const said = { budget: "a budget", stream: "pay by the second", auction: "sealed-bid auction", predict: "up or down", dice: "dice", board: "one board for everybody" } as Record<string, string>;
   const line = /\/docs\/templates\/\): (.*)/.exec(text("site/public/llms.txt"))![1]!;
   assert.deepEqual(line.split(", ").map((one) => templates.find((name) => one.startsWith(said[name]!))), templates, "llms.txt");
   const [description] = found("site/docs/templates/index.html", /<meta name="description" content="([^"]+)"/g);
@@ -78,7 +79,7 @@ test("an app whose money live/owed.ts counts says so where it's set up, or --rep
   const counted = found("live/owed.ts", /^import \{ owes as \w+ \} from "\.\.\/apps\/(\w+)\/owes\.ts";$/gm);
   assert.deepEqual(setUp.filter((name) => /^ {2}owes,$/m.test(text(`apps/${name}/deploy.ts`))).sort(), sorted(counted));
   // The others hold none on the session. What the offer's contract on Stellar holds is asked there.
-  assert.deepEqual(setUp.filter((name) => !counted.includes(name)).sort(), ["dice", "offer", "starter"]);
+  assert.deepEqual(setUp.filter((name) => !counted.includes(name)).sort(), ["board", "dice", "offer", "starter"]);
 });
 
 test("every list of the ports has all of them", () => {
@@ -205,7 +206,7 @@ test("where an app's name was a link, the list begins with it, but not on the pa
 });
 
 test("an app made from a template has no list of ours", () => {
-  for (const app of ["starter", "dice", "auction", "predict", "budget", "stream"]) {
+  for (const app of ["starter", "dice", "auction", "predict", "budget", "stream", "board"]) {
     const html = text(`apps/${app}/index.html`);
     assert.equal(switched(html, "VITE_ADDRESS"), html, app);
     assert.doesNotMatch(html, /apps-list|data-apps/, app);

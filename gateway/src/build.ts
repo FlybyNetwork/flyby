@@ -43,17 +43,22 @@ const read = (file: string) => {
   }
 };
 
-/** What a command says. It's in a group of its own, as a Ctrl-C is for this program to hear, and it ends with this program. */
+/** What a command says. It's in a group of its own, as a Ctrl-C is for this program to hear, and it ends with this program. Once `signal` stops it, it has ended when this throws. */
 export async function ask(command: string, args: string[], { cwd, input, signal }: { cwd?: string; input?: Uint8Array; signal?: AbortSignal } = {}) {
-  const child = spawn(command, args, { cwd, signal, detached: true, stdio: "pipe" });
+  const child = spawn(command, args, { cwd, signal, killSignal: "SIGKILL", detached: true, stdio: "pipe" });
+  const ended = new Promise((done) => child.once("exit", done));
   const end = () => void child.kill("SIGKILL");
-  process.once("exit", end);
+  // Before those who clear its folder.
+  process.prependOnceListener("exit", end);
   // It may end before it has read all.
   child.stdin.on("error", () => {}).end(input);
   try {
     const [said, wrong, [code, by]] = await Promise.all([text(child.stdout), text(child.stderr), once(child, "close")]);
     if (code !== 0) throw new Error(wrong.trim() || `it ended with ${code ?? by}`);
     return said;
+  } catch (e) {
+    if (signal?.aborted && child.pid) await ended;
+    throw e;
   } finally {
     process.off("exit", end);
   }
@@ -65,7 +70,7 @@ export const onPath = () => (process.env.PATH ?? "").split(delimiter).filter(Boo
 /** Says of an engine's program that is there that it doesn't start, and why. */
 export class Stuck extends Error {}
 /** What an engine's program says of its version. Asked twice if need be, as a full computer may end one that is sound. */
-export const versionOf = (file: string, cwd?: string) => ask(file, ["--version"], { cwd }).catch(() => ask(file, ["--version"], { cwd })).catch((e) => {
+export const versionOf = (file: string, cwd?: string, signal?: AbortSignal) => ask(file, ["--version"], { cwd, signal }).catch(() => ask(file, ["--version"], { cwd, signal })).catch((e) => {
   const isThere = e.code !== "ENOENT" || ["/", ...onPath()].some((dir) => existsSync(resolve(dir, file)));
   throw isThere ? new Stuck(`${file} doesn't start: ${e.code === "ENOENT" ? "its loader or a library is missing" : e.message}`) : e;
 });

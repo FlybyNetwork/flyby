@@ -26,7 +26,7 @@ test("a new app imports its own bindings, in whatever order the template lists t
 });
 
 test("no template keeps a name that its copy's bindings do not have", () => {
-  for (const from of ["dice", "auction", "predict", "budget", "stream"]) {
+  for (const from of ["dice", "auction", "predict", "budget", "stream", "board"]) {
     const src = new URL(`./${from}/src/`, import.meta.url);
     const files = readdirSync(src).filter((file) => file.endsWith(".ts") && file !== `${from}.ts`);
     const lists = files.flatMap((file) => [...renamed(readFileSync(new URL(file, src), "utf8"), from, "payday").matchAll(/(?:import (?:type )?|const )\{([^}]*)\} (?:from |= await import\()"\.\/payday\.ts"/g)]);

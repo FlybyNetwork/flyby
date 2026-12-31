@@ -111,7 +111,7 @@ Change it, run `npm run contracts` again after a change to a contract, and start
 Before you try the page, run `npm run check`: it finds, for example, a `number` where the session contract takes a `bigint`. If the page says to check your connection, the cause is often something else: read the browser's console.
 Never catch an error without `console.warn(e)`. For what people see, `whyNot(e, { NotAllowed: "…" })` from `apps/why.ts` does that too and knows our errors. Put your contract's in by name, which an error has if you gave `run` the method. If something doesn't arrive: https://flyby.network/docs/troubleshooting/
 
-The tests are still the counter's, so change them with the contracts:
+Take out the counter's functions that your app doesn't use. With `increment` in both contracts, and `roll` and `count_every` on the session, a user can add to their own total without your page, on Stellar even without a session. The tests are still the counter's, so change them with the contracts:
 
 ```sh
 (cd engine && cargo test -p garden)
@@ -126,6 +126,7 @@ Read the app in it that is closest to what you make, [each explained](https://fl
 - `auction`: anyone opens one, others bid in secret, a timer ends it, and Stellar keeps the result
 - `predict`: bets on the price of bitcoin, up or down for ten seconds, against a bank in the contract
 - `dice`: random values, with scores kept on Stellar
+- `board`: one board that all visitors share, with rounds that a timer ends and saves
 
 At the end tell the user the address of the page, what you built, how to start it again (`npm run dev` in the project), and that it's test money on testnet. If they want it on GitHub, push it with git: an upload in the browser doesn't go by `.gitignore`, and `.env` and `data` hold keys. To let others use it: https://flyby.network/docs/online/
 If it goes online, tell the user what keeps it there: the first line of that page again a few days after the first deploy and then every week, without `--replace`, or Stellar archives the contract. While many people use it, more often, as the contract pays for what it stores. And when we clear the public session, all three lines and a new upload. An app made from `predict`, `budget`, `dice` or `auction` also has a program that has to run all the time, or `predict` takes no bets and `budget` sells nothing: https://flyby.network/docs/online/#programs
@@ -141,11 +142,11 @@ cd flyby
 npm start -- --apps site
 ```
 
-It's ready when it prints `Ctrl-C stops everything.` Its address is http://127.0.0.1:8787. `npm start` alone also starts our eleven apps. In a second terminal `npm run new -- garden --from dice` makes an app from one of the five above, and without `--from` a counter. Then `npm run contracts -- garden` and `npm run dev -w @flyby/garden`.
+It's ready when it prints `Ctrl-C stops everything.` Its address is http://127.0.0.1:8787. `npm start` alone also starts our eleven apps. In a second terminal `npm run new -- garden --from dice` makes an app from one of the six above, and without `--from` a counter. Then `npm run contracts -- garden` and `npm run dev -w @flyby/garden`.
 
 ## Records
 
-The counter's record is defined once, in `apps/garden/stellar/src/record.rs` (the five apps above have their own encoding). Both contracts compile that file, and `record!` gives it `to_state` and
+The counter's record is defined once, in `apps/garden/stellar/src/record.rs`, and the board's likewise (the other five apps above have their own encoding). Both contracts compile that file, and `record!` gives it `to_state` and
 `from_state` with the same bytes on both sides. Fields: whole numbers from `u32` to `i128`, `bool`, `Address`, `BytesN<32>` or another record.
 768 bytes at most, or it doesn't build. Put rules that need no storage there too. To add a field, change this file only, then build the contracts. On Stellar, the counter's `flyby_check` looks at `total` only, so a new field that may not go down needs its own rule there.
 A contract upgraded in place can't read rows stored with the old fields: give the new record a storage key of its own, and make it from the old one where missing.
@@ -234,12 +235,11 @@ For matches, polls or rooms that anyone may open, have your Stellar contract num
 as the key. Pass what the session needs, such as how long it runs, in `data`. `apps/auction` does all of this, down to
 the timer that ends it. If you need no bids or money, start from the counter and copy how that does it.
 
-For one board that all share, use a fixed key, such as `b"room"`, and have whoever deploys the app lock it, at first and
-after each release. Copy [`apps/predict/deploy.ts`](https://github.com/FlybyNetwork/flyby/blob/main/apps/predict/deploy.ts): `join` locks it, and `lends` names its key and the two functions
-of your Stellar contract that bring it home, `close` (asks for the release) and `rollback` (if the session is gone). `--stop` and `--replace` need them. `apps/outgrow` is a whole game on one, with money in it.
+For one board that all share, copy [`apps/board`](https://github.com/FlybyNetwork/flyby/tree/main/apps/board), which does all that is said here. It has a fixed key, and whoever deploys the app locks it: in its
+`deploy.ts`, `join` locks it, and `lends` names its key and the two functions of your Stellar contract that bring it home, `close` (asks for the release) and `rollback` (if the session is gone). `--stop` and `--replace` need them. Once the record was released, also by your own contract, `node deploy.ts` locks it again only with `--go-on`. `apps/outgrow` is a whole game on one, with money in it.
 
-- Anybody can call what you don't restrict. A commit takes the record for itself, and other calls wait for a later block. So refuse one that comes within a few seconds of the last, by `get_block_timepoint()`, which counts nanoseconds, but never one from your own timer.
-- End a round in the contract, with a timer as `apps/auction` does. Pages would all send that call at once, or none would if nobody has one open. Pass the round's number with each call, so a late one doesn't count in the next round. More calls land between the one that decides a round and the timer, so have each check whether it's decided, or they can still change the winner.
+- Anybody can call what you don't restrict. A commit takes the record for itself, and other calls wait for a later block. So refuse one that comes within a few seconds of the last, by `get_block_timepoint()`, which counts nanoseconds, but never one from your own timer. What it refused still has to be saved, also if nobody calls again: a timer in the contract does that, as in `apps/board`.
+- End a round in the contract, with a timer as `apps/board` does. Pages would all send that call at once, or none would if nobody has one open. Pass the round's number with each call, so a late one doesn't count in the next round. More calls land between the one that decides a round and the timer, so have each check whether it's decided, or they can still change the winner.
 - What a call reads after it has added may lack what others added in the same block. So don't log the new total in an event: let the page read it.
 - The number of the lock is a new one after each release. Ask `flyby.record(home, key)` for it once and keep it, as that goes to Stellar and takes time. Read the session with a function that gives `null` when the record isn't there, like the counter's `record`: its `count` gives 0 then, and your page couldn't tell. On `null` drop the number, wait three seconds, ask again and read with what it gives, over and over until you get a record. A new number shows on Stellar before its record is on the session.
 

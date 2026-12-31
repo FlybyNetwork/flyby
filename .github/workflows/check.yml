@@ -16,7 +16,7 @@ jobs:
       - run: npm run check
       - run: sh live/door.check.sh
       - run: node --test --experimental-test-module-mocks "apps/*.test.ts" "live/*.test.ts"
-      - run: npm test -w site -w apps/tapline -w apps/outgrow -w apps/exchange -w apps/stream -w apps/dice -w apps/auction -w apps/predict -w apps/budget -w apps/roulette -w apps/coinflip -w apps/holdfast
+      - run: npm test -w site -w apps/tapline -w apps/outgrow -w apps/exchange -w apps/stream -w apps/dice -w apps/auction -w apps/predict -w apps/budget -w apps/roulette -w apps/coinflip -w apps/holdfast -w @flyby/board
       - run: npm run test:alone
         working-directory: gateway
   contracts:
@@ -41,6 +41,7 @@ jobs:
               exchange far_from_the_gas
               stream gas_that_it_gets
               budget full_turn
+              board everybody_may_press
           - { part: "Coin Flip, two calls in one block and the books", chain: engine, tests: -p coinflip -- any_two_calls_ the_hour_begins_again_ the_money_always_ }
           - part: Coin Flip, all else
             chain: engine

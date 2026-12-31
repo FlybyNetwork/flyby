@@ -14,7 +14,7 @@ const { version, engines, overrides, devDependencies, scripts } = JSON.parse(rea
 const CORE = /^(gateway|sdk\/src|examples|apps\/starter|(engine|stellar)\/.+)\/|^(engine|stellar)\/[^/]+\.toml$|^(engine|stellar)\/Cargo\.lock$|^contracts\/(build\.sh|(engine|stellar)\/)|^(LICENSE|\.gitignore|old-node\.cjs|tsconfig\.json|sdk\/package\.json)$/;
 /** Tests that go through an app, or look at what all apps have, and what only they need. */
 const LEFT_OUT = [
-  ...["auction", "budget", "coinflip", "exchange", "memory", "offer", "predict", "rest", "room", "roulette", "rush", "stream", "tapline", "unsettled"].map((name) => `gateway/test/${name}.test.ts`),
+  ...["auction", "board", "budget", "coinflip", "exchange", "memory", "offer", "predict", "rest", "room", "roulette", "rush", "stream", "tapline", "unsettled"].map((name) => `gateway/test/${name}.test.ts`),
   "gateway/test/crowd.ts", "gateway/scripts/draws.ts", "gateway/scripts/memory.ts", "apps/launch.test.ts", "apps/owed.test.ts", "apps/preview.test.ts", "apps/stale.test.ts", "apps/why.test.ts",
 ];
 const OTHER = "FLYBY_ENGINE names another one.";
