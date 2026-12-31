@@ -42,7 +42,10 @@ Object.assign(globalThis, {
   requestAnimationFrame: (does: typeof frame) => { frame = does; return 0; }, setInterval: (does: () => void) => ticks.push(does),
 });
 register(`data:text/javascript,${encodeURIComponent(`export async function load(url, context, next) {
-  return url.endsWith(".css") ? { format: "module", source: "", shortCircuit: true } : next(url, context);
+  if (url.endsWith(".css")) return { format: "module", source: "", shortCircuit: true };
+  const found = await next(url, context);
+  // Only Vite fills it in, and only while somebody works on the page.
+  return url.includes("&dev") ? { ...found, source: String(found.source).replace("import.meta.env", "({ DEV: true })") } : found;
 }`)}`);
 /** Apart from the others, which end with each test. */
 const modules = new (mock.constructor as new () => typeof mock)();
@@ -95,7 +98,7 @@ const T0 = 1_000_000;
 const refusal = (name: string) => new Error(name, { cause: Object.assign(new Error("no"), { name: "ThruputError", code: "transactionFailed", transaction: { outcome: "failed" } }) });
 
 /** Opens the page as somebody with 100 XLM who has signed in, or as nobody. */
-async function visit({ isIn = true, open = [] as bigint[], kept = [] as bigint[], sent = "", isUnread = false } = {}) {
+async function visit({ isIn = true, open = [] as bigint[], kept = [] as bigint[], sent = "", isUnread = false, isDev = false } = {}) {
   [elements, ticks, now, brought, who] = [new Map(), [], T0, 0, isIn ? { address: "G", how: "wallet" } : undefined];
   flyby = session().flyby;
   Object.assign(flyby.status, { feeds: [{ symbol: "BTC/USD", engine: app }] });
@@ -127,7 +130,7 @@ async function visit({ isIn = true, open = [] as bigint[], kept = [] as bigint[]
   mock.method(SettleEvent, "decode", ((e: { settled?: Settled; whose?: number }) => e.settled && { topics: { player: address(e.whose ?? 2) }, fields: e.settled }) as never);
   if (kept.length) localStorage.setItem(`predict-open-${app}-${toBase58(address(2))}`, JSON.stringify(kept.map(String)));
   if (sent) localStorage.setItem(`predict-sent-${app}-${toBase58(address(2))}`, sent);
-  await import(`./main.ts?visit=${++visits}`);
+  await import(`./main.ts?visit=${++visits}${isDev ? "&dev" : ""}`);
   const take = (...events: object[]) => { if (given.take(events) !== false) void given.read().then(given.show); };
   take({ price: 48_000 });
   await wait(20);
@@ -228,6 +231,20 @@ test("nothing is sent that the page knows will be refused", async () => {
   take({ price: 48_001 });
   press(true);
   assert.equal(at.sent.length, 1);
+});
+
+test("an empty bank tells whoever works on the page what fills it, and nobody else", async () => {
+  for (const isDev of [true, false]) {
+    const { at, again, notice } = await visit({ isDev });
+    at.market = { ...at.market, most_up: 0n, most_down: 0n };
+    await again();
+    press(true);
+    await wait(20);
+    assert.deepEqual(at.sent, []);
+    assert.equal(notice(), isDev
+      ? "The bank is nearly empty, so nothing was bet. This fills it for as long as it runs: npm run house -w @flyby/predict"
+      : "Our bank is nearly empty right now, so nothing was bet. Try again later.");
+  }
 });
 
 test("a press asks again before it is refused, as nothing tells that the bank was filled or the market is back", async () => {

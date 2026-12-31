@@ -39,7 +39,10 @@ const ROUND_MS = 12_000;
 const LOOKS_MS = 12_000;
 /** What failed there is tried again after this long at most, and sooner at first. */
 const PAUSE_MS = 600_000;
-const EMPTY = "Our bank is nearly empty right now, so nothing was bet. Try again later.";
+/** Whoever works on the page has to fill the bank, so a copy names its own command. */
+const EMPTY = import.meta.env?.DEV
+  ? "The bank is nearly empty, so nothing was bet. This fills it for as long as it runs: npm run house -w @flyby/predict"
+  : "Our bank is nearly empty right now, so nothing was bet. Try again later.";
 const ONCE = "predict-same-told";
 
 const REFUSED = {

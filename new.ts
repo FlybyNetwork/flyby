@@ -67,7 +67,9 @@ Made apps/${name}. Building it needs \`rustup target add wasm32v1-none\` and
 Next, with \`npm start\` running in another terminal:
 
   npm run contracts -- ${name}       builds its contracts, and again after you change them
-  npm run dev -w @flyby/${name}      deploys them and opens its page
+  npm run dev -w @flyby/${name}      deploys them and has its page at http://localhost:5180
+                             It prints another port if that one is taken: open that at localhost
+                             too, as passkeys don't work at 127.0.0.1
 ${from === "predict" ? `  npm run house -w @flyby/${name}    fills its bank, or it takes no bets. In one more terminal once the page
                              is up, and again after you change the contract\n` : ""}
   apps/${name}/stellar     the contract that owns the records

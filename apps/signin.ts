@@ -130,7 +130,11 @@ export function el<T extends keyof HTMLElementTagNameMap>(tag: T, more: Attribut
 /** Why this browser cannot use a passkey here, if so. */
 function whyNoPasskey(net?: StellarNetwork) {
   if (net && !isTestnet(net)) return "Works on Stellar's test network only";
-  if (/^[\d.]+$|:/.test(site())) return "Open this page by its name instead of its number: a passkey belongs to a name";
+  if (/^[\d.]+$|:/.test(site())) {
+    const { protocol, port } = location;
+    const named = /^(127\.|\[::1\]$)/.test(site()) ? `Open ${protocol}//localhost${port && `:${port}`} instead` : "Open this page by its name instead of its number";
+    return `${named}: a passkey belongs to a name`;
+  }
   if (!("PublicKeyCredential" in window)) return "This browser can't use passkeys. Try a newer one";
 }
 

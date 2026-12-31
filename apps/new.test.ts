@@ -59,7 +59,11 @@ test("npm run new makes an app from the starter and from every template", () => 
     const said = make(copied(), ...(from ? ["--from", from] : []));
     has(copied());
     // Its bank is empty until this runs, and nothing else starts it.
-    assert.equal(/npm run house -w @flyby\/trial +fills its bank/.test(said), from === "predict", said);    rmSync(join(copied(), "apps/trial"), { recursive: true });
+    assert.equal(/npm run house -w @flyby\/trial +fills its bank/.test(said), from === "predict", said);
+    if (from === "predict") assert.match(readFileSync(join(copied(), "apps/trial/src/main.ts"), "utf8"), /: npm run house -w @flyby\/trial"/);
+    // Vite names the page by its number, where passkeys are off.
+    assert.match(said, /npm run dev -w @flyby\/trial .*\n?.*http:\/\/localhost:5180/);
+    rmSync(join(copied(), "apps/trial"), { recursive: true });
   }
 });
 
