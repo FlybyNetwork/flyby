@@ -1,6 +1,7 @@
 // The pages of the counter and the single offer, whose owner gets the record home whatever the session does.
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { mock, test } from "node:test";
 import * as sdk from "@flyby/sdk";
@@ -51,12 +52,15 @@ const call = <T>(name: string, then: (args: never) => T) => async (args: never) 
   sign: async () => { if (failing) throw new Told(failing); },
   send: async () => (calls.push(name), { result: then(args) }),
 });
+/** What the last trade asked for. Whoever buys gets more if the price fell meanwhile. */
+let least = 0n;
 class Offer {
   get_offer = async () => {
     if (isDown) throw new Error("fetch failed");
     return offer ? { result: offer } : { simulation: { error: "no offer" }, get result() { throw new Error("no offer"); } };
   };
   create = call("create", () => { offer = { seller: seller.publicKey(), sell_price: 1000, buy_price: 250 }; });
+  trade = call("trade", (its: { min_sell_token_amount: bigint }) => { least = its.min_sell_token_amount; });
   updt_price = call("price", (to: { sell_price: number; buy_price: number }) => { offer = { ...offer!, ...to }; });
   lend = call("lend", () => { record = { delegation: 9n, operator: 3 }; held = isSlow ? undefined : 9n; return 9n; });
   request_undelegation = call("ask", () => { if (lets) record = held = undefined; else record!.rollback_from = sequence + 720; });
@@ -84,6 +88,7 @@ const flyby = {
 };
 modules.module("@flyby/sdk", { namedExports: {
   ...sdk, until,
+  run: async (_: unknown, { prices }: { prices: { buy_price: bigint } }) => void moves.push(prices.buy_price),
   openFlyby: async () => answers ? flyby : Promise.reject(new Error("fetch failed")),
   openHub: (_: unknown, hub: string) => ({ record: async () => ({ result: record && hub === through ? { engine_app: new Uint8Array(32), ...record } : null }) }),
   openRpc: () => ({ getAccount: async () => ({}), getLatestLedger: async () => ({ sequence }), getContractData: async () => offerLentTo(record && through) }),
@@ -92,7 +97,9 @@ modules.module("@flyby/sdk/bindings/stellar/offer/index.js", { namedExports: { C
 modules.module("@flyby/sdk/bindings/stellar/counter/index.js", { namedExports: { Client: Counter } });
 modules.module("@flyby/sdk/bindings/flyby_counter.ts", { namedExports: { Counter: { v0_1: { count: { view: async () => ({ value: 6n }) } } } } });
 modules.module("./storage.ts", { namedExports: { STORAGE: 0n, fund: async () => {} } });
-modules.module("./offer/src/offer.ts", { namedExports: { Offer: { v0_1: { prices: { view: async () => ({ value: { sell_price: 1000n, buy_price: 500n } }) }, updtPrice: {}, commit: {} } } } });
+modules.module("./offer/src/offer.ts", { namedExports: { Offer: { v0_1: { prices: { view: async () => ({ value: { sell_price: 1000n, buy_price: moves.at(-1) ?? 500n } }) }, updtPrice: { invocation: (_app: unknown, _gas: unknown, args: object) => args }, commit: {} } } } });
+/** The prices that the page set on the session. */
+const moves: bigint[] = [];
 modules.method(console, "warn", () => {});
 /** What the offer has to sell. */
 let stock = 1000n * sdk.TOKEN;
@@ -334,6 +341,28 @@ test("the offer's page finds the keys that it kept under their first name, and l
   await has("over", "buy");
   assert.deepEqual([JSON.parse(localStorage.getItem(now)!), localStorage.getItem(first)], [{ owner: seller.secret(), player: Array(32).fill(1) }, kept]);
   localStorage.removeItem(first);
+});
+
+test("a purchase is told as the least that it brought, never rounded up, and the moves as what they come to", async () => {
+  [answers, record, held, lets] = [true, undefined, undefined, true];
+  // 3.846 XLM for a dollar.
+  offer = { seller: seller.publicKey(), sell_price: 1000, buy_price: 260 };
+  await open();
+  await has("over", "buy");
+  press("buy");
+  await hears(/^Bought/);
+  assert.deepEqual([least, says()], [38_461_538n, "Bought at least 3.84 XLM for 1 TESTUSD, at the price on Stellar."]);
+  await has("over", "buy");
+  press("over");
+  await has(...UP);
+  const label = /<button id="move"[^>]*>([^<]+)</.exec(readFileSync(new URL("offer/index.html", import.meta.url), "utf8"))![1];
+  press("move");
+  await hears(/seconds/);
+  assert.deepEqual([moves.length, moves.filter((price) => price === 499n).length, moves.at(-1)], [20, 10, 500n]);
+  assert.equal(label, "Move it down and up 10 times");
+  assert.match(says(), /^10 times down and up in \d+\.\d seconds$/);
+  [record, held] = [undefined, undefined];
+  moves.length = 0;
 });
 
 test("a second tab goes on with a counter that the first one has lent meanwhile", async () => {

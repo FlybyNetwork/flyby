@@ -232,10 +232,7 @@ async function takeOver() {
 /** Whether there are other oracles to compare ours with. Only testnet has them. */
 const isGuarded = network.passphrase === NETWORKS.testnet.passphrase;
 
-const ours = { kind: { tag: "Flyby" as const, values: undefined }, address: home };
-// Elsewhere ours takes the places of others too, for the example to have an answer. That guards nothing.
-const standIn = { ...ours, kind: { tag: "Reflector" as const, values: undefined } };
-const sources = isGuarded ? [ours, ...OTHERS] : [ours, standIn, standIn];
+const sources = [{ kind: { tag: "Flyby" as const, values: undefined }, address: home }, ...OTHERS];
 const hashWith = (contract: Uint8Array, made: unknown) => hashOf(Buffer.concat([contract, Buffer.from(JSON.stringify(made))]));
 /** The guard and the example of this version, if they are on Stellar. The file may have those of an earlier one. */
 function onStellar() {
@@ -292,8 +289,8 @@ await renewed(() => renew(network, owner, [home, ...(saved.guard ? [saved.guard.
 const isOn = await takeOver();
 // The guard needs no session. While another has the prices, there is nothing here to wait for.
 const later = (e: unknown) => console.warn(`Oracle: the guard or its example is not done. The next run tries again. The reason: ${reasonOf(e)}`);
-await readOnce(isOn && !values.quick ? PRICE_MS : 0).catch(later);
-if (!isGuarded) console.log("Oracle: there is one source here, ours, as this network has no other oracle. The guard compares it with others on testnet alone.");
+if (isGuarded) await readOnce(isOn && !values.quick ? PRICE_MS : 0).catch(later);
+else console.log("Oracle: there is one source here, ours, as this network has no other oracle. The guard compares it with others on testnet alone.");
 mkdirSync(dirname(values.out), { recursive: true });
 // The guard before still answers when a new one could not be made.
 const said = JSON.stringify({ hub, home, guard: isGuarded ? saved.guard?.home : undefined, worth: onStellar().worth?.tx });

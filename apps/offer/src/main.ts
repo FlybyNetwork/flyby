@@ -113,11 +113,11 @@ if (trip instanceof Trip) {
   on("move", "", async () => {
     const start = performance.now();
     for (let i = 0; i < 20; i++) await raise(i % 2 ? 1n : -1n);
-    return `20 moves in ${((performance.now() - start) / 1000).toFixed(1)} seconds`;
+    return `10 times down and up in ${((performance.now() - start) / 1000).toFixed(1)} seconds`;
   }, away);
   on("buy", "Buying XLM on Stellar for 1 TESTUSD. The first time takes about half a minute.", async () => {
-    const comes = Number(await trip.buy(TOKEN)) / Number(TOKEN);
-    return `Bought ${comes.toFixed(2)} XLM for 1 TESTUSD, at the price on Stellar.`;
+    const least = Number((await trip.buy(TOKEN)) / (TOKEN / 100n)) / 100;
+    return `Bought at least ${least.toFixed(2)} XLM for 1 TESTUSD, at the price on Stellar.`;
   });
   on("commit", "Committing to Stellar", async () => {
     await trip.commit();
