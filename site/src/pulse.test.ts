@@ -103,7 +103,9 @@ test("a Stellar server that stands still is told from one whose answer is missed
     return told;
   };
   assert.equal(await says(3), 1);
-  for (const missed of [() => { throw new TypeError("Failed to fetch"); }, () => new Response("", { status: 503 }), () => Response.json({ error: "Too many calls" }, { status: 429 })]) {
+  for (const missed of [() => { throw new TypeError("Failed to fetch"); }, () => new Response("", { status: 503 }), () => Response.json({ error: "Too many calls" }, { status: 429 }),
+    // Its other errors come as well with 200, and one has the same code.
+    () => Response.json({ error: { code: -32603, message: "data stores are not initialized" } }), () => Response.json({ error: { code: -32601, message: "method not found" } }), () => Response.json({}), () => Response.json(null)]) {
     answer = missed;
     assert.deepEqual(await says(1), { stands: false });
   }

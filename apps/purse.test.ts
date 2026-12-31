@@ -1901,6 +1901,19 @@ test("the file that a page without a purse saved is known to one that has it", a
   assert.equal(purse.hasFile, true);
 });
 
+test("a browser with no room to note the file knows for this visit that it was saved", async (t) => {
+  const { flyby } = session();
+  Object.assign(flyby.status, { operator: 78 });
+  const { noteSaved } = await import("./wayout.ts"), account = new Account(flyby, address(1), { name: "app", start: TOKEN, spends: [] });
+  Object.assign(account, { address: sdk.engineAddress(sdk.playerOf(Keypair.fromRawEd25519Seed(keys("app-test-keys").engine).rawPublicKey())) });
+  const purse = new Purse(flyby, "app", account);
+  t.mock.method(localStorage as Pick<typeof localStorage, "setItem">, "setItem", () => { throw new DOMException("Full", "QuotaExceededError"); });
+  noteSaved({ status: { ...flyby.status, operator: 77 } }, "app");
+  assert.equal(purse.hasFile, false, "that was another session's");
+  noteSaved(flyby, "app");
+  assert.equal(purse.hasFile, true);
+});
+
 test("the file of somebody who has no keys in this browser yet gets new ones, and is a whole one", async () => {
   const { claim, hasKeys, wayOut } = { ...await import("./account.ts"), ...await import("./wayout.ts") }, { flyby } = session();
   assert.equal(claim("elsewhere", me), true);

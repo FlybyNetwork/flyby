@@ -176,11 +176,12 @@ async function readLedgers() {
         body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getHealth" }),
         signal: AbortSignal.timeout(ANSWER_MS),
       });
-      const { result } = (await answer.json()) as {
+      const { result, error } = (await answer.json()) as {
         result: { latestLedger: number; latestLedgerCloseTime: string };
+        error?: { message?: string };
       };
-      // It gives an error instead once its newest ledger is over 30 seconds old, also to a page that was opened only then.
-      stands = answer.ok && !result;
+      // What it says instead once its newest ledger is over 30 seconds old, also to a page that was opened only then. Its other errors can have the same code.
+      stands = answer.ok && /^latency \(.+\) since last known ledger closed is too high/.test(error?.message ?? "");
       const [sequence, time] = [result.latestLedger, Number(result.latestLedgerCloseTime) * 1000];
       // The two clocks differ, and an answer cannot come before the ledger it names.
       skew = Math.min(skew, performance.now() - time);

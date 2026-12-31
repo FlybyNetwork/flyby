@@ -10,7 +10,7 @@ import { MAKE_ROOM, plain, Told } from "./money.ts";
 import type { SignedIn } from "./signin.ts";
 import { ENOUGH, STORAGE } from "./storage.ts";
 import { entryOf, heldThere, isXlm } from "./trust.ts";
-import type { Left } from "./wayout.ts";
+import { isNoted, type Left, note } from "./wayout.ts";
 import { isSure, unanswered, whyNot } from "./why.ts";
 
 const { ExitEvent } = flyby_engine.v0_1;
@@ -165,7 +165,6 @@ export class Purse {
   private wake = () => {};
   /** Where it's kept when its hub had nothing for the player, and how long it isn't asked again. */
   private empty: string;
-  private isSaved = false;
   private file: string;
   private lists: string;
 
@@ -245,16 +244,11 @@ export class Purse {
   }
   /** Whether the player has it, saved in any tab. */
   get hasFile() {
-    return this.isSaved || !!localStorage.getItem(this.file);
+    return isNoted(this.file);
   }
   /** The player has just saved it. */
   saved() {
-    this.isSaved = true;
-    try {
-      localStorage.setItem(this.file, "saved");
-    } catch (e) {
-      console.warn("This browser has no room to note it:", e);
-    }
+    note(this.file);
     this.changed();
   }
   /** What the panel has lines for of this session before: withdrawals without an end, and deposits that nobody can tell of. */

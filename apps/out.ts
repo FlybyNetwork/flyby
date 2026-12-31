@@ -212,12 +212,15 @@ function moneyOf(taken: Taken[]) {
 /** What's left of a record is kept for the address, so the file is of use too in a browser that had no keys of theirs, and gets new ones for it. */
 const SECRET = "The file is also for what's kept for your Stellar address. Keep it to yourself: whoever has it can use your money here.";
 
+/** Sets apart what belongs to this contract from what is of one that it replaced. */
+export const markOf = (home: string) => home.slice(0, 8);
+
 /** Joins the session as `join` does, for a page whose player signs in. While it's away, they get home what they lent, and can save the file
  * that gets their money. `name` is what the app's keys start with, and `owner` whose records they are, if that isn't `who`.
- * `operator` is of the session that the page was opened for, if that may be another one. `network` comes with the session, or after the first
- * try that failed. `idle` is said while nothing is lent, and `ended` hears that one was ended or
- * taken back, or may have been. */
-export function joinOrLeave({ name, who, owner = who, operator, records, idle, ended = () => {}, ...says }: { name: string; who: () => SignedIn | undefined; owner?: () => SignedIn | undefined; operator?: number; records: (on: On) => Numbered; idle: (isAway: boolean) => string; ended?: (on: On) => void } & Pick<Says, "what" | "lent" | "ask" | "take">) {
+ * `link` has the session that the page was opened for, if that may be another one, and the `markOf` its contract. One of another contract gets no
+ * file, as its hub may be another too. `network` comes with the session, or after the first try that failed. `idle` is said while nothing is
+ * lent, and hears whether the link is such a one. `ended` hears that one was ended or taken back, or may have been. */
+export function joinOrLeave({ name, who, owner = who, link, records, idle, ended = () => {}, ...says }: { name: string; who: () => SignedIn | undefined; owner?: () => SignedIn | undefined; link?: { operator: number; mark?: string }; records: (on: On) => Numbered; idle: (isAway: boolean, isEarlier: boolean) => string; ended?: (on: On) => void } & Pick<Says, "what" | "lent" | "ask" | "take">) {
   let out: ReturnType<typeof waysOut> | undefined, loan: ReturnType<typeof lentBy> | undefined;
   let status: Contracts | undefined;
   let isKnown!: (network: StellarNetwork) => void;
@@ -254,9 +257,10 @@ export function joinOrLeave({ name, who, owner = who, operator, records, idle, e
       after: (taken) => `${moneyOf(taken)} If it never comes, see "What you have to trust" below.`,
       draw: (free) => { for (const id of [says.ask, says.take]) $(id).hidden = !free.includes(id); },
     });
-    const text = out.tell(isAway), isIn = isAway && !!who();
-    offer(isIn ? [operator ?? on.operator, ...lent.operators] : []);
-    return [text || idle(isAway), isIn ? SECRET : ""].filter(Boolean).join(" ");
+    const isEarlier = !!link && link.mark !== markOf(on.home);
+    const text = out.tell(isAway), hasFile = isAway && !!who() && !isEarlier;
+    offer(hasFile ? [link?.operator ?? on.operator, ...lent.operators] : []);
+    return [text || idle(isAway, isEarlier), hasFile ? SECRET : ""].filter(Boolean).join(" ");
   }, name).then(async (there) => {
     for (const file of files.values()) file.remove();
     // The session does the rest. What was noted, also at an earlier visit, would be old news the next time that it's away.
