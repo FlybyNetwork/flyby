@@ -356,6 +356,120 @@ test("a program that its owner stopped leaves that budget and goes on with the o
   await assert.rejects(it.spend(1n, TOKEN / 100n), /^Error: Stopped$/);
 });
 
+test("of a budget that ran dry it still says that its owner stopped the program, or that it is over, once", async () => {
+  const budgets: Parameters<typeof elsewhere>[0] = { 2: { left: TOKEN / 50n }, 3: { left: TOKEN / 50n }, 4: { left: TOKEN / 50n } };
+  const { at, said, work } = elsewhere(budgets, [2n, 3n, 4n]);
+  const start = at.ms;
+  await work(MINUTE, () => {
+    if (at.ms > start + 5000) budgets[2]!.perMinute = 0n, budgets[3]!.over = true;
+    return at.ms;
+  });
+  assert.deepEqual(said.filter((line) => line.startsWith("done")), ["done 2 NotEnough", "done 3 NotEnough", "done 4 NotEnough", "done 2 Stopped", "done 3 NotHere"]);
+});
+
+test("a budget that had run dry before a restart is told as stopped or over, too", async () => {
+  const budgets: Parameters<typeof elsewhere>[0] = { 2: { left: TOKEN / 1000n }, 3: { left: TOKEN / 1000n } };
+  const { at, said, work } = elsewhere(budgets, []);
+  const start = at.ms;
+  await work(MINUTE, () => {
+    if (at.ms > start + 5000) budgets[2]!.perMinute = 0n, budgets[3]!.over = true;
+    return at.ms;
+  }, undefined, undefined, [2n, 3n]);
+  assert.deepEqual(said, ["ready", "done 2 Stopped", "done 3 NotHere"]);
+});
+
+test("the end of a budget that it goes on with after a restart is told once", async () => {
+  const budgets: Parameters<typeof elsewhere>[0] = { 2: { left: 10n * TOKEN } };
+  const { at, said, work, paidOf } = elsewhere(budgets, []);
+  const start = at.ms;
+  await work(MINUTE, () => {
+    if (at.ms > start + 5000) Object.assign(budgets[2]!, { over: true, fails: "NotHere" });
+    return at.ms;
+  }, undefined, undefined, [2n]);
+  assert(paidOf(2n) > 0);
+  assert.deepEqual(said, ["ready", "found 2", "done 2 NotHere"]);
+});
+
+test("each of many budgets that ran dry gets its turn, also while others wait", async () => {
+  const ids = Array.from({ length: 250 }, (_, i) => BigInt(i + 2)), waits = Array.from({ length: 120 }, (_, i) => BigInt(i + 1000));
+  const budgets: Parameters<typeof elsewhere>[0] = Object.fromEntries([...ids.map((id) => [String(id), { left: 0n }]), ...waits.map((id) => [String(id), { left: TOKEN }])]);
+  const { at, said, work } = elsewhere(budgets, waits);
+  const start = at.ms, { view } = Budgets.v0_1.budget;
+  let [open, most] = [0, 0];
+  mock.method(Budgets.v0_1.budget, "view", async (given: object) => {
+    most = Math.max(most, ++open);
+    await Promise.resolve();
+    return view(given as never).finally(() => open--);
+  });
+  await work(20_000, () => {
+    if (at.ms > start + 5000) budgets[251]!.over = budgets[1119]!.over = true;
+    return at.ms;
+  }, () => false, undefined, ids);
+  assert.deepEqual(said.filter((line) => line.startsWith("done")).sort(), ["done 1119 NotHere", "done 251 NotHere"]);
+  assert.equal(most, 100, "as many as the session takes at once from one place");
+});
+
+test("the end of a budget that ran dry is told once, also if it got money just before", async () => {
+  const events = [2n], budgets: Parameters<typeof elsewhere>[0] = { 2: { left: TOKEN / 50n } };
+  const { at, said, work } = elsewhere(budgets, events);
+  const start = at.ms;
+  await work(MINUTE, () => {
+    if (at.ms > start + 5000 && !budgets[2]!.over) budgets[2]!.over = true, events.push(2n);
+    return at.ms;
+  }, undefined, undefined, [2n]);
+  assert.deepEqual(said, ["ready", "found 2", "done 2 NotEnough", "done 2 NotHere"]);
+});
+
+test("the end of a budget is told once, also if an earlier answer comes late", async () => {
+  const budgets: Parameters<typeof elsewhere>[0] = { 2: { left: TOKEN / 50n }, 3: { left: TOKEN / 50n } };
+  const { at, said, work } = elsewhere(budgets, [2n, 3n, 0n]);
+  const start = at.ms, { view } = Budgets.v0_1.budget;
+  let answer = () => {};
+  const late = new Promise<void>((done) => (answer = done)), asked = new Set<bigint>();
+  mock.method(Budgets.v0_1.budget, "view", async (given: { args: { id: bigint } }) => {
+    const { id } = given.args, found = await view(given as never);
+    if (!budgets[2]!.over || asked.has(id)) return found;
+    asked.add(id);
+    // The next look doesn't wait for the other's answer.
+    if (id === 3n) throw new Error("No answer");
+    await late;
+    return found;
+  });
+  await work(MINUTE, () => {
+    if (at.ms > start + 5000) budgets[2]!.over = true;
+    if (at.ms > start + 8000) answer();
+    return at.ms;
+  });
+  assert.deepEqual(said.filter((line) => line.startsWith("done 2")), ["done 2 NotEnough", "done 2 NotHere"]);
+});
+
+test("the end of a budget is told once, also if a late answer meets a payment", async () => {
+  const budgets: Parameters<typeof elsewhere>[0] = { 2: { left: TOKEN }, 3: { left: TOKEN } };
+  const { it, at, said, work } = elsewhere(budgets, [2n, 3n, 0n]);
+  const start = at.ms, { view } = Budgets.v0_1.budget;
+  let answer = () => {}, isLate = false;
+  const late = new Promise<void>((done) => (answer = done)), isOpen = () => at.ms > start + 5000;
+  mock.method(Budgets.v0_1.budget, "view", async (given: { args: { id: bigint } }) => {
+    if (at.ms > start + 3000 && !isLate) {
+      if (given.args.id === 3n) {
+        isLate = true;
+        throw new Error("No answer");
+      }
+      await late;
+    }
+    return view(given as never);
+  });
+  mock.method(it, "pay", async (id: bigint) => {
+    if (id !== 2n) return;
+    budgets[2]!.over = true;
+    answer();
+    await new Promise(setImmediate);
+    throw new Error("NotHere");
+  });
+  await work(MINUTE, undefined, () => isOpen() || isLate);
+  assert.deepEqual(said.filter((line) => line.startsWith("done 2")), ["done 2 NotHere"]);
+});
+
 test("budgets that strangers open for it and that pay another shop cost it hardly any time", async () => {
   const theirs = Array.from({ length: 2000 }, (_, i) => BigInt(i + 10));
   const { at, said, work, paidOf, looks } = elsewhere({ 2: { left: 10n * TOKEN }, ...Object.fromEntries(theirs.map((id) => [String(id), { left: TOKEN, to: 9 }])) }, [...theirs, 2n]);
