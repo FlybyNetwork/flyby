@@ -1,0 +1,54 @@
+2026-12-29 23:42:54 UTC, Stellar testnet
+Engine: thruput 0.49.1 (commit e68283df) with hog-devnode 0.1.38-rc.2
+Hub CAVIYHIK4PJ3BCOV2AENL2PZL72TGO5ZNPZQQBKLFGFSJQGBTE4Q3EPE, new. SHA-256 of its code: e21fb33fdfa5ebd5a2a79701a3bec53cc40de025179f78a75574e7552da9e5b9
+That is contracts/stellar/flyby_hub.wasm as built, so the wait is 17,280 ledgers, about a day.
+Operator 1, whose gateway and engine run only for this
+
+Each brings XLM from an account on Stellar
+ann  100 XLM
+  https://testnet.steexp.com/tx/a8a3542e75a2fa020f850d58513e06b76a11739b054bbc4e30c8186d2de57629
+ben  100 XLM
+  https://testnet.steexp.com/tx/8ba799de0fe9bf19d0dc6f0646f33fe6be1cddbdcb4e56e19e90f2b909422ae9
+cem  40 XLM
+  https://testnet.steexp.com/tx/f64238e51f7d1a1fd8a4646258a33ecb818f8e685adfbcb779ce47a8652030c6
+
+Coin flip on the session: Ann and Ben against each other for 5 XLM each. Cem never plays
+Five flips, won by ann, ann, ben, ben, ben
+Then Ann puts 10 XLM on a flip that nobody takes. It stays in the game's contract, which names her for it
+2026-12-29 23:47:33 UTC  The operator has posted the results, as it does every five minutes
+  https://testnet.steexp.com/tx/f4039a1f0a46dc201fde551cb5addea3550f53573b2e57d4fd4b849aa5ca4396
+Three more flips after that, won by ben, ann, ben
+
+2026-12-29 23:47:41 UTC  The operator's gateway and engine are killed for good (processes 144, 439, 493), 7 seconds after the results
+
+Cem asks the operator for a sign of life
+$ npm run leave -- cem.json --to GDTQZ5UPLJ4W6XCJ4QXYO7C24EIVS6WDXAYL3QUWKPUZ4FJ7T367CWT4
+The operator has until ledger 6530163 to answer, in about 24 hours. Run this again then.
+  https://testnet.steexp.com/tx/6df78e87b13b1306ee732365cd881c040da2f42fc54ba09af26c526fc0ffcb3a
+It can be closed from ledger 6530163 on
+
+2026-12-30 23:49:55 UTC, ledger 6530186. The operator has said nothing, and could be closed from ledger 6530163 on
+$ npm run leave -- ann/key.json --to GDAYU6HKHOPF4IPFOLYOQOZEC6C56XBPERS5UHIVKV2KAXVRWVXDMRK3
+95 of CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC went to GDAYU6HKHOPF4IPFOLYOQOZEC6C56XBPERS5UHIVKV2KAXVRWVXDMRK3
+This closed the operator
+  https://testnet.steexp.com/tx/b85d7940e9787415d1efaffd7c2f934b25885e24790613dbcd1e291a2425b171
+and paid ann
+  https://testnet.steexp.com/tx/1b077d94fdb1aaa96ae4b7e8f6550b143f31f426ce1a170bb8cf34e3ca8e5333
+$ npm run leave -- ben/key.json --to GB5Y7MYMJZRYX7HDZ7C2IYWIZNRTIX27T5OKE2DHFOPCQZOYCRNEFXJL
+105 of CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC went to GB5Y7MYMJZRYX7HDZ7C2IYWIZNRTIX27T5OKE2DHFOPCQZOYCRNEFXJL
+  https://testnet.steexp.com/tx/65715160b1b7cff66be48b9f25ba52f9e2c0cebea1fd4b74890b4d869b77d6f5
+$ npm run leave -- cem/key.json --to GDTQZ5UPLJ4W6XCJ4QXYO7C24EIVS6WDXAYL3QUWKPUZ4FJ7T367CWT4
+40 of CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC went to GDTQZ5UPLJ4W6XCJ4QXYO7C24EIVS6WDXAYL3QUWKPUZ4FJ7T367CWT4
+  https://testnet.steexp.com/tx/4c6f8ff1bf8dd85722ca587720b93210b1f88a6ab2540e70e0368dad911a81db
+
+     Brought in  Last results  Got      On the session at the end  Not counted
+ann  100 XLM     -5 XLM        95 XLM   90 XLM                     -5 XLM
+ben  100 XLM     +5 XLM        105 XLM  110 XLM                    +5 XLM
+cem  40 XLM      0 XLM         40 XLM   40 XLM                     0 XLM
+Together they brought in 240 XLM, and the hub has paid 240 XLM in all. What one won is what the other lost.
+The other 153000 XLM in the hub are the operator's own, which it brought in for its faucet.
+What isn't counted is what they won or lost after the last results.
+
+The first of them tries once more
+$ npm run leave -- ann/key.json --to GDAYU6HKHOPF4IPFOLYOQOZEC6C56XBPERS5UHIVKV2KAXVRWVXDMRK3
+Nothing is due.

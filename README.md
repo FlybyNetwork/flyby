@@ -9,12 +9,12 @@ Flyby lets a Stellar contract change many times a second. On Stellar itself a ch
 1. **Lock.** Your contract on Stellar locks one of its records, such as an order book or a budget.
 2. **Change.** A second contract of yours changes it in a *session*, a fast chain beside Stellar.
 3. **Commit.** The session's operator signs the record's new state and saves it on Stellar when you ask, at most once a ledger.
-   Your contract on Stellar [can refuse it](https://flyby.network/docs/stellar/#check), even with the operator's signature.
+   Your contract on Stellar [can refuse a state that breaks its rules](https://flyby.network/docs/stellar/#check), even with the operator's signature.
 4. **Release.** Your contract on Stellar gets the record back, as the session left it.
 
 It's an unaudited prototype on testnet, and [one operator has to be trusted](#trust). To try it, [open one of the apps](https://flyby.network/apps/) on our public session.
 
-**A council checks the operator.** Its members run every block again on their own servers, and refuse to sign if theirs comes out differently. Once it's on,
+**A council comes next.** Its members run every block again on their own servers, and refuse to sign if theirs comes out differently. Once it's on,
 a commit or a payout needs signatures of its members as well as the operator's. In our test the operator signed a theft of every deposit. The four members
 refused, and [so did Stellar](evidence/council.txt). Four members are joining our public session in Europe now, [two of them run by people outside our
 team](https://flyby.network/status/#councils). Until they sign with us, we sign alone. [Run a member](https://flyby.network/docs/council/#run) with one command.
@@ -28,8 +28,9 @@ team](https://flyby.network/status/#councils). Until they sign with us, we sign 
 - **With a contract you already have:** one of Stellar's examples sends its prices to a session with 149 lines added and 1 removed in the contract,
   and its own test still passes ([the diff](evidence/single-offer.diff), which also has the new tests and two dependencies). The contract for the session has 120 lines, and 42 of them are new. [Do the same with yours](https://flyby.network/docs/from-soroban/)
 
-**Exchange**, [our order book for XLM](https://exchange.flyby.network), is the app to look at first. Say you move your offers four times a second.
-On Stellar 1 in 20 of those moves can take effect before the next one, and in a session all of them can, while few others trade. From a home an offer took
+**Exchange**, [our order book for XLM](https://exchange.flyby.network), is the app to look at first. Nearly all its offers are from our own market maker,
+and [anybody can run one beside it](apps/exchange/README.md#join-the-book). Say you move your offers four times a second. On Stellar 1 in 20 of those
+moves can take effect before the next one, and in a session all of them can, while few others trade. From a home an offer took
 [65 to 69 ms](evidence/offers.txt), and 3.2 seconds in Stellar's own order book, at the median.
 
 - **What that's worth** to a market maker depends on how close to the price it quotes. [In our model](https://flyby.network/use/exchange/#how-often) of two
@@ -39,6 +40,7 @@ On Stellar 1 in 20 of those moves can take effect before the next one, and in a 
   offers and place up to 16 new ones. On a PC, sending straight to the engine and waiting for each answer, one maker alone got
   [66 such calls a second](evidence/book-rate.txt) on a quick disk. With 10 people who each moved an offer without a pause, 72 ran a second, 1 to 3 of them the
   maker's. When the PC's disk was slower, [44 ran in all](evidence/book-long.txt).
+  On the quick disk a call took 86 to 93 ms at the median, and 221 to 266 ms for the maker.
 - **Room in the book:** Exchange keeps up to 32 offers on each side. When a side is full, the offer that promises the least makes way, which is the
   smallest for its distance from the price. An account with more than 8 offers there loses one of its own. [Its other limits](apps/exchange/README.md)
 - **An ordinary exchange** has more traders and coins, and is ready for real money. [What each does better](https://flyby.network/use/exchange/#ordinary)
@@ -109,7 +111,8 @@ The [quickstart](https://flyby.network/docs/quickstart/) has the tools you need,
 
 ## On testnet
 
-A counter's trip on 30 December 2026. [Every app has such a transaction](evidence/README.md#transactions).
+A counter's trip on 30 December 2026, and a commit that another counter refused. The same hashes open in any explorer of Stellar's testnet.
+[Every app has such a transaction](evidence/README.md#transactions).
 
 | Transaction | What it shows |
 |---|---|
@@ -117,6 +120,7 @@ A counter's trip on 30 December 2026. [Every app has such a transaction](evidenc
 | [d60a498f…](https://testnet.stellarindex.io/transactions/d60a498f061f738e61b26e66216a9ab5074f46f291a4fd6c52bc5c9bab24e735) | It's committed, and a Stellar contract is called in that transaction |
 | [d7ca08f6…](https://testnet.stellarindex.io/transactions/d7ca08f658c4a7a5067a229e7fd9b8ec1481aa4760b8d25ca346cb312afb7085) | Its contract asks for its release |
 | [d348dc2e…](https://testnet.stellarindex.io/transactions/d348dc2ee7b2daab2cbe5d8066754be7d460fb65037c464e3b5f94f69504c6e2) | It's released, one ledger later |
+| [c5528147…](https://testnet.stellarindex.io/transactions/c55281470ef2ae79495824594b088f1b42da730715587b4ea9ce8bb7da709f60) | The operator signed a commit of 3 after one of 5. The transaction failed, as the counter's contract [refuses a count that goes down](evidence/rules.txt) |
 
 Our public session's contracts, [as it names them now](live/contracts.ts):
 
@@ -150,6 +154,7 @@ Our public session's contracts, [as it names them now](live/contracts.ts):
   on it, we can settle alone. The [status page](https://flyby.network/status/#councils) says who sits on it now, and which members are our own.
 - Stellar checks signatures, not the work. A bad operator could commit a wrong state or pay deposits out wrongly, but never more of a
   token than was deposited with it. An app's contract on Stellar can [refuse what breaks its rules](https://flyby.network/docs/stellar/#check).
+  A false result that breaks none, such as another winner, passes. Without a council, who won is the operator's word.
 - If the operator signs alone, whoever steals its key can take every deposit, unless there's [a limit for each day](https://flyby.network/docs/operator/#owner).
   Our public session has none, [as a stranger could use it up](https://flyby.network/security/limits/#pause).
 - If it goes silent, players who saved the key file from the app can take out their tokens [about a day after asking](https://flyby.network/leave/),
@@ -180,7 +185,7 @@ node of the engine, which its own help calls "a local development node".
 
 The engine, the Rust SDK for session contracts, the TypeScript client under our SDK and the command-line tool are the work of Thruput's developers.
 We thank them for it. Ours are the hub, the port, the gateway, the council, our SDKs and [34 patches](engine-patches) for how a session uses the engine.
-The public session runs [with them](https://flyby.network/docs/operator/#our-engine).
+The public session runs [with them](https://flyby.network/docs/operator/#our-engine). [What a new version of the engine takes](engine-patches/README.md#new-engine-versions)
 
 ## What it uses of Stellar
 
