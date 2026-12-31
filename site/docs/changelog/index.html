@@ -3,6 +3,24 @@
 <article>
 <h1>Changelog</h1>
 <p class="lede">Newest first. A <a href="/docs/project/#versions">version</a> has all that is below it, and its files are <a href="https://github.com/FlybyNetwork/flyby/releases">on GitHub</a>. After an update, rebuild your contracts and deploy them again.</p>
+<section id="1-january-2027">
+<h2>1 January 2027</h2>
+<p>The gateway, its commands and the SDK now refuse some mistakes that they used to take without a word.</p>
+<details>
+<summary>Affects your code (1)</summary>
+<ul>
+<li><a href="/docs/reference/typescript/"><code>deposit</code></a> throws <code>NotTaken</code> for a token that isn't in <code>status.tokens</code>, as the session couldn't give it to anyone.</li>
+</ul>
+</details>
+<details>
+<summary>For operators (3)</summary>
+<ul>
+<li>A session doesn't start with a <code>payments-….db</code> or <code>journal.db</code> that is <a href="/docs/operator/#missing-files">older than its <code>session.json</code></a>, and names the file. <code>save</code> and <code>restore</code> refuse it too. A session has to run once with this version before they can tell.</li>
+<li><a href="/docs/operator/#cap"><code>npm run operator -- cap</code></a> refuses a token that the session doesn't know, where the session's <code>session.json</code> is there to say so. Elsewhere it says if it can't tell, and goes on. A limit of 0 is taken for any token. <code>npm run operator -- limit</code> refuses such a token too, with any amount.</li>
+<li>The gateway and <code>npm start</code> refuse an option that is given twice, and a second <code>--feed</code> or <code>--cap</code> for the same name. So do the commands for the operator, a council's change, a member and the witness. The gateway also refuses <code>--threshold</code> without <code>--council</code>, a <code>--port</code> above 65534, and anything but a whole number from 1 for <code>--port</code>, <code>--block-ms</code>, <code>--threshold</code>, <code>--app-fees</code> and <code>--cash-outs</code>. <code>npm start</code> checks the last two and <code>--cap</code> before it fetches or starts anything.</li>
+</ul>
+</details>
+</section>
 <section id="v0-1-0">
 <h2>0.1.0</h2>
 <p>The first version with a number. It's a testnet prototype that nobody has audited.</p>
