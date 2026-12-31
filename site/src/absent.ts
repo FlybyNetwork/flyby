@@ -1,8 +1,8 @@
-/** Leads each link to its app. One to an app that wasn't started leads nowhere and says so, and so does the page of them all. */
+/** Leads each link to its app. One to an app that wasn't started leads nowhere and says so, as does the page of them all. In a sentence it leads to ours. */
 export function lead(page: Pick<Document, "querySelector" | "querySelectorAll">, apps: Record<string, string>) {
   const absent = new Set<string>();
   for (const a of page.querySelectorAll<HTMLAnchorElement>("[data-app]")) {
-    const address = apps[a.dataset.app!];
+    const address = apps[a.dataset.app!] ?? (a.matches("footer a, h2 a, .app, .button") ? undefined : `https://${a.dataset.app}.flyby.network`);
     if (address) {
       a.href = address;
       continue;

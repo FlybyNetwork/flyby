@@ -7,7 +7,7 @@ import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, re
 import { join, relative, resolve } from "node:path";
 import { FILE, IGNORED, NAME, outlast, SDK, whyNotCalled } from "./project.ts";
 
-const TEMPLATES = "To start from a template instead, clone our repository: https://flyby.network/docs/templates/";
+const TEMPLATES = "To start from a template instead, run git clone https://github.com/FlybyNetwork/flyby and read https://flyby.network/docs/templates/";
 const CLIENTS = "node_modules/@flyby/sdk/dist/bindings/stellar";
 
 // Older ones can't run a project's TypeScript, nor all that follows here.

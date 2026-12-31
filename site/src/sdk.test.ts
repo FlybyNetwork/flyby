@@ -570,7 +570,7 @@ test("nothing is made in a folder where its contracts couldn't build, nor from a
   symlinkSync("nowhere", join(empty, "garden"));
   assert.equal(make(empty, "garden"), "You can't make a folder here. Go to one that is yours\n");
   unlinkSync(join(empty, "garden"));
-  for (const words of [["is-odd"], ["--from", "dice"], ["flyby-sdk.tgz"], ["https://example.com/other.tgz"], ["https://flyby.network/flyby-sdk.tgz", "is-odd"]]) assert.match(make(empty, "garden", ...words), /^It takes only a name: npx .*https:\/\/flyby\.network\/docs\/templates\/\n$/, words.join(" "));
+  for (const words of [["is-odd"], ["--from", "dice"], ["flyby-sdk.tgz"], ["https://example.com/other.tgz"], ["https://flyby.network/flyby-sdk.tgz", "is-odd"]]) assert.match(make(empty, "garden", ...words), /^It takes only a name: npx .* git clone https:\/\/github\.com\/FlybyNetwork\/flyby and read https:\/\/flyby\.network\/docs\/templates\/\n$/, words.join(" "));
   assert.deepEqual(readdirSync(empty), []);
 });
 

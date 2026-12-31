@@ -164,28 +164,41 @@ test("with only some apps started, each leads to those and names the rest", () =
   assert.ok(list!.includes(`<span>${APPS.filter(([name]) => !["tapline", "budget"].includes(name)).map(([, title]) => title).join(", ")}</span>`));
 });
 
+test("an app that runs without the site leads to the public one", async () => {
+  const { plugins } = await preview("VITE_TAPLINE")({ mode: "test", command: "serve" });
+  const { transformIndexHtml } = (plugins as Plugin[]).find(({ name }) => name === "addresses")!;
+  const sites = () => sorted([...(transformIndexHtml as (html: string) => string)(text("apps/tapline/about/index.html")).matchAll(/http:\/\/localhost:5172|https:\/\/flyby\.network/g)].map(([site]) => site));
+  assert.deepEqual(sites(), ["http://localhost:5172"]);
+  process.env.VITE_LEFT_OUT = "site,dice";
+  try {
+    assert.deepEqual(sites(), ["https://flyby.network"]);
+  } finally {
+    delete process.env.VITE_LEFT_OUT;
+  }
+});
+
 test("the site's links lead to the apps that run, and those to the others say that they weren't started", () => {
-  /** A link as a page has it: a name, a card with the name in bold, or a picture alone. */
-  const link = (app: string, textContent: string, { strong = "", isFoot = false } = {}) => {
+  /** A link as a page has it: a name, a card with the name in bold, a picture alone, or words of a sentence. */
+  const link = (app: string, textContent: string, { strong = "", isFoot = false, isInText = false } = {}) => {
     const has = (textContent: string) => ({ textContent, append(more: string) { this.textContent += more; } });
     const bold = strong ? has(strong) : null;
-    return { ...has(textContent), dataset: { app }, style: { cssText: "" }, bold, querySelector: () => bold, closest: () => (isFoot ? {} : null) } as unknown as HTMLAnchorElement & { bold: { textContent: string } | null };
+    return { ...has(textContent), dataset: { app }, style: { cssText: "" }, bold, querySelector: () => bold, closest: () => (isFoot ? {} : null), matches: () => !isInText } as unknown as HTMLAnchorElement & { bold: { textContent: string } | null };
   };
   const shown = (apps: Record<string, string>) => {
-    const links = [link("dice", "Try Dice"), link("budget", "Try Budget"), link("dice", "Dice Bank your pot", { strong: "Dice" }), link("dice", " \n "), link("dice", "Dice", { isFoot: true }), link("budget", "Budget", { isFoot: true })];
+    const links = [link("dice", "The live game", { isInText: true }), link("dice", "Open Dice"), link("budget", "Try Budget"), link("dice", "Dice Bank your pot", { strong: "Dice" }), link("dice", " \n "), link("dice", "Dice", { isFoot: true }), link("budget", "Budget", { isFoot: true })];
     const lede = { textContent: "All of these are live." };
     lead({ querySelectorAll: () => links, querySelector: () => lede } as unknown as Document, apps);
     return { lede: lede.textContent, links: links.map((a) => [a.href, a.ariaDisabled, a.bold?.textContent ?? a.textContent]) };
   };
   assert.deepEqual(shown({ budget: "https://budget" }), {
     lede: "Open one and try it with test money. This start left out Dice. A plain npm start has them all.",
-    links: [[undefined, "true", "Try Dice (not started)"], ["https://budget", undefined, "Try Budget"], [undefined, "true", "Dice (not started)"], [undefined, "true", " \n "], [undefined, "true", "Dice (not started)"], ["https://budget", undefined, "Budget"]],
+    links: [["https://dice.flyby.network", undefined, "The live game"], [undefined, "true", "Open Dice (not started)"], ["https://budget", undefined, "Try Budget"], [undefined, "true", "Dice (not started)"], [undefined, "true", " \n "], [undefined, "true", "Dice (not started)"], ["https://budget", undefined, "Budget"]],
   });
   assert.match(shown({}).lede, /left out Dice and Budget\. /);
   // As on a server, where all run.
   assert.deepEqual(shown({ budget: "https://budget", dice: "https://dice" }), {
     lede: "All of these are live.",
-    links: [["https://dice", undefined, "Try Dice"], ["https://budget", undefined, "Try Budget"], ["https://dice", undefined, "Dice"], ["https://dice", undefined, " \n "], ["https://dice", undefined, "Dice"], ["https://budget", undefined, "Budget"]],
+    links: [["https://dice", undefined, "The live game"], ["https://dice", undefined, "Open Dice"], ["https://budget", undefined, "Try Budget"], ["https://dice", undefined, "Dice"], ["https://dice", undefined, " \n "], ["https://dice", undefined, "Dice"], ["https://budget", undefined, "Budget"]],
   });
 });
 

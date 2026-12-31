@@ -394,6 +394,13 @@ test("the pages are told which apps a start leaves out, and those of a server ne
   try {
     assert.deepEqual(await told("Ctrl-C stops everything", "--apps", "site,budget"), [rest, rest]);
     assert.deepEqual(await told("Live: the pages are in dist/", "--live", "--apps", "site,budget"), ["nothing", "nothing"]);
+    assert.equal((await told("Ctrl-C stops everything", "--apps", "budget"))[1], `site,${rest}`);
+    // One that was asked for and can't come up is a fault, and no choice of who started it.
+    const taken = Number(/auction: "(\d+)"/.exec(readFileSync(join(dir, "start.ts"), "utf8"))![1]);
+    const other = createServer().listen(taken);
+    undo.push(() => other.close());
+    await new Promise((done) => other.once("listening", done));
+    assert.deepEqual(await told("Left out, for the reasons above: Auction", "--apps", "site,budget,auction"), Array(2).fill(rest.replace("auction,", "")));
   } finally {
     delete process.env.VITE_DICE;
     delete process.env.VITE_LEFT_OUT;

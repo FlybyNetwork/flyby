@@ -525,8 +525,9 @@ const parts = {
 const inTurn = few(network === "local" ? 5 : Infinity);
 for (const name of taken) leaveOut(name, new Error(`port ${ports[name as keyof typeof ports]} is in use`), "Stop what uses it, then stop this and start again");
 const comes = wanted.filter((name) => !missing.has(name));
-// The pages link to no app that this start leaves out, unless it has an address elsewhere. Those of a server name each other whatever runs beside them.
-const absent = live ? [] : Object.keys(ports).filter((name) => name !== "site" && !comes.includes(name) && !process.env[`VITE_${name.toUpperCase()}`]);
+// The pages link to nothing that --apps leaves out, unless the environment has an address for it. What was asked for and doesn't come up is a fault.
+// Those of a server name each other whatever runs beside them.
+const absent = live ? [] : Object.keys(ports).filter((name) => !wanted.includes(name) && !process.env[`VITE_${name.toUpperCase()}`]);
 if (absent.length) process.env.VITE_LEFT_OUT = absent.join();
 else delete process.env.VITE_LEFT_OUT;
 const bring = (names: string[]) => names.map((name) => () => inTurn(parts[name as keyof typeof parts]).catch((e: Error) => {
