@@ -9,7 +9,7 @@ import { onlyCloses } from "../../keypad.ts";
 import { sessionClock } from "../../clock.ts";
 import { closer } from "../../late.ts";
 import { exact, Told, typed, xlm } from "../../money.ts";
-import { joinOrLeave } from "../../out.ts";
+import { joinOrLeave, markOf } from "../../out.ts";
 import { startMoney } from "../../panel.ts";
 import { beganAt, past } from "../../past.ts";
 import { patient, together } from "../../patient.ts";
@@ -51,13 +51,14 @@ const { joined, network: net } = joinOrLeave({
   // A link shows a stream, and whoever is paid by it needs the file as well.
   owner: () => (watched ? undefined : signIn.who),
   // The pay is where the link says, also once the page is for a later session.
-  ...(operator && { operator: Number(operator) }),
+  ...(operator && { link: { operator: Number(operator), mark: made } }),
   records: streams,
   what: "your stream's record",
   lent: "End your stream here, and take its record back in about an hour. Its money comes separately.",
   ask: "ask",
   take: "take",
-  idle: (isAway) => (!isAway || signIn.who ? "" : watched ? "If this stream pays you, log in to save the file for your money." : "If you have a stream open, log in to end it."),
+  idle: (isAway, isEarlier) => (isAway && isEarlier ? "This link is from an earlier version of this page, so if its pay doesn't come by itself, use the file that you saved back then, or ask whoever sent you the link."
+    : !isAway || signIn.who ? "" : watched ? "If this stream pays you, log in to save the file for your money." : "If you have a stream open, log in to end it."),
 });
 /** Before the player's keys are read. */
 const signIn = startSignIn({
@@ -82,7 +83,7 @@ const { PriceEvent } = flyby_engine.v0_1;
 const { CollectEvent, FundEvent } = stream.v0_1;
 
 /** Sets apart the numbers of this contract's streams from those of one that it replaced. */
-const mark = contracts.home.slice(0, 8);
+const mark = markOf(contracts.home);
 const isEarlier = !!watched && (Number(operator) !== flyby.status.operator || made !== mark);
 if (watched) {
   $("title").textContent = "Someone pays you by the second";

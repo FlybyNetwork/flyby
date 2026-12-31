@@ -106,10 +106,10 @@ modules.module("@flyby/sdk", { namedExports: {
 } });
 for (const name of ["budget", "stream"]) modules.module(`@flyby/sdk/bindings/stellar/${name}/index.js`, { namedExports: { Client } });
 modules.module("./closing.ts", { namedExports: { ...await import("./closing.ts"), whenClosing() {} } });
-/** For which sessions and apps the page gave its file, and how many tokens that names. */
+/** For which hubs, sessions and apps the page gave its file, and how many tokens that names. */
 const files: string[] = [];
-const noted = (kind: string) => ({ status, partial }: { status: typeof contracts; partial?: true }, name: string, more = "") => files.push(`${kind} ${name}${more} ${status.operator} ${status.tokens.length}${partial ? " partial" : ""}`);
-modules.module("./wayout.ts", { namedExports: { saveWayOut: noted("saved"), noteSaved: noted("noted") } });
+const noted = (kind: string) => ({ status, partial }: { status: typeof contracts; partial?: true }, name: string, more = "") => files.push(`${kind} ${name}${more} ${status.hub} ${status.operator} ${status.tokens.length}${partial ? " partial" : ""}`);
+modules.module("./wayout.ts", { namedExports: { ...await import("./wayout.ts"), saveWayOut: noted("saved"), noteSaved: noted("noted") } });
 // With no third argument a call may move no money.
 modules.module("./agree.ts", { namedExports: { sendAs: async (...given: [{ send: (from: object) => unknown }, object]) => (assert.equal(given.length, 2), given[0].send(given[1])) } });
 modules.module("./budget/src/web.ts", { namedExports: { startWeb() {} } });
@@ -199,7 +199,7 @@ for (const name of ["budget", "stream"] as const) {
     assert.equal(localStorage.getItem(`${name}-keys-${me}`), null);
     assert(file()?.hidden === false && says().endsWith(SECRET), "the file can be saved");
     file()!.press();
-    assert.deepEqual(files.splice(0), [`saved ${name} 3 2`, `noted ${name} 3 2`]);
+    assert.deepEqual(files.splice(0), [`saved ${name} HUB 3 2`, `noted ${name} HUB 3 2`]);
     // Set by another tab that was still open, or ended elsewhere.
     sessionStorage.setItem("budget-running-APP", "7");
     press("take");
@@ -214,7 +214,7 @@ for (const name of ["budget", "stream"] as const) {
   });
 }
 
-for (const [of, label, saved] of [["3-0", "Save the file for your money", "stream 3 2"], ["2-0", "Save the file of session 2", "stream-2 2 1 partial"]] as const) {
+for (const [of, label, saved] of [["3-0-HOME", "Save the file for your money", "stream HUB 3 2"], ["2-0-HOME", "Save the file of session 2", "stream-2 HUB 2 1 partial"]] as const) {
   test(`a page that a link to ${of} opens has the file of that session for whoever is logged in, and no buttons for a record`, async () => {
     [app, parts, who, tries, answers, word] = ["stream", new Map(), undefined, 0, false, undefined];
     [had, lent] = [{ [me]: 1 }, new Map([[`${me} 0`, { operator: 3, delegation: 1n }]])];
@@ -233,6 +233,21 @@ for (const [of, label, saved] of [["3-0", "Save the file for your money", "strea
     await leaves();
   });
 }
+
+for (const link of ["3-0-BEFORE", "2-0-BEFORE", "2-0"]) test(`a page that a link to ${link} opens, which is of another contract, has no file of a hub that may be another, and says what to do`, async () => {
+  [app, parts, who, tries, answers, word] = ["stream", new Map(), undefined, 0, false, undefined];
+  [had, lent] = [{}, new Map()];
+  Object.assign(location, { search: `?stream=${link}` });
+  void import(`./stream/src/main.ts?${link}`);
+  const text = "Can't reach the session. Trying again. This link is from an earlier version of this page, so if its pay doesn't come by itself, use the file that you saved back then, or ask whoever sent you the link.";
+  await until(() => says() === text, "it says so");
+  logIn(me);
+  const before = tries;
+  await until(() => tries > before + 2, "it goes on");
+  assert.deepEqual([says(), file(), files.splice(0)], [text, undefined, []]);
+  Object.assign(location, { search: "" });
+  await leaves();
+});
 
 test("one that can be taken back comes first, then one that nobody asked for, however many there were", async () => {
   const { lentBy } = await import("./out.ts"), { budgets } = await import("./budget/src/out.ts");
@@ -363,7 +378,7 @@ for (const [who, operator, ends, money] of [
   const buttons = (part("said").children as Element[]).filter(({ hidden }) => !hidden);
   assert.deepEqual(buttons.map(({ textContent }) => textContent), ["Save the file for your money", ...(operator === 4 ? ["Save the file of session 4"] : [])]);
   for (const button of buttons) button.press();
-  assert.deepEqual(files.splice(0), ["saved budget 3 2", "noted budget 3 2", ...(operator === 4 ? ["saved budget-4 4 1 partial", "noted budget 4 1 partial"] : [])]);
+  assert.deepEqual(files.splice(0), ["saved budget HUB 3 2", "noted budget HUB 3 2", ...(operator === 4 ? ["saved budget-4 HUB 4 1 partial", "noted budget HUB 4 1 partial"] : [])]);
   await page.close();
 });
 
