@@ -137,6 +137,8 @@ export class Program {
     const all = new Map<bigint, Running>();
     /** Those that it doesn't spend now, as too little was left, until they get more or their end was told. */
     const dry = new Set(known);
+    /** Where the next turn starts of those that it only looks at. */
+    let turn = 0;
     let isReady = false;
     for (let [looked, readied] = [-Infinity, -Infinity]; isOn();) {
       if (!until(looked + LONGEST_MS, now())) {
@@ -168,11 +170,11 @@ export class Program {
           }
           // One that waits is not paid from, so nothing else tells that it is over, or that its owner stopped this program.
           for (const { id, to } of all.values()) if (isElsewhere(to)) all.delete(id);
-          const waiting = [...[...all.keys()].filter((id) => !may(id)).slice(0, LOOKS), ...[...dry].slice(0, LOOKS)];
-          await Promise.all(waiting.map(async (id) => {
+          const waiting = [...[...all.keys()].filter((id) => !may(id)), ...dry], some = waiting.slice(turn, turn + LOOKS);
+          turn = turn + LOOKS < waiting.length ? turn + LOOKS : 0;
+          await Promise.all(some.map(async (id) => {
             const budget = await look(this.#flyby, this.#app, id), runs = budget?.over === false;
-            // Those that were not looked at yet come first the next time.
-            if (runs && partOf(budget, this.address)?.per_minute) return void (dry.delete(id) && dry.add(id));
+            if (runs && partOf(budget, this.address)?.per_minute) return;
             // Once, as the answer to an earlier look can come late.
             if (all.delete(id) || dry.delete(id)) told.done(id, runs ? "Stopped" : "NotHere");
           }));
@@ -187,7 +189,7 @@ export class Program {
         } catch (e) {
           const why = DONE.find((one) => one === (e as Error).message);
           if (why) {
-            all.delete(one.id);
+            if (!all.delete(one.id)) continue;
             if (why === "NotEnough") dry.add(one.id);
             told.done(one.id, why);
           } else {
