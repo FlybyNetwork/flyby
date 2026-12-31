@@ -81,8 +81,12 @@ http://localhost:5175. `npm start` alone starts all eleven apps. The terminal pr
   and Exchange alone used [about 2.1 GB of memory](evidence/small-start.txt) on our PC, and up to 4.1 GB with the disk's cache.
 - With those three and one page in use, our PC made [86 blocks a second](evidence/pace-own.txt), one every 12 ms.
   `node evidence/pace.mjs http://127.0.0.1:8787 3` counts yours.
-- Don't leave it on for days. It keeps its whole history, [about 2 GB a day](evidence/at-rest.txt) idle and far more in use, and on an ext4 disk the
+- Don't leave it on for days like that. It keeps its whole history, [about 2 GB a day](evidence/at-rest.txt) idle and far more in use, and on an ext4 disk the
   engine stops for good after [a day at full speed](https://flyby.network/docs/operator/#disk).
+  To run it for longer, add `--keep-hours=12` to the command you start it with, after `--`, the first time and every later one. Then
+  [old blocks go](https://flyby.network/docs/operator/#old-blocks), and only a small packed copy of each stays. It takes
+  [our engine](https://flyby.network/docs/operator/#our-engine), which the Docker image doesn't have. For more hours, as Budget's shop needs, read about the
+  [disk](https://flyby.network/docs/operator/#disk) first.
 - It needs no environment variables and no keys. Testnet's faucet pays.
 - Holdfast shows plain shapes here, as we may not pass on the models we bought. The live game has them.
 - Ports 5172, 8787 and 8788 have to be free. The apps are at 5171, 5173, 5175 to 5179 and 5181 to 5184.
