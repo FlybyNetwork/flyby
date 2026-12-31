@@ -1,8 +1,7 @@
 // What Stellar has of the market, read from Stellar itself and not from the session.
 
-import { type Flyby, openRpc, readOptions } from "@flyby/sdk";
+import { type Flyby, readOptions } from "@flyby/sdk";
 import { Client as Home, type Market } from "@flyby/sdk/bindings/stellar/predict/index.js";
-import type { rpc } from "@stellar/stellar-sdk";
 import { xlm } from "../../money.ts";
 import { type Commit, newestCommit, type Server } from "../../commits.ts";
 

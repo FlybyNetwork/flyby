@@ -24,7 +24,7 @@ import { type OpenBooks, stateAfter } from "./results.ts";
 import { sentIn, type Token, toStellar, withPayers } from "./sent.ts";
 import { DAY_MS, isWithin, use } from "./share.ts";
 import { AGAINST_RULES, type Bundle, type CashOut, type HubCalls, isThere, NOT_COUNTED, OVER_LIMIT, PAUSED, type Queued, Refused, refusedWith, wasTakenBack } from "./stellar.ts";
-import { type EngineEvent, groups, readEvents } from "./tail.ts";
+import { groups, readEvents } from "./tail.ts";
 import { Turns } from "./turns.ts";
 import { answered } from "./within.ts";
 

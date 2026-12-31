@@ -1726,7 +1726,7 @@ test("blocks are read no further once whoever asked has left", async (t) => {
 test("calls that come together are kept together, and none goes on before that", async (t) => {
   const file = join(dir, "together.db");
   const sent: string[] = [];
-  const engine = createServer(async (request, response) => {
+  const engine = createServer(async (_request, response) => {
     const rows = new DatabaseSync(file, { readOnly: true });
     sent.push(String((rows.prepare("SELECT count(*) AS n FROM signature").get() as { n: number }).n));
     rows.close();

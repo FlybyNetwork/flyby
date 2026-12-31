@@ -10,7 +10,6 @@ import { buttonsOf } from "../../pretend.buttons.ts";
 import type { Bet } from "./bets.ts";
 import { BetEvent, isFrom, Player, SettleEvent } from "./player.ts";
 import type { Settled, Told } from "./table.ts";
-import { Told as Says } from "../../money.ts";
 
 const { NoAnswer, NotTaken, TOKEN } = sdk;
 const app = toBase58(address(1));

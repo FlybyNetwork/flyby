@@ -56,7 +56,7 @@ function world(t: TestContext) {
 const read = (...path: string[]) => readFileSync(join(...path)).toString("hex");
 
 test("a lost folder comes back as it was", async (t) => {
-  const { dir, copy, back, restore, save } = world(t);
+  const { dir, back, restore, save } = world(t);
   await save();
   const files = ["keys.json", "session.json", "numbers.json", "payments-port.db", "journal.db", "chain/logs/1"];
   const before = files.map((file) => read(dir, file));
@@ -69,7 +69,7 @@ test("a lost folder comes back as it was", async (t) => {
 });
 
 test("a copy is refused once either account sent anything after it", async (t) => {
-  const { dir, copy, back, owner, payer, used, restore, save } = world(t);
+  const { back, owner, payer, used, restore, save } = world(t);
   await save();
   for (const account of [owner, payer]) {
     const before = used.get(account)!;
@@ -115,7 +115,7 @@ test("a copy from before there were accounts for commits is refused once one of 
 });
 
 test("a copy that is damaged, cut short or added to is refused", async (t) => {
-  const { dir, copy, back, restore, save } = world(t);
+  const { copy, back, restore, save } = world(t);
   await save();
   const spoil = async (name: string, how: (bad: string) => void, why: RegExp) => {
     const bad = `${copy}-${name}`;
@@ -151,7 +151,7 @@ test("only a session that is stopped is copied, and only to a new folder", async
 });
 
 test("a folder without the numbers of its accounts for commits is not copied, as no copy of it could start", async (t) => {
-  const { dir, copy, channels: [known], used, silent, save } = world(t);
+  const { copy, channels: [known], used, silent, save } = world(t);
   // Made, but it has sent nothing.
   used.set(known!, 9n << 32n);
   await save();

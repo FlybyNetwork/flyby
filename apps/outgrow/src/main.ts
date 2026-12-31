@@ -14,7 +14,7 @@ import { best, Game, gain, type Gone, money } from "./game.ts";
 import { Life } from "./life.ts";
 import { letter, Minimap, Painter } from "./painter.ts";
 import { Player, START } from "./player.ts";
-import { ARENA, BEAT_MS, between, FAR, length, middles, radius, SAFE_MS, SEATS, SHUT_MS, side, type Spot, STAKE, STILL, type Wish } from "./rules.ts";
+import { ARENA, BEAT_MS, between, FAR, length, radius, SAFE_MS, SEATS, SHUT_MS, side, type Spot, STAKE, STILL, type Wish } from "./rules.ts";
 import { type Shown, Sight } from "./sight.ts";
 import { startSounds } from "./sounds.ts";
 

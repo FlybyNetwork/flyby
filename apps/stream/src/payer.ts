@@ -43,7 +43,7 @@ export class Payer extends Account {
     this.#contract = contracts.home;
   }
 
-  protected get least() {
+  protected override get least() {
     return this.takes;
   }
 

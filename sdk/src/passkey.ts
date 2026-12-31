@@ -1,6 +1,6 @@
 // The Stellar accounts that Flyby's apps make for a passkey, and whether one of them is still its passkey's alone.
 
-import { Address, contract, FeeBumpTransaction, hash, nativeToScVal, type rpc, scValToNative, StrKey, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
+import { contract, FeeBumpTransaction, hash, nativeToScVal, type rpc, scValToNative, StrKey, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import { openRpc, readOptions, type StellarNetwork } from "./stellar.ts";
 
 /** Both are on the test network: the code of an account, and the contract that checks a passkey's signature. */

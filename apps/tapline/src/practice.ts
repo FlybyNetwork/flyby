@@ -3,7 +3,7 @@ import { Prices, UNIT } from "./feed.ts";
 import { COLUMN, COLUMNS, columnAt, Heights, LEAD, PAIRS } from "./market.ts";
 import { heightOf, multiplier, ORDINARY } from "./odds.ts";
 import { startSounds } from "./sounds.ts";
-import { COSTS, ending, START, Trial } from "./trial.ts";
+import { COSTS, ending, Trial } from "./trial.ts";
 
 /** Taps on a column end this long before it starts, as in the contract. */
 const LEAD_MS = LEAD * 1000;

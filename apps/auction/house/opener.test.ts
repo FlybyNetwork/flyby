@@ -72,7 +72,7 @@ function session(t: TestContext) {
   });
   for (const [name, method] of Object.entries({ readWith, open, openAll, settle })) t.mock.method(method, "invocation", (at: Uint8Array, _gas: unknown, args: unknown) => ({ at, name, args }));
   type Call = { at: Uint8Array; name: string; args: { key: Uint8Array; here?: boolean; auction: bigint; bids?: Opened[] } & Opened };
-  const executeAndWait = async ({ invocation: { at, name, args: { key, here, auction, bids: all, ...one } } }: { invocation: Call }) => {
+  const executeAndWait = async ({ invocation: { name, args: { key, here, auction, bids: all, ...one } } }: { invocation: Call }) => {
     if (name === "readWith") {
       if (now.isDeaf) return new Promise(() => {});
       now.reader = key;

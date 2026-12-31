@@ -351,7 +351,7 @@ test("from a session that is gone an app is taken back after an hour, and from o
 
 test("a move that comes while the old session's setup lends the record finds the bets there", async (t) => {
   for (let seed = 5; seed < 12; seed++) {
-    const { setUp, run, move } = world(t, seed);
+    const { setUp, move } = world(t, seed);
     await pass(Promise.all([setUp(1), pause(seed * 500).then(() => setUp(2, "--keep-stellar"))]));
     await move(2);
     assert.deepEqual(wrong, [], `seed ${seed}`);
@@ -419,7 +419,7 @@ test("--go-on fails if another session's setup takes the app while it waits, and
 test("in any order, and with setups at the same time, nobody bets where they may not, and the app goes on where it's told to", async (t) => {
   const until = Number(process.env.RUNS ?? 25);
   for (let seed = Number(process.env.SEED ?? 1), last = seed + until; seed < last; seed++) {
-    const { setUp, run, where, change, wait, saved, said } = world(t, seed);
+    const { setUp, run, change, wait, saved, said } = world(t, seed);
     fails = 0.1;
     const pick = <T>(from: readonly T[]) => from[Math.floor(random() * from.length)]!;
     const did: string[] = [];

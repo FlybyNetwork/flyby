@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { sourceText } from "../sourceText.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {

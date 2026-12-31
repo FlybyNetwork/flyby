@@ -1,9 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { TICK } from "../sim/numbers.ts";
 import { WEAPONS, weaponById, type WeaponDef } from "../sim/weapons.ts";
-import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import {
   CUE_GAP,
   CUES,

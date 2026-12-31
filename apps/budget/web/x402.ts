@@ -2,7 +2,7 @@
 // https://github.com/x402-foundation/x402/blob/main/specs/schemes/exact/scheme_exact_stellar.md
 
 import { NETWORKS, type StellarNetwork } from "@flyby/sdk";
-import { Address, buildAuthorizationEntryPreimage, type Operation, hash, type rpc, scValToNative, Transaction, xdr } from "@stellar/stellar-sdk";
+import { Address, buildAuthorizationEntryPreimage, type Operation, hash, scValToNative, Transaction, xdr } from "@stellar/stellar-sdk";
 
 export const VERSION = 2;
 export const SCHEME = "exact";

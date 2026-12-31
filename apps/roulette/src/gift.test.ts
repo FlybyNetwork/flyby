@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { FaucetEmpty, NoAnswer, NoTokens, NotTaken } from "@flyby/sdk";
+import { FaucetEmpty, NoTokens, NotTaken } from "@flyby/sdk";
 import { askingAgain, isDry, NoGift, waiting } from "./gift.ts";
 
 const turns = () => new Promise((done) => setTimeout(done, 0));

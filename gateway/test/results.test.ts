@@ -540,7 +540,7 @@ for (const [more, isThere] of [[40, true], [150, false]] as const) {
 }
 
 test("a round ends although the session goes on, and each post says what was won by the block that it names", async (t) => {
-  const { books, add, hub, posting, signal, round, isRight } = start(t);
+  const { books, add, hub, round, isRight } = start(t);
   const at = new Map<bigint, Map<string, bigint>>();
   const go = (...events: EngineEvent[]) => {
     add(...events);

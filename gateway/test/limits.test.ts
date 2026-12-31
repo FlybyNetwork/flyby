@@ -191,7 +191,7 @@ test("calls that write the same record of a contract all run, one after the othe
 const words = (log: string) => log.split("\n").filter((line) => line.trim() && !line.includes("invalid hogd-dev stderr log line")).slice(-4).join(" | ");
 
 /** Sends payments until the engine ends, then starts it `again`, and compares it with all that was heard before. */
-async function fails(t: TestContext, dir: string, begin: (more: Partial<NodeOptions>) => ReturnType<typeof startNode>, breakIt: () => void, mend: () => void) {
+async function fails(t: TestContext, _dir: string, begin: (more: Partial<NodeOptions>) => ReturnType<typeof startNode>, breakIt: () => void, mend: () => void) {
   let ended!: (log: string) => void;
   const end = new Promise<string>((done) => (ended = done));
   let node: Awaited<ReturnType<typeof startNode>> | undefined = await begin({ onExit: ended });

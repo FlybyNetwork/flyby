@@ -39,7 +39,6 @@ import {
   RETICLE_SIZE_RANGE,
   reticleOf,
   SENSITIVITY,
-  SCOPE_BLUR,
   SettingsStore,
   visitTier,
   toHex,

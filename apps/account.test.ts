@@ -1,15 +1,13 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
-import { addressOf, engineAddress, type Flyby, NoAnswer, TOKEN } from "@flyby/sdk";
+import { addressOf, engineAddress, type Flyby, TOKEN } from "@flyby/sdk";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Account as Stellar, Asset, Keypair, nativeToScVal, Operation, rpc, StrKey, TransactionBuilder } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
 import { Account, inTurn, TooLittle } from "./account.ts";
-import { Told } from "./money.ts";
 import { address, localStorage, session, showTheirs, signer } from "./pretend.ts";
 import { isKnown } from "./who.ts";
-import { isSure } from "./why.ts";
 
 const none = () => {};
 /** Sends all of a player's money to their own account, as the money panel does. */

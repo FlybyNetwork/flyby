@@ -3,7 +3,7 @@
 
 import { checkSealed, engineAddress, type Flyby, gas, oldestKept, openedNumber, putSecret, randomKeyOf, randomSecret, type run, secretHash } from "@flyby/sdk";
 import { FlybyRandom, flyby_engine } from "@flyby/sdk/bindings/flyby_random.ts";
-import { type ContractAddress, toBase58 } from "@thruputchain/client";
+import { type ContractAddress } from "@thruputchain/client";
 import { Told } from "./money.ts";
 import { past } from "./past.ts";
 

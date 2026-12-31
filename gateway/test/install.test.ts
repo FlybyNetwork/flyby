@@ -82,7 +82,7 @@ printf '#!/bin/sh\\necho "thruput ${THRUPUT} (test)"\\n' > "$to/bin/thruput"
 });
 
 test("our build runs before any other engine, `--release` takes another, and none that somebody else put there is touched", (t) => {
-  const { dir: at, bin } = folder(t), dir = realpathSync(at);
+  const { dir: at } = folder(t), dir = realpathSync(at);
   noBuilds(dir, "http://127.0.0.1:9/", "0".repeat(64));
   writeFileSync(join(dir, "run.ts"), 'import { about, getEngine } from "./gateway/src/install.ts"; const release = process.argv[2] === "release"; await getEngine(console.log, { release }).then((it) => console.log(about(it, { release, named: !!process.env.FLYBY_ENGINE })), (e) => console.log(e.message));');
   const run = (how = "", FLYBY_ENGINE = "") => spawnSync(process.execPath, ["run.ts", how], { cwd: dir, encoding: "utf8", env: { PATH: `${join(dir, "bin")}:/usr/bin:/bin`, FLYBY_ENGINE } }).stdout;

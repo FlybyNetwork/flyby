@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ranked, sawInPlay, Scoreboard, seenInPlay, type Row, type Seen } from "../net/scoreboard.ts";
 import {
   BOARD_FADE_MS,
-  BOARD_MIN_K,
   BOARD_U,
   boardRows,
   NARROW,

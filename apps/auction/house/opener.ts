@@ -11,7 +11,7 @@ import { Auction, auction as events } from "../src/auction.ts";
 import { BIDDERS, heldUntil, inTime, PAGES, PAGES_MS, sinceBack } from "../src/bidder.ts";
 import { readCopy, sealOf } from "../src/seal.ts";
 
-const { sale: saleOf, bidders, bidOf, readWith, open, openAll, settle } = Auction.v0_1;
+const { sale: saleOf, bidders, bidOf, readWith, openAll, settle } = Auction.v0_1;
 const { BidEvent } = events.v0_1;
 const TICK_MS = 100;
 const LOOK_MS = 1000;

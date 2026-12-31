@@ -7,7 +7,6 @@ import { toBase58 } from "@thruputchain/client";
 import { claim } from "../../account.ts";
 import { address, localStorage, session, signer } from "../../pretend.ts";
 import type { SignedIn } from "../../signin.ts";
-import { WalletError } from "../../wallet.ts";
 import { isKnown } from "../../who.ts";
 import { Exchange } from "./exchange.ts";
 import { START, Trader } from "./trader.ts";
@@ -16,7 +15,7 @@ const ready = { prepare: async () => {} };
 const offers = (asks: object[]) =>
   mock.method(Exchange.v0_1.orders, "view", async () => ({ value: { bids: [], asks }, stateBlockHeight: 1n }) as never);
 const [XLM, DOLLAR] = [toBase58(address(8)), toBase58(address(9))];
-const [first, second] = [Keypair.random().publicKey(), Keypair.random().publicKey()];
+const first = Keypair.random().publicKey();
 
 const keys = JSON.stringify({ stellar: Array(32).fill(7), engine: Array(32).fill(8) });
 

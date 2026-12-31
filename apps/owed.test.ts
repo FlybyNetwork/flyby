@@ -8,7 +8,7 @@ import { leftIn, lumens, type Owes, type Owing } from "./owed.ts";
 import { address, session } from "./pretend.ts";
 
 /** A contract that holds so much XLM, of which the bank has 100, and an open bet of 5 that brings 10. */
-function contract(t: TestContext, holds: bigint, bet: bigint, says?: bigint, { isPart = false, behind = [] as bigint[], oldest = 1n, dollars = 0n, isXlmOnly = false } = {}) {
+function contract(_t: TestContext, holds: bigint, bet: bigint, says?: bigint, { isPart = false, behind = [] as bigint[], oldest = 1n, dollars = 0n, isXlmOnly = false } = {}) {
   const { flyby } = session();
   const values = { bank: 100n * TOKEN, bet, says };
   Object.assign(flyby.status, { account: toBase58(address(3)) });
@@ -90,7 +90,7 @@ test("a lot that isn't over owes its best bid, and what it kept of false ones to
   assert.deepEqual([sale, { ...sale, best: null }, { ...sale, over: true }].map((it) => parts[0]!.owes(it)), [55n, 5n, 0n].map(lumens));
 });
 
-test("a contract with more bets than fit in one page of events or one request has each of them counted once", async (t) => {
+test("a contract with more bets than fit in one page of events or one request has each of them counted once", async () => {
   const { flyby } = session();
   const BETS = 25, PAGE = 7, BATCH = 10, asked: number[] = [];
   /** The newest first, as the session lists them. */

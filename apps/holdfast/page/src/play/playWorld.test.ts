@@ -1,17 +1,9 @@
-import { codeYardBoxes, dockBodyOnly, dockBoxes } from "../sim/dock.ts";
-import { YARD_LADDERS } from "../sim/world.ts";
-import { existsSync, readFileSync } from "node:fs";
-import * as THREE from "three/webgpu";
-import { describe, expect, it, vi } from "vitest";
+import { codeYardBoxes, dockBoxes } from "../sim/dock.ts";
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
 import { sourceText } from "../sourceText.ts";
-import type { Box, World } from "../sim/types.ts";
-import { islandGrid } from "../sim/island.ts";
-import { TEST_HILLS, terrainHeight, type TerrainSpec } from "../sim/terrain.ts";
-import { boxGeo } from "../world/geo.ts";
-import { type SimExports } from "../../rules/js/sim-wasm.ts";
-import { createTown } from "./hills.ts";
-import { placeScatter, scatterBoxes, scatterCapsules, treeSheer } from "./scatter.ts";
-import { madeYard, measureBoxes, standAt, type WorldInfo } from "./playWorld.ts";
+import type { Box } from "../sim/types.ts";
+import { standAt, type WorldInfo } from "./playWorld.ts";
 
 describe("the baked play world", () => {
   it("counts the dock and the code yard the page builds, and as many boxes as its parts", () => {
