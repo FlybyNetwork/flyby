@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import * as sdk from "@flyby/sdk";
 
 test("what the status page says of the money is never older than half a minute", async (t) => {
@@ -54,10 +54,13 @@ test("what the status page says of the money is never older than half a minute",
   mocked("./signers.ts", { watchChange() {} });
   t.mock.method(console, "warn", () => {});
   const status = { hub: "HUB", operator: 1, network: {}, feeds: [], tokens: [{ symbol: "XLM", stellar: "CX", engine: "x" }], freeGb: 100, cashOuts: { waiting: 1, seconds: 0, failed: 0, unpaidAge: 1, unpaid: { CX: { amount: "10" } } } };
+  /** Whether Stellar closes a ledger every five seconds, which this page hears of while it is seen. */
+  let [goesOn, went] = [true, 0];
   /** Time goes on, a second at a time, and the session answers every other one, unless it is `away`, or refuses the calls. */
   const after = async (seconds: number, session: object | "crowded" | "away" = status) => {
     for (let i = 0; i < seconds; i++) {
       t.mock.timers.tick(1000);
+      if (goesOn && !(globalThis.document as { hidden: boolean }).hidden && went++ % 5 === 0) ledger({ sequence: went });
       if (typeof session === "object" && i % 2 === 0) hears({ status: { ...session }, asked: Date.now() });
       if (session === "away") hears(undefined);
       for (let turns = 0; turns < 10; turns++) await new Promise((done) => setImmediate(done));
@@ -125,34 +128,31 @@ test("what the status page says of the money is never older than half a minute",
   assert.deepEqual(shown(), good);
 
   // One answer that is missed takes nothing away.
-  ledger({ sequence: 1 });
   ledger(undefined, false);
   assert.deepEqual(shown(), good);
   await after(20);
   assert.deepEqual(shown(), good);
 
   // Stellar's server answers, but has had no new ledger for a while.
+  goesOn = false;
   ledger(undefined, true);
   assert.deepEqual(shown(), unread);
   await after(30);
   ledger(undefined, false);
   await after(30);
   assert.deepEqual(shown(), unread);
-  // What was asked for before it went on is still of the old one,
+  // Nothing is asked for before it is known to go on, which takes two new ledgers.
+  goesOn = true;
+  while (went % 5) went++;
+  await after(5);
+  assert.deepEqual(shown(), unread);
+  await after(1);
+  assert.deepEqual(shown(), good);
+  // It stands still only while it is read.
   takes = 8000;
   await after(6);
-  ledger({ sequence: 2 });
-  for (let i = 0; i < 7; i++) {
-    await after(1);
-    assert.deepEqual(shown(), unread);
-  }
-  // also if it stood still only while that was read.
-  await after(12);
-  assert.deepEqual(shown(), good);
-  await after(3);
   ledger(undefined, true);
-  ledger({ sequence: 3 });
-  await after(4);
+  await after(8);
   assert.deepEqual(shown(), unread);
   takes = 0;
   await after(12);
@@ -165,7 +165,7 @@ test("what the status page says of the money is never older than half a minute",
   (globalThis.document as { hidden: boolean }).hidden = false;
   looks();
   assert.deepEqual(shown(), ["", "Asking", unread[2]], "nobody has tried to read it yet");
-  await after(6);
+  await after(10);
   assert.deepEqual(shown(), good);
 
   // The session refuses calls: what waits is as old as its last answer, whatever else is read.
@@ -218,4 +218,129 @@ test("what the status page says of the money is never older than half a minute",
   // Nor is it nothing if the session names the token in another way.
   await after(10, { ...other, cashOuts: { ...older, unpaidAge: 1, unpaid: { x: { amount: "0" } } } });
   assert.deepEqual([shown()[0], shown()[2]], exact);
+});
+
+/** The page with its real `pulse.ts`, each time as if it was just opened. Stellar's server says `health`, and time goes on by `everyMs`. */
+async function opened(t: TestContext, name: string) {
+  const hooks = registerHooks({
+    resolve: (path, context, next) => next(path === "./pulse.ts" ? `${path}?${name}` : path, context),
+    load(url, context, next) {
+      const file = next(url, context);
+      return /\/(status|pulse)\.ts\?/.test(url) ? { ...file, source: `import.meta.env = { VITE_GATEWAY: "session" }; ${Buffer.from(file.source as Uint8Array)}` } : file;
+    },
+  });
+  t.after(() => hooks.deregister());
+  const page = readFileSync(new URL("../status/index.html", import.meta.url), "utf8");
+  const rows = [...page.matchAll(/data-check="(\w+)"/g)].map(([, check]) => {
+    const parts: Record<string, { textContent: string }> = { dt: { textContent: check! }, dd: { textContent: "" } };
+    return { dataset: { check: check! }, className: "", querySelector: (part: string) => parts[part]! };
+  });
+  const made = () => ({ dataset: {}, textContent: "", cells: [] as { textContent: string }[], append(...all: { textContent: string }[]) { this.cells.push(...all); } });
+  let table: ReturnType<typeof made>[] = [];
+  const books = { dataset: {}, tHead: { rows: [{ cells: [] }] }, tBodies: [{ replaceChildren: (...all: typeof table) => void (table = all) }] };
+  const document = Object.assign(new EventTarget(), { hidden: false, createElement: made, getElementById: (id: string) => (id === "books" ? books : { textContent: "", hidden: false }), querySelectorAll: () => rows });
+  Object.assign(globalThis, { document, matchMedia: () => new EventTarget() });
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 1_800_000_000_000 });
+  t.mock.method(performance, "now", () => Date.now() - 1_700_000_000_000);
+  t.mock.method(console, "warn", () => {});
+
+  const tokens = [{ symbol: "XLM", stellar: "CX", engine: "x" }, { symbol: "USD", stellar: "CU", engine: "u" }];
+  const status = {
+    hub: "HUB", operator: 1, network: { rpcUrl: "stellar" }, feeds: [], tokens, block: 1, freeGb: 100,
+    cashOuts: { waiting: 2, seconds: 0, failed: 0, unpaidAge: 1, unpaid: { CU: { amount: "3" }, CX: { amount: "10" } } },
+  };
+  const stellar = { health: (): object => ({}) };
+  t.mock.method(globalThis, "fetch", async (url: string) =>
+    url === "stellar" ? Response.json({ id: 1, ...stellar.health() }) : url.startsWith("session/status") ? Response.json(status) : new Response("", { status: 404 }));
+  const never = () => new Promise(() => {});
+  const mocked = (path: string, namedExports: object) => t.mock.module(path.startsWith(".") ? new URL(path, import.meta.url).href : path, { namedExports });
+  mocked("@flyby/sdk", { ...sdk, connect: async () => ({}), readBacking: async () => {
+    // Or it would always be read at the very moment when the ledgers are asked for.
+    await new Promise((done) => setTimeout(done, 300));
+    return [{ symbol: "XLM", held: 100n, owed: 90n }, { symbol: "USD", held: 7n, owed: 5n }];
+  } });
+  mocked("./council.ts", { AWAY: "", NOBODY: "", UNREAD: "", readCouncil: never, seatText() {}, trustText() {}, works() {} });
+  mocked("./shell.ts", { APPS: {} });
+  mocked("./signers.ts", { watchChange() {} });
+  await import(`./status.ts?${name}`);
+  return {
+    stellar,
+    async after(seconds: number, look = () => {}, everyMs = 1000) {
+      for (let left = seconds * 1000; left > 0; left -= everyMs) {
+        t.mock.timers.tick(everyMs);
+        for (let turns = 0; turns < 20; turns++) await new Promise((done) => setImmediate(done));
+        look();
+      }
+    },
+    hide(hidden: boolean) {
+      document.hidden = hidden;
+      document.dispatchEvent(new Event("visibilitychange"));
+    },
+    shown() {
+      const row = rows.find(({ dataset }) => dataset.check === "money")!;
+      return [row.className, row.querySelector("dd").textContent.split(".")[0], ...table.map(({ cells }) => cells.map(({ textContent }) => textContent).join(" "))];
+    },
+  };
+}
+const healthy = (latestLedger: number, closed = Date.now()) => ({ result: { latestLedger, latestLedgerCloseTime: String(Math.floor(closed / 1000)) } });
+/** A ledger every five seconds. */
+const goingOn = () => healthy(Math.floor(Date.now() / 5000), Math.floor(Date.now() / 5000) * 5000);
+const FULL = ["good", "The hub's books have all that the accounts in the session have", "XLM 0.0000100 0.0000090 0.0000010", "USD 0.0000007 0.0000005 0.0000003"];
+const NONE = ["XLM Unknown Unknown 0.0000010", "USD Unknown Unknown 0.0000003"];
+const ASKING = ["", "Asking", ...NONE], UNREAD = ["", "Unknown, as it can't be read now", ...NONE];
+
+test("a page that was just opened shows the money once Stellar closed a ledger, each token's in its own row", async (t) => {
+  const { stellar, after, shown } = await opened(t, "opened");
+  stellar.health = goingOn;
+  await after(2);
+  assert.deepEqual(shown(), ASKING);
+  await after(6);
+  assert.deepEqual(shown(), FULL);
+  await after(120, () => assert.deepEqual(shown(), FULL));
+});
+
+for (const [name, health] of Object.entries({
+  "answers as if nothing was wrong": () => healthy(7, 1_799_996_400_000),
+  "says that its newest ledger is old": () => ({ error: { code: -32603, message: "latency (1h0m0s) since last known ledger closed is too high (>30s)" } }),
+}))
+  test(`nothing that a Stellar server says which stands still counts, though it ${name}`, async (t) => {
+    const { stellar, after, shown, hide } = await opened(t, name.replaceAll(" ", "-"));
+    stellar.health = health;
+    await after(1);
+    await after(28, () => assert.deepEqual(shown(), ASKING));
+    await after(5);
+    await after(60, () => assert.deepEqual(shown(), UNREAD));
+
+    // It goes on, and then stops while nobody looks.
+    stellar.health = goingOn;
+    await after(12);
+    assert.deepEqual(shown(), FULL);
+    if ("error" in health()) {
+      // It can say so sooner than half a minute after this page heard of its newest ledger.
+      stellar.health = health;
+      await after(1);
+      await after(40, () => assert.deepEqual(shown(), UNREAD), 100);
+      stellar.health = goingOn;
+      await after(12);
+      assert.deepEqual(shown(), FULL);
+    }
+    hide(true);
+    await after(3600);
+    const last = goingOn();
+    stellar.health = () => ("error" in health() ? health() : last);
+    hide(false);
+    assert.deepEqual(shown().slice(0, 2), ["", "Asking"]);
+    await after(29, () => assert.notEqual(shown()[0], "good"));
+    await after(5);
+    await after(60, () => assert.deepEqual(shown(), UNREAD));
+    stellar.health = () => healthy(Math.floor(Date.now() / 5000) + 10);
+    await after(12);
+    assert.deepEqual(shown(), FULL);
+  });
+
+test("two Stellar servers that stand still and answer in turn look like a new ledger only once", async (t) => {
+  const { stellar, after, shown } = await opened(t, "in-turn");
+  stellar.health = () => healthy(Date.now() % 2000 ? 7 : 8, 1_799_996_400_000);
+  await after(65);
+  await after(300, () => assert.deepEqual(shown(), UNREAD));
 });
