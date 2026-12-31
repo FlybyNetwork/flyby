@@ -16,7 +16,7 @@ import { HttpTransport } from "@thruputchain/client/transport";
 import { connect, gas, NETWORKS, openHub, openWallet } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { askAll, type Block, Journal } from "../src/journal.ts";
-import { runAgain, startMember, whole } from "../src/member.ts";
+import { checkOrder, MOST_CALL, runAgain, startMember, whole } from "../src/member.ts";
 import { KEEP_FROM } from "../src/newest.ts";
 import { startNode } from "../src/node.ts";
 import { type Compared, ENDS, verdict } from "../src/verdict.ts";
@@ -584,6 +584,30 @@ test("the first block after a start is compared with the one before it to the na
   const { why, doubt } = await run(51);
   assert.match(why!, /Block 51 can't be run: it says that it was made 1 ms before/);
   assert.equal(doubt, "garbled");
+});
+
+test("a member calls a time or a call wrong for its form only if no engine reads it", { timeout: 120_000 }, async (t) => {
+  const { second } = await engines(t);
+  /** With the longest number that one of many calls can have. Too long a request ends the connection at times before it has an answer. */
+  const reads = async (method: string, params: object) => {
+    const answer = await fetch(second.url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify([{ jsonrpc: "2.0", id: 99_999, method, params }]) }).then((a) => a.json() as any, () => undefined);
+    return Array.isArray(answer) && answer[0].error?.code !== -32602;
+  };
+  const takes = (its: object) => {
+    try {
+      checkOrder([{ height: 1, time: "1", txsHash: "", eventsHash: "", storageHash: "", calls: [], ...its }], 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const MOST_TIME = 2n ** 64n - 1n, long = "0x" + "0".repeat(MOST_CALL - 2);
+  for (const [time, is] of [["0", true], ["1", true], ["00", false], ["01", false], [`0${BigInt(Date.now()) * 1_000_000n}`, false], [String(MOST_TIME + 1n), false], ["9".repeat(20), false], [String(MOST_TIME), true]] as const) {
+    assert.deepEqual([await reads("dev_produceBlock", { blockTimepoint: time }), takes({ time })], [is, is], time);
+  }
+  for (const [call, is] of [["0x", true], ["0x00", true], ["0x09af", true], [long, true], [`${long}00`, false], ["", false], ["00", false], ["zz", false], ["0x0", false], ["0xAB", false], ["0Xab", false], ["0xzz", false], [" 0x00", false], ["0x00\n", false], ["\ud800", false]] as const) {
+    assert.deepEqual([await reads("sendTransaction", { signedTransaction: call }), takes({ calls: [call] })], [is, is], `${call.slice(0, 20)}, ${call.length} long`);
+  }
 });
 
 /** Two chains without a hub, the first a day old, at one address. It shows the one that `shown` names. */

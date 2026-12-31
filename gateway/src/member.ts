@@ -928,21 +928,19 @@ export async function startMember(options: MemberOptions) {
         // In small steps, so that what they hold is signed soon.
         for (let i = 0; i < blocks.length; i += STEP) {
           const some = blocks.slice(i, i + STEP);
-          await runAgain(client, node!.url, some, tip, options.isWitness ? async (height) => {
+          const states = await runAgain(client, node!.url, some, tip, options.isWitness ? async (height) => {
             doubted = `Block ${height} came out differently, and the session has not given it again since`;
             const [again] = await after(height - 1);
             doubted = undefined;
             return again;
           } : undefined);
-          const last = some.at(-1)!;
-          // The state after it holds what all the blocks before left, but a hash that is wrong only on one of those isn't seen.
           if (!options.isWitness) {
-            const isSame = hashOfState(await stateAfter(client, BigInt(last.height))) === last.storageHash;
-            if (!isSame && seen.isAlike) throw new OtherRun(`Block ${last.height} comes out with another state than it says`, "engine", last);
+            const other = some.find(({ storageHash }, i) => states[i] !== storageHash);
             // One that it had already says only what the state was then.
-            if (isSame && last.height > tip) isOld = false;
+            if (some.some((block) => block.height > tip && block.height < (other?.height ?? Infinity))) isOld = false;
+            if (other && seen.isAlike) throw new OtherRun(`Block ${other.height} comes out with another state than it says`, "engine", other);
           }
-          height = last.height;
+          height = some.at(-1)!.height;
           await take().catch((e) => {
             // What it took of these before that came out right too, so it's still signed.
             const newest = e instanceof Missed && some.find((block) => block.height === seen.height);
@@ -1257,19 +1255,28 @@ export async function startMember(options: MemberOptions) {
 
 /** `time` is when the block at `height` was made, in nanoseconds as in the blocks. */
 export function checkOrder(blocks: Block[], height: number, time = 0n) {
-  for (const { height: is, time: made } of blocks) {
+  for (const block of blocks) {
+    const { height: is, time: made, calls } = block;
     if (is !== ++height) throw new Disagreement(`Block ${height} is missing, and the session gives block ${is} instead`, "garbled");
+    // Our engine would not even read it, which looks like trouble of its own.
+    if (String(BigInt.asUintN(64, BigInt(made))) !== made) throw new Disagreement(`Block ${height} can't be run: no engine writes a time as ${made}`, "garbled", block);
+    if (!calls.every(isCall)) throw new Disagreement(`Block ${height} can't be run: no engine reads one of its calls`, "garbled", block);
     // Our engine would not make it, and say nothing.
     if (BigInt(made) < time) throw new Disagreement(`Block ${height} can't be run: it says that it was made ${Math.ceil(Number(time - BigInt(made)) / 1e6)} ms before the block it follows`, "garbled");
     time = BigInt(made);
   }
 }
 
+/** The engine reads requests of up to 10 MiB, and this is what a call can have of one. No gateway takes one that is nearly as long. */
+export const MOST_CALL = 10 * 1024 * 1024 - 92;
+/** Whether an engine reads it as a call at all: whole bytes in small letters. */
+const isCall = (call: string) => call.length <= MOST_CALL && call.length % 2 === 0 && call.startsWith("0x") && !/[^0-9a-f]/.test(call.slice(2));
+
 /** Why an engine does not take a call that says something about the call. All else is our engine's own trouble. */
 const LASTING = new Set(["invalidParams", "transactionInvalid", "transactionRejected"]);
 
-/** Runs the calls of the blocks past `tip`, and compares what came of all of them. With `again`, which asks for a block
- * once more, one that comes differently then is not held against the operator. */
+/** Runs the calls of the blocks past `tip`, and compares what came of all of them. Gives the hash of the state after each, which is the session's
+ * only if both began alike. With `again`, which asks for a block once more, one that comes differently then is not held against the operator. */
 export async function runAgain(client: Client, url: string, blocks: Block[], tip = 0, again?: (height: number) => Promise<Block | undefined>) {
   /** Those that our engine will never take make the block come out differently, which is seen below. */
   const refused = new Map<number, string>();
@@ -1297,6 +1304,7 @@ export async function runAgain(client: Client, url: string, blocks: Block[], tip
     before.push(["dev_produceBlock", { blockTimepoint: block.time }]);
   }
   await next();
+  const states: string[] = [];
   for (const block of blocks) {
     const head = await made(client, block.height);
     // A block that our engine left out gives its height to the next one, and an empty one has the same hashes at any time.
@@ -1312,14 +1320,16 @@ export async function runAgain(client: Client, url: string, blocks: Block[], tip
       }
       throw new OtherRun(`Block ${block.height} comes out differently: its calls make something else than it says${why}`, "engine", block);
     }
+    states.push(head.state);
   }
+  return states;
 }
 
 /** A block just made is not always there to be read at once. */
 async function made(client: Client, height: number) {
   for (let tries = 0; tries < 2000; tries++) {
     const block = await client.getBlockByHeight({ blockHeight: BigInt(height) });
-    if (block) return { time: BigInt(block.blockTimepoint), txsHash: text(block.txsHash), eventsHash: text(block.eventsHash) };
+    if (block) return { time: BigInt(block.blockTimepoint), txsHash: text(block.txsHash), eventsHash: text(block.eventsHash), state: text(block.storageHash) };
     await sleep(2);
   }
   throw new Error(`Our engine did not make block ${height}`);
@@ -1841,7 +1851,7 @@ export class Seen {
   }
 
   set states(states: [number, string][]) {
-    this.#write("states", JSON.stringify(states));
+    this.#lightly(() => this.#write("states", JSON.stringify(states)));
   }
 
   begin(block: number, time: number, state: string) {

@@ -179,7 +179,7 @@ test("a call our own engine had no room for is not held against the operator", a
   }).listen(0, "127.0.0.1");
   await once(engine, "listening");
   t.after(() => void engine.close());
-  const client = { getBlockByHeight: async () => ({ blockTimepoint: "1", txsHash: "other", eventsHash: "other" }) };
+  const client = { getBlockByHeight: async () => ({ blockTimepoint: "1", txsHash: "other", eventsHash: "other", storageHash: "other" }) };
   const block = { height: 2, time: "1", txsHash: "a", eventsHash: "b", storageHash: "c", calls: ["0x00"] };
   let again: (() => Promise<typeof block | undefined>) | undefined;
   const url = () => `http://127.0.0.1:${(engine.address() as AddressInfo).port}`;
@@ -192,7 +192,7 @@ test("a call our own engine had no room for is not held against the operator", a
   await assert.rejects(runAgain(client as never, url(), [{ ...block, time: "2" }], 2), isUnfit(/Our engine has block 2 with another time/));
   // One that had room again a moment later makes the same block.
   busy = 2;
-  await runAgain({ getBlockByHeight: async () => ({ ...block, blockTimepoint: "1" }) } as never, url(), [{ ...block, calls: ["0x01", "0x02", "0x03"] }], 1);
+  assert.deepEqual(await runAgain({ getBlockByHeight: async () => ({ ...block, blockTimepoint: "1" }) } as never, url(), [{ ...block, calls: ["0x01", "0x02", "0x03"] }], 1), ["c"]);
   assert.deepEqual(taken.splice(0), ["0x03", "0x01", "0x02", "dev_produceBlock"]);
   // Nor is a block that it failed to make, whose calls are then in the next one.
   [kind, isStuck, busy] = ["backendTimeout", true, 0];
@@ -221,6 +221,13 @@ test("blocks that skip one or go back in time are named", () => {
   assert.throws(() => checkOrder([block(5, 100), block(7, 101)], 4), /Block 6 is missing/);
   assert.throws(() => checkOrder([block(5, 100), block(6, 98)], 4), /Block 6 can't be run: .* 2 ms before/);
   assert.throws(() => checkOrder([block(5, 100)], 4, 100_000_100n), /Block 5 can't be run: .* 1 ms before/);
+  // What an engine would not read says something about the session, and nothing about ours.
+  const most = String(2n ** 64n - 1n);
+  checkOrder([{ ...block(5, 100), calls: ["0x", "0x09af"] }, { ...block(6, 100), time: most }], 4);
+  for (const time of ["0100000000", "00", String(2n ** 64n)]) assert.throws(() => checkOrder([{ ...block(5, 100), time }], 4), { message: `Block 5 can't be run: no engine writes a time as ${time}`, doubt: "garbled" });
+  for (const call of ["", "zz", "00", "0x0", "0xAB", "0Xab", "0xzz", " 0x00", "0x00\n", "0x00 0", "\ud800"]) {
+    assert.throws(() => checkOrder([{ ...block(5, 100), calls: ["0x00", call] }], 4), { message: "Block 5 can't be run: no engine reads one of its calls", doubt: "garbled" });
+  }
 });
 
 test("a witness rests when Stellar's server says it asks too often, and a member goes on", async (t) => {
@@ -1267,6 +1274,7 @@ test("a member waits for the disk before it signs, and only then, so a power cut
       past = seen.keep([block(++height)], past);
       seen.held([]);
       seen.add(height, { bundles: [bundle(height, 1)], exits: [] });
+      seen.states = [[height + 1, "00"]];
     }
     assert.equal(disk.onDisk, onDisk, "running blocks waits for no disk");
     assert.ok(disk.log().length > onDisk);

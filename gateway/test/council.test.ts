@@ -991,12 +991,38 @@ test("whatever a member finds wrong is held against the session only if its own 
     assert.match(member.why!, says, name);
     assert(!log.slice(before).some((e: any) => e.name === "judge" && e.kind === "disagrees"), name);
   }
-  // Blocks in a wrong order have to come right too, but it goes by none of their numbers.
+  // One block that says a wrong state each time it's given is found each time, also among others that it runs at once.
+  for (const [name, lie, isBlamed, sql] of [
+    ["in a new folder", 57, true, "INSERT OR REPLACE INTO note VALUES ('spoiled', 'yes')"],
+    ["new to an old folder", top + 5, true, "SELECT 1"],
+    ["one that an old folder had", top - 5, false, `${behind}; UPDATE note SET value = '${top - 20}' WHERE name = 'height'; ${late}${top - 20}`],
+  ] as const) {
+    back("judge-good");
+    rmSync(join(dir, "differs.json"), { force: true });
+    const db = new DatabaseSync(join(dir, "seen.db"));
+    db.exec(sql);
+    db.close();
+    for (const again of [false, true]) {
+      const before = log.length;
+      // The first time it's the last one there is.
+      tamper = (blocks) => blocks.filter((b) => again || lie !== 57 || b.height <= lie).map((b) => (b.height === lie ? { ...b, storageHash: other } : b));
+      const member = await watch("judge", 9668, { session: `${shown}lies/` });
+      await until(`${name}, ${again ? "again" : "at first"}`, () => member.why).finally(() => member.stop());
+      tamper = (blocks) => blocks;
+      assert.match(member.why!, new RegExp(`Block ${lie} comes out with another state than it says`), name);
+      assert.equal(LOST.test(member.why!), !again && !isBlamed, name);
+      assert.equal(log.slice(before).some((e: any) => e.name === "judge" && e.kind === "disagrees"), again || isBlamed, name);
+      assert.equal(JSON.parse(readFileSync(join(dir, "differs.json"), "utf8")).isPast, !again && !isBlamed, name);
+    }
+  }
+  // Blocks in a wrong order or form have to come right too, but it goes by none of their numbers.
   const orders: [name: string, first: number, lie: (blocks: any[]) => any[], says: RegExp][] = [
     ["one missing in a new folder", 51, (blocks) => blocks.filter((b) => b.height !== 51), /Block 51 is missing/],
     ["numbers that nobody made", top + 1, (blocks) => blocks.map((b) => (b.height > top ? { ...b, height: b.height + 5_000_000 } : b)), /Block 101 is missing/],
     ["the same one again", top + 1, (blocks) => blocks.map((b) => (b.height > top ? { ...b, height: top } : b)), /Block 101 is missing/],
-    ["back in time", top + 1, (blocks) => blocks.map((b) => (b.height === top + 1 ? { ...b, time: "0" } : b)), /Block 101 can't be run/],
+    ["back in time", top + 1, (blocks) => blocks.map((b) => (b.height === top + 1 ? { ...b, time: "0" } : b)), /Block 101 can't be run: it says that it was made/],
+    ["a time with a zero before it", top + 1, (blocks) => blocks.map((b) => (b.height === top + 1 ? { ...b, time: `0${b.time}` } : b)), /Block 101 can't be run: no engine writes a time as 0/],
+    ["a call that is none", top + 1, (blocks) => blocks.map((b) => (b.height === top + 1 ? { ...b, calls: ["zz"] } : b)), /Block 101 can't be run: no engine reads one of its calls/],
   ];
   for (const [name, first, lie, says] of orders) {
     back("judge-good");
@@ -1008,10 +1034,11 @@ test("whatever a member finds wrong is held against the session only if its own 
       db.close();
     }
     tamper = lie;
-    const member = await watch("judge", 9668, { session: `${shown}lies/` });
+    const before = log.length, member = await watch("judge", 9668, { session: `${shown}lies/` });
     await until(name, () => member.why).finally(() => member.stop());
     tamper = (blocks) => blocks;
     assert.match(member.why!, says, name);
+    assert(log.slice(before).some((e: any) => e.name === "judge" && e.kind === "disagrees"), name);
     const { last } = JSON.parse(readFileSync(file, "utf8"));
     assert(last.block >= first && last.block <= first + 100, `${name}: until ${last.block}`);
     shownTo = first - 1;
