@@ -14,6 +14,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { endAfter } from "../../apps/ending.ts";
 import { freeOf, importFailed, installUntil } from "./install.ts";
+import { LAST_PORT, once, whole } from "./options.ts";
 import { plainly } from "./plainly.ts";
 import { hours } from "./text.ts";
 
@@ -24,7 +25,8 @@ const [{ NETWORKS }, { addressIn, keyIn, startMember, unsignedIn }, { checkForCo
   process.exit(1);
 });
 
-const { values } = parseArgs({
+const { values, tokens } = parseArgs({
+  tokens: true,
   options: {
     session: { type: "string" },
     network: { type: "string", default: "local" },
@@ -47,6 +49,7 @@ const { values } = parseArgs({
     refused: { type: "boolean", default: false },
   },
 });
+once(tokens, []);
 const hasKey = (dir: string) => existsSync(join(dir, "key.json"));
 const [usual, before] = ["data/member", join(import.meta.dirname, "../data/member")];
 const dir = values.dir ?? (!hasKey(usual) && hasKey(before) ? before : usual);
@@ -97,7 +100,7 @@ const open = async () => {
     session: session.replace(/\/*$/, "/"),
     dir,
     host: values.host,
-    port: Number(values.port),
+    port: whole("port", values.port, LAST_PORT),
     keepHours: hours(values["keep-hours"]),
     recent: values.recent,
     stellar: { ...NETWORKS[network], ...(rpc && { rpcUrl: rpc }) },

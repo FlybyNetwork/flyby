@@ -47,6 +47,7 @@ import { AnotherCopy, askNumbers, Numbers, numbersIn, numbersOf } from "./number
 import { Packs } from "./packs.ts";
 import { hasTable, Payments } from "./payments.ts";
 import { openBooks } from "./results.ts";
+import { checkCaps, DOLLAR } from "./options.ts";
 import { startSaver } from "./saver.ts";
 import { type Owed, startServices } from "./services.ts";
 import { came, startStock } from "./stock.ts";
@@ -65,7 +66,6 @@ const CAP = 1_000_000n * TOKEN;
 /** All the XLM there is. On a test network it is worth nothing, and the faucet brings more of it for as long as people come. */
 const ALL_XLM = 100_000_000_000n * TOKEN;
 /** A test asset of the operator's own, worth nothing. */
-const DOLLAR = "TESTUSD";
 /** What the faucet keeps, and what it gives each time. */
 const STOCK = 1_000_000n * TOKEN;
 const GIFT = 1000n * TOKEN;
@@ -167,12 +167,6 @@ export interface Saved {
 }
 
 const JOURNAL = "journal.db";
-
-/** Refuses a limit on a token that no session of ours has. */
-export function checkCaps(caps: ReadonlyMap<string, bigint>) {
-  const strange = [...caps.keys()].find((symbol) => !["XLM", DOLLAR].includes(symbol));
-  if (strange) throw new Error(`This session has no ${strange}, only XLM and ${DOLLAR}`);
-}
 
 /** Starts an engine, sets it up on first use, and links it to Stellar. */
 export async function startSession(options: SessionOptions) {

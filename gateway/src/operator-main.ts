@@ -22,10 +22,12 @@ import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import { engineAddress, NETWORKS, openHub, openRpc, TOKEN } from "@flyby/sdk";
 import { goBack, ledgerOf } from "./backup.ts";
 import { asOwner } from "./operator.ts";
+import { once } from "./options.ts";
 import { hubCalls, lacksCall } from "./stellar.ts";
 import { load, save } from "./text.ts";
 
-const { values, positionals: [what, given] } = parseArgs({
+const { values, tokens, positionals: [what, given] } = parseArgs({
+  tokens: true,
   allowPositionals: true,
   options: {
     network: { type: "string", default: "testnet" },
@@ -38,6 +40,7 @@ const { values, positionals: [what, given] } = parseArgs({
     to: { type: "string" },
   },
 });
+once(tokens, []);
 /** npm starts this in the gateway's folder, and a file is named from where the operator is. */
 const named = (path: string) => resolve(process.env.INIT_CWD ?? ".", path);
 const LEDGERS_AN_HOUR = 720;

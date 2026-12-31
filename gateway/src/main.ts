@@ -25,17 +25,19 @@ import { startNames } from "./names.ts";
 import { checkForCouncil, neededBy, neededIn } from "./node.ts";
 import { calm, type CalmSource, canMark, careful, postPrices, type PriceSource, shown, stoppedIn, together, unless } from "./prices.ts";
 import { installUntil } from "./install.ts";
+import { handedOn, LAST_PORT, once, whole } from "./options.ts";
 import { reflector } from "./reflector.ts";
 import { endsEarly, lasting, type Room, roomIn, shortOf } from "./space.ts";
 import { GIFT, newAccount, setBack, startServer } from "./server.ts";
-import { checkCaps, clockFault, clockOff, FEEDS, startSession } from "./session.ts";
+import { clockFault, clockOff, FEEDS, startSession } from "./session.ts";
 import { NothingGiven } from "./stock.ts";
 import { indexLag } from "./tail.ts";
-import { hours, load } from "./text.ts";
+import { load } from "./text.ts";
 import { THRUPUT } from "./version.ts";
 import { listenFor } from "./within.ts";
 
-const { values } = parseArgs({
+const { values, tokens } = parseArgs({
+  tokens: true,
   options: {
     network: { type: "string", default: "local" },
     rpc: { type: "string" },
@@ -57,10 +59,11 @@ const { values } = parseArgs({
     "cash-outs": { type: "string" },
   },
 });
+once(tokens, ["feed", "cap"]);
 const { network } = values;
 if (network !== "local" && network !== "testnet") throw new Error(`Unknown network ${network}`);
 const stellar = { ...NETWORKS[network], ...(values.rpc && { rpcUrl: values.rpc }) };
-const blockMs = Number(values["block-ms"]);
+const [port, blockMs] = [whole("port", values.port, LAST_PORT), whole("block-ms", values["block-ms"])];
 /** Of one XLM. */
 const STROOPS = 10_000_000n;
 
@@ -94,8 +97,8 @@ async function shutDown(code: number) {
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => void shutDown(0));
 
 // Opening the session would end the engine of a gateway that runs already.
-if (await fetch(`http://127.0.0.1:${values.port}/status`, { signal: AbortSignal.timeout(3000) }).then(() => true, (e) => e.name === "TimeoutError")) {
-  throw new Error(`Something already answers on port ${values.port}`);
+if (await fetch(`http://127.0.0.1:${port}/status`, { signal: AbortSignal.timeout(3000) }).then(() => true, (e) => e.name === "TimeoutError")) {
+  throw new Error(`Something already answers on port ${port}`);
 }
 /** More prices, each made like that of Bitcoin. */
 const extra = values.feed;
@@ -103,25 +106,14 @@ for (const name of extra) {
   if (!/^[A-Z0-9]+\/USD$/.test(name)) throw new Error(`Write a feed as ETH/USD, not ${name}. Its price is made from all exchanges that have it, in dollars`);
   if (FEEDS.includes(name)) throw new Error(`Every session has ${name} already`);
 }
-const caps = new Map(values.cap.map((given) => {
-  const [, symbol, most] = /^([A-Z]+)=(\d{1,15})$/.exec(given) ?? [];
-  if (!symbol || !most) throw new Error(`Write a limit as XLM=5000000, not ${given}`);
-  return [symbol, BigInt(most) * TOKEN] as const;
-}));
-checkCaps(caps);
-const takeOver = values["take-over"];
-if (takeOver !== undefined && !/^\d+$/.test(takeOver)) throw new Error("Give --take-over the number from the message");
-const perDay = (name: "app-fees" | "cash-outs") => {
-  const given = values[name];
-  if (given !== undefined && !/^[1-9]\d{0,8}$/.test(given)) throw new Error(`Give --${name} a whole number from 1`);
-  return given === undefined ? undefined : Number(given);
-};
-const [appFees, cashOuts] = [perDay("app-fees"), perDay("cash-outs")];
+const { takeOver, keepHours, appFees, cashOuts, ...given } = handedOn(values);
+const caps = new Map([...given.caps].map(([symbol, most]) => [symbol, most * TOKEN]));
 const urls = values.council?.split(",").filter(Boolean) ?? [];
+const threshold = whole("threshold", values.threshold);
+if (threshold && !urls.length) throw new Error("Give --threshold only together with --council");
 // Unless told otherwise, the fewest the hub takes.
-const council = urls.length ? { urls, threshold: Number(values.threshold ?? leastThreshold(urls.length)) } : undefined;
+const council = urls.length ? { urls, threshold: threshold ?? leastThreshold(urls.length) } : undefined;
 if (council) checkThreshold(urls.length, council.threshold);
-const keepHours = hours(values["keep-hours"]);
 const dir = values.dir ?? join("data", network);
 let short: ReturnType<typeof shortOf> = { low: undefined, full: false };
 let listed: Record<string, string[]> = {};
@@ -178,10 +170,10 @@ const session = await startSession({
   },
   stellar,
   hub: values.hub,
-  port: Number(values.port) + 1,
+  port: port + 1,
   blockMs,
   feeds: extra,
-  url: values.url ?? (network === "local" ? `http://127.0.0.1:${values.port}` : undefined),
+  url: values.url ?? (network === "local" ? `http://127.0.0.1:${port}` : undefined),
   council,
   closing: values.closing,
   caps,
@@ -420,7 +412,7 @@ const checkingCallers = setInterval(() => void checkCallers().catch(onError), 10
 parts.push(() => clearInterval(checkingCallers));
 const stopServer = await startServer({
   host: values.host,
-  port: Number(values.port),
+  port,
   node: session.url,
   journal: session.journal,
   oldest: session.oldest,
@@ -476,4 +468,4 @@ const stopServer = await startServer({
 });
 parts.push(stopServer);
 opening?.done();
-log({ kind: "ready", gateway: `http://${values.host}:${values.port}`, network });
+log({ kind: "ready", gateway: `http://${values.host}:${port}`, network });

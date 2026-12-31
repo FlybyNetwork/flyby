@@ -19,6 +19,7 @@ import { ORPHANED } from "./apps/orphaned.ts";
 import { olderMarket } from "./apps/tapline/keeper/older.ts";
 import { hasBuild, ourBuild } from "./gateway/src/build.ts";
 import { about, findEngine, freeOf, getEngine, tools, unfit } from "./gateway/src/install.ts";
+import { handedOn, once } from "./gateway/src/options.ts";
 import { isAnswered } from "./gateway/src/ports.ts";
 import { membersHere } from "./live/members.ts";
 
@@ -27,7 +28,8 @@ const root = import.meta.dirname;
 if (process.env.FLYBY_ENGINE) process.env.FLYBY_ENGINE = resolve(process.env.FLYBY_ENGINE);
 process.env.PATH = [join(tools, "bin"), process.env.PATH].filter(Boolean).join(delimiter);
 
-const { values } = parseArgs({
+const { values, tokens } = parseArgs({
+  tokens: true,
   options: {
     network: { type: "string", default: "testnet" },
     host: { type: "string", default: "127.0.0.1" },
@@ -45,6 +47,8 @@ const { values } = parseArgs({
     apps: { type: "string" },
   },
 });
+once(tokens, ["cap"]);
+handedOn(values);
 const { network, host, hub, live } = values;
 if (values.release && process.env.FLYBY_ENGINE) {
   console.error(`--release takes Thruput's release, and FLYBY_ENGINE names the engine in ${process.env.FLYBY_ENGINE}. Leave one of them out.`);

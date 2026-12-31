@@ -7,6 +7,7 @@
 
 import { parseArgs } from "node:util";
 import { importFailed, installUntil } from "./install.ts";
+import { LAST_PORT, once, whole } from "./options.ts";
 import { type Compared, ENDS, verdict, words } from "./verdict.ts";
 
 const say = (text: string) => console.log(`${new Date().toISOString()}  ${text}`);
@@ -32,7 +33,8 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
 }
 
 try {
-  const { values: { network, session, rpc, to, dir, port, recent } } = parseArgs({
+  const { values: { network, session, rpc, to, dir, port, recent }, tokens } = parseArgs({
+    tokens: true,
     options: {
       session: { type: "string" },
       to: { type: "string" },
@@ -44,6 +46,7 @@ try {
       recent: { type: "boolean" },
     },
   });
+  once(tokens, []);
   if (network !== "local" && network !== "testnet") throw new Error(`Unknown network ${network}`);
   if (!session) throw new Error("Name the session with --session");
   // Here, so that without `npm install` it ends as it says above.
@@ -53,9 +56,9 @@ try {
   await witness({
     session: session.replace(/\/*$/, "/"),
     dir,
-    port: Number(port),
+    port: whole("port", port, LAST_PORT),
     stellar: { ...NETWORKS[network], ...(rpc && { rpcUrl: rpc }) },
-    upTo: to === undefined ? undefined : Number(to),
+    upTo: whole("to", to, Number.MAX_SAFE_INTEGER),
     recent,
     say,
     onCompared: (now) => (compared = now),

@@ -92,7 +92,7 @@ async function folder(files: Record<string, string> = {}, port?: number) {
     writeFileSync(join(dir, path), what);
   }
   chmodSync(join(dir, ".tools/bin/thruput"), 0o755);
-  for (const path of ["apps/orphaned.ts", "apps/reason.ts", "apps/tapline/keeper/older.ts", "apps/failed.ts", "gateway/src/build.ts", "gateway/src/install.ts", "gateway/src/ports.ts", "gateway/src/version.ts", "live/members.ts"]) cpSync(new URL(`../${path}`, import.meta.url), join(dir, path));
+  for (const path of ["apps/orphaned.ts", "apps/reason.ts", "apps/tapline/keeper/older.ts", "apps/failed.ts", "gateway/src/build.ts", "gateway/src/install.ts", "gateway/src/options.ts", "gateway/src/ports.ts", "gateway/src/text.ts", "gateway/src/version.ts", "live/members.ts"]) cpSync(new URL(`../${path}`, import.meta.url), join(dir, path));
   return dir;
 }
 
@@ -563,6 +563,19 @@ test("our build of the engine runs once it's there, unless Thruput's release is 
     assert.doesNotMatch(said(), /Fetching|without it/);
     child.kill("SIGINT");
     await over;
+  }
+});
+
+test("an option that the gateway would refuse is refused before anything is fetched or started", { timeout: 60_000 }, async () => {
+  const dir = await folder({ "package-lock.json": "{}" });
+  for (const [options, why] of [
+    [["--council=3", "--council=1"], /--council is given twice/], [["--cap=XLM=5", "--cap=XLM=6"], /--cap XLM is given twice/], [["--cash-outs="], /Give --cash-outs a whole number from 1/],
+    [["--app-fees=x"], /Give --app-fees a whole number from 1/], [["--cap=XLM"], /Write a limit as XLM=5000000, not XLM/], [["--cap=EUR=5"], /This session has no EUR/], [["--keep-hours=x"], /Give --keep-hours a number of hours/],
+  ] as const) {
+    const it = run(dir, ...options);
+    assert.equal(await it.over, 1);
+    assert.match(it.said(), why);
+    assert.doesNotMatch(it.said(), /npm|Opening a session/);
   }
 });
 

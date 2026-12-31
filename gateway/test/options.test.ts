@@ -9,11 +9,12 @@ import { test } from "node:test";
 
 const main = join(import.meta.dirname, "../src/main.ts");
 const dir = join(tmpdir(), `flyby-options-${process.pid}`);
-const said = (...options: string[]) => spawnSync("node", [main, "--dir", dir, "--port", "9671", ...options], { encoding: "utf8", timeout: 60_000 }).stderr;
+const said = (...options: string[]) => spawnSync("node", [main, "--dir", dir, ...(options.some((one) => one.startsWith("--port")) ? [] : ["--port", "9671"]), ...options], { encoding: "utf8", timeout: 60_000 }).stderr;
 
 test("a price is asked for by its name, never as one exchange's pair", () => {
   for (const wrong of ["ETH/USD=ethusdt", "ETH/BTC", "ETHUSD", "eth/USD"]) assert.match(said(`--feed=${wrong}`), /Write a feed as ETH\/USD, not/, wrong);
   assert.match(said("--feed=XLM/USD"), /Every session has XLM\/USD already/);
+  assert.match(said("--feed=ETH/USD", "--feed=SOL/USD", "--feed=ETH/USD"), /--feed ETH\/USD is given twice/);
   // This is taken, and the limit names no token of ours.
   assert.match(said("--feed=ETH/USD", "--cap=EUR=0"), /This session has no EUR/);
 });
@@ -22,9 +23,50 @@ test("limits and the number to take over are read as they are written, or refuse
   for (const wrong of ["XLM", "XLM=", "XLM=1.5", "XLM=-1", "xlm=5", "XLM=5,XLM=6", "XLM=1e6"]) assert.match(said("--cap", wrong), /Write a limit as XLM=5000000, not/, wrong);
   // The first is taken, and the second names no token of ours.
   assert.match(said("--cap=XLM=5000000", "--cap=EUR=0"), /This session has no EUR/);
+  assert.match(said("--cap=XLM=5000", "--cap=TESTUSD=1", "--cap=XLM=5000000"), /--cap XLM is given twice/);
   for (const wrong of ["", "x", "1.5", "-1"]) assert.match(said(`--take-over=${wrong}`), /the number from the message/, wrong);
   assert.match(said("--take-over=12", "--cap=EUR=1"), /This session has no EUR/);
   assert(!existsSync(join(dir, "keys.json")));
+});
+
+test("a number that is none is refused, and starts no engine that waits for ever", () => {
+  for (const name of ["block-ms", "port", "app-fees", "cash-outs"]) {
+    for (const wrong of ["x", "", "0", "-1", "1.5", "1e3"]) assert.match(said(`--${name}=${wrong}`), new RegExp(`Give --${name} a whole number from 1`), `${name} ${wrong}`);
+  }
+  // It is from 3 to 4 with these, and nothing between the two.
+  assert.match(said("--council=http://one:1,http://two:1,http://three:1", "--threshold=3.5"), /Give --threshold a whole number from 1/);
+  assert.match(said("--threshold=x"), /Give --threshold a whole number from 1/);
+  assert.match(said("--threshold=3", "--council="), /Give --threshold only together with --council/);
+  // This is taken, and the limit names no token of ours.
+  assert.match(said("--block-ms=20", "--cap=EUR=0"), /This session has no EUR/);
+});
+
+test("an option that is given twice is refused, as the last would count without a word", () => {
+  // With the last alone the session would open with fewer signers than the operator asked for.
+  assert.match(said("--council=http://one:1,http://two:1,http://three:1", "--council=http://one:1"), /--council is given twice/);
+  for (const [name, one, other] of [["port", "9671", "9672"], ["block-ms", "10", "20"], ["hub", "A", "B"], ["cash-outs", "5", "50"], ["keep-hours", "3", "5"], ["url", "http://a", "http://a"]]) {
+    assert.match(said(`--${name}=${one}`, `--${name}`, other!), new RegExp(`--${name} is given twice`));
+  }
+  assert.match(said("--closing", "--closing"), /--closing is given twice/);
+});
+
+test("the other commands refuse an option that is given twice, and a port or a number that is none", () => {
+  const says = (command: string, ...options: string[]) => spawnSync("node", [join(import.meta.dirname, `../src/${command}-main.ts`), ...options], { encoding: "utf8", timeout: 60_000 });
+  for (const [command, why, ...options] of [
+    // The last alone would ask for fewer signatures.
+    ["change", /--threshold is given twice/, "propose", "--threshold=4", "--threshold=2"], ["change", /Give --threshold a whole number/, "propose", "--dir", dir, "--threshold=x"],
+    ["operator", /--operator is given twice/, "cap", "XLM=0", "--operator=1", "--operator=2"],
+    ["witness", /--session is given twice/, "--session=http://a", "--session=http://b"],
+    ["member", /--port is given twice/, "--port=8790", "--port=8791"],
+  ] as const) {
+    const { status, stdout, stderr } = says(command, ...options);
+    assert.match(stdout + stderr, why);
+    assert.notEqual(status, 0);
+  }
+});
+
+test("a port that no session can have is refused", () => {
+  for (const wrong of ["65535", "70000"]) assert.match(said(`--port=${wrong}`), /Give --port a whole number from 1 to 65534/);
 });
 
 test("a wrong option is refused before an engine is looked for", () => {
