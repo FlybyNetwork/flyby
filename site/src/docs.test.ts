@@ -88,6 +88,38 @@ test("a hash beside the name of a built contract is that file's, or the text say
   for (const name of ["README.md", "evidence/README.md"]) assert.deepEqual(wrong(readFileSync(join(root, name), "utf8")), [], name);
 });
 
+test("the files that the changelog has a copy take over need nothing that is new and that it doesn't name", (t) => {
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: root, env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  const changelog = source("/docs/changelog/"), [, newest] = /<h2>(\d+\.\d+\.\d+)<\/h2>/.exec(changelog)!;
+  let before: Set<string>;
+  try {
+    before = new Set(git("ls-tree", "-r", "--name-only", `v${newest}`).split("\n"));
+  } catch {
+    return t.skip(`needs the tag v${newest}, git fetch --tags`);
+  }
+  const lacks: string[] = [];
+  for (const [item] of changelog.slice(0, changelog.indexOf(`<h2>${newest}</h2>`)).matchAll(/<li>(?:(?!<\/li>).)*\btake over <code>.*?<\/li>/gs)) {
+    const [about, list] = item.split(/(?=\btake over <code>)/) as [string, string], names = [...list.matchAll(/<code>([\w/]+\.(?:ts|css|html))<\/code>/g)].map(([, name]) => name!);
+    const templates = [...new Set([...about.matchAll(/"\/docs\/templates\/(\w+)\//g)].map(([, name]) => name!))];
+    const fileOf = (template: string, name: string) => (/^src\/|\.html$/.test(name) ? `apps/${template}/${name}` : `apps/${name}`);
+    for (const name of names) assert(templates.some((template) => existsSync(join(root, fileOf(template, name)))), `there is no ${name}`);
+    for (const template of templates) {
+      // Some only one of them has.
+      const files = names.map((name) => fileOf(template, name)).filter((file) => existsSync(join(root, file)));
+      for (const file of files.filter((file) => file.endsWith(".ts"))) {
+        for (const [, what = "", from] of readFileSync(join(root, file), "utf8").matchAll(/^import (?:(.*?) from )?"(\.[^"]+)";/gm)) {
+          const needed = join(file, "..", from!);
+          if (files.includes(needed)) continue;
+          const old = before.has(needed) ? git("show", `v${newest}:${needed}`) : "";
+          const missing = [.../\{(.*)\}/.exec(what)?.[1]!.matchAll(/(?:type )?(\w+)(?: as \w+)?/g) ?? []].map(([, name]) => name!).filter((name) => !new RegExp(`\\b${name}\\b`).test(old));
+          if (!old || missing.length) lacks.push(`${file} needs ${needed}${old ? ` with ${missing.join(", ")}` : ""}`);
+        }
+      }
+    }
+  }
+  assert.deepEqual(lacks, []);
+});
+
 test("no page uses an id twice", () => {
   for (const { path, html } of pages) {
     const all = ids(dress(path, readFileSync(join(site, path, "index.html"), "utf8")));
