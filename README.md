@@ -72,7 +72,7 @@ http://localhost:5175. `npm start` alone starts all eleven apps. The terminal pr
   [older or other system](https://flyby.network/docs/operator/#our-engine) it needs [Rust](https://rustup.rs).
 - Or use only Docker and `docker compose up`. On a Mac with an Intel chip that's the only way.
 - With all apps it takes 8 GB of memory, well over 10 GB of free disk, and right after the start about 6 processor threads. The site, Tapline
-  and Exchange alone used about 2.1 GB of memory on our PC, and up to 4.1 GB with the disk's cache.
+  and Exchange alone used [about 2.1 GB of memory](evidence/small-start.txt) on our PC, and up to 4.1 GB with the disk's cache.
 - Don't leave it on for days. It keeps its whole history, [about 2 GB a day](evidence/at-rest.txt) idle and far more in use, and on an ext4 disk the
   engine stops for good after [a day at full speed](https://flyby.network/docs/operator/#disk).
 - It needs no environment variables and no keys. Testnet's faucet pays.
