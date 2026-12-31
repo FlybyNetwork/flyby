@@ -69,6 +69,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "board"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "flyby-engine",
+ "flyby-port",
+ "flyby-tasks",
+ "thruput-sdk",
+]
+
+[[package]]
 name = "bs58"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

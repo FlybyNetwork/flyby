@@ -7,7 +7,7 @@ import { repositoryCopy } from "./copy.ts";
 
 const { copy, run, done } = repositoryCopy("templates");
 // Most are also names in the SDK of the session's contracts.
-const apps = { dice: "stats", auction: "block", predict: "event", budget: "storage", stream: "payday" };
+const apps = { dice: "stats", auction: "block", predict: "event", budget: "storage", stream: "payday", board: "tally" };
 for (const [from, name] of Object.entries(apps)) {
   run("npm", ["run", "new", "--", name, "--from", from]);
   run("npm", ["run", "contracts", "--", name]);

@@ -1,0 +1,54 @@
+<title>One board for everybody</title>
+<meta name="description" content="How the board template works: many visitors press at once on one shared record, a timer in the contract ends each round, and Stellar keeps the rounds won." />
+<article>
+  <h1>One board for everybody</h1>
+  <p class="lede">All visitors press for red or blue on the same board. A side wins the round once it's far enough ahead, or if it's ahead when the time is up. Stellar keeps the rounds that each side won.</p>
+  <pre data-name="In the repository"><code>npm run new -- garden --from board
+npm run contracts -- garden
+npm run dev -w @flyby/garden</code></pre>
+  <p>With <code>npm start</code> running in another terminal, its page is then at <code>http://127.0.0.1:5180</code>. It's the one to copy for a poll, a live tally or a room that everybody shares.</p>
+  <section id="press">
+    <h2>Many at once</h2>
+    <p>The presses are <a href="/docs/session/">sums</a>: calls that only add to them don't wait for each other, so everybody's fit in one block.</p>
+    <pre data-src="apps/board/contract/src/lib.rs"><code>presses: Map&lt;u64, Node&lt;Sums&lt;Presses&gt;&gt;&gt;,</code></pre>
+    <ul>
+      <li>The page sends up to five presses without waiting for an answer.</li>
+      <li>Each press names its round. One that arrives after the end counts for nothing, also not in the next round.</li>
+      <li>The first press starts the round and is alone in its block. Others in that block run again in the next one.</li>
+      <li>How far ahead a side has to be is in the contract alone. The page reads it from <code>board</code>, with all else that it shows.</li>
+    </ul>
+  </section>
+  <section id="end">
+    <h2>The end of a round</h2>
+    <p>A <a href="/docs/timers/">timer</a> looks twice a second, and ends the round when it's over. So it ends once, and also if nobody has the page open. If the timer is five seconds late, a press after the round's end starts it again, and until then Stellar can lack a round. While nobody plays there is none.</p>
+    <pre data-src="apps/board/contract/src/lib.rs"><code>let is_over = clock.ends.as_ref().is_some_and(|ends| now() >= **ends) || is_won(&amp;presses);</code></pre>
+  </section>
+  <section id="save">
+    <h2>Saving</h2>
+    <p>The timer also makes the <a href="/docs/commits/">commit</a>, five seconds after the last one at the earliest. A round that ends sooner isn't left out: the timer goes on until it's saved. No visitor can ask for a commit, so nobody can hold up the board with many.</p>
+    <pre data-src="apps/board/contract/src/lib.rs"><code>let saves = clock.is_behind &amp;&amp; now >= *clock.saved + SAVE_MS * MS;</code></pre>
+    <p>The page reads the rounds from the contract on Stellar, and says which one isn't there yet.</p>
+  </section>
+  <section id="lock">
+    <h2>One lock for all</h2>
+    <p>Whoever deploys the app locks the board, so visitors need no account and sign nothing. After a release the lock has a new number. The page notices that the board is gone, and asks Stellar for the number until it can read the board again.</p>
+    <pre data-src="apps/board/deploy.ts"><code>join: (home, session) => home.open(session),
+lends: { key: "board", close: (home) => home.close(), rollback: (home) => home.rollback() },</code></pre>
+  </section>
+  <section id="limits">
+    <h2>Limits</h2>
+    <ul>
+      <li>Keys are free, so one person can press as many. If something of value hangs on the result, count people in some other way.</li>
+      <li>Stellar refuses a commit that takes a round away. It can't check who won, so your users trust the operator with that.</li>
+      <li>A round that isn't over yet when the board goes home is lost, and so is one that a press decides in that very block.</li>
+      <li>A round's time runs on while the session is away, so whoever was ahead then wins it, though nobody could press.</li>
+      <li>If a session is gone for good, <code>rollback</code> brings back what Stellar has. Rounds that ended after the last commit are lost then, also those that visitors have already seen.</li>
+      <li>After you change a contract, <code>npm run dev</code> deploys both anew, and the rounds won start at 0. To keep them, run <a href="/docs/if-thruput-changes/#new-version"><code>node deploy.ts --keep-stellar</code></a> in the app's folder first.</li>
+    </ul>
+  </section>
+  <section id="tests">
+    <h2>Tests</h2>
+    <pre data-name="In engine, then in stellar"><code>cargo test -p board
+cargo test -p flyby-board</code></pre>
+  </section>
+</article>

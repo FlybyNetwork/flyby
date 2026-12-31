@@ -17,7 +17,7 @@ Asked to build something with Flyby? Read [skill.md](https://flyby.network/skill
 - [Quickstart](https://flyby.network/docs/quickstart/)
 - [Source code](https://github.com/FlybyNetwork/flyby), Apache 2.0
 - [Your first app](https://flyby.network/docs/first-app/)
-- [Templates](https://flyby.network/docs/templates/): a budget for a program, pay by the second, sealed-bid auction, up or down, dice
+- [Templates](https://flyby.network/docs/templates/): a budget for a program, pay by the second, sealed-bid auction, up or down, dice, one board for everybody
 - [Put it online](https://flyby.network/docs/online/)
 
 ## Build

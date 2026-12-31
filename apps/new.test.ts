@@ -38,7 +38,7 @@ test("on Windows the command says to go on inside Ubuntu, and makes nothing", ()
   assert(!existsSync(join(at, "garden")));
 });
 
-const TEMPLATES = ["dice", "auction", "predict", "budget", "stream"];
+const TEMPLATES = ["dice", "auction", "predict", "budget", "stream", "board"];
 let copy = "";
 /** The files that new.ts needs, in a folder of their own. */
 const copied = () => {

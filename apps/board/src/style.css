@@ -1,0 +1,16 @@
+:root { color-scheme: light dark; font: 1.125rem/1.5 system-ui, sans-serif; --red: #b3261e; --blue: #1a5fb4; }
+main { max-width: 34rem; margin: 8vh auto; padding: 0 1.25rem; }
+h1 { font-size: 1.5rem; }
+b, dd { font-variant-numeric: tabular-nums; }
+#bar { position: relative; height: 0.75rem; margin: 1rem 0; border-radius: 1rem; background: linear-gradient(90deg, var(--red) 50%, var(--blue) 50%); }
+#mark { position: absolute; left: 50%; top: -0.375rem; width: 1.5rem; height: 1.5rem; margin-left: -0.75rem; box-sizing: border-box; border: 0.2rem solid CanvasText; border-radius: 50%; background: Canvas; transition: left 0.15s; }
+#sides { display: flex; gap: 0.75rem; }
+button { flex: 1; min-height: 7rem; font: inherit; font-size: 1.25rem; color: #fff; border: 0; border-radius: 0.75rem; touch-action: manipulation; user-select: none; cursor: pointer; }
+button b { display: block; font-size: 2.5rem; line-height: 1.1; }
+#red { background: var(--red); }
+#blue { background: var(--blue); }
+button:is(:disabled, [aria-disabled="true"]) { opacity: 0.5; cursor: default; }
+#notice { min-height: 3em; }
+dl { display: flex; flex-wrap: wrap; gap: 1rem 3rem; }
+dd { margin: 0; }
+@media (prefers-reduced-motion: reduce) { #mark { transition: none; } }
