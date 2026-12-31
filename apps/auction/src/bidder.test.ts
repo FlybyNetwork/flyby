@@ -258,6 +258,8 @@ test("the bids of a finished lot are read once, and again only while what became
   assert.equal(await times(3), 3, "more could still come");
   over = true;
   await bidder.look(4n);
+  events = [sealed[1]!];
+  assert.equal(await times(2), 2, "the session's list of events is behind");
   events = [opened, ...sealed];
   assert.equal(await times(2), 2, "one that was given back is not there yet");
   events = [opened, back, ...sealed];
@@ -275,6 +277,12 @@ test("the bids of a finished lot are read once, and again only while what became
   [events, asked, nextCursor] = [[], 0, "more"];
   for (let i = 0; i < 3; i++) assert.equal((await later.bids(4n)).length, 2);
   assert.equal(asked, 20);
+  // One bid is that old, and the end isn't.
+  const partly = new Bidder(flyby, { home, app });
+  await partly.look(4n);
+  [events, asked, nextCursor] = [[opened, back, sealed[0]!], 0, null];
+  for (let i = 0; i < 3; i++) await partly.bids(4n);
+  assert.equal(asked, 1);
 });
 
 test("a lot with several pages of bidders has them all, and those who came later", async (t) => {

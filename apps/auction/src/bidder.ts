@@ -184,8 +184,9 @@ export class Bidder extends Account {
       if (refused) back.set(String(refused.fields.bidder), refused.fields.kept);
       return true;
     }, () => sealed.size >= all.length);
-    // Each bid is opened or given back by then. An event that is still on its way is looked for again, one from too far back is not.
-    if (wasOver && (sealed.size < all.length || amounts.size + back.size >= all.length)) this.#over.set(auction, found);
+    // Each bid is opened or given back by then. An event that is still on its way is looked for again, one from too far back is not: what
+    // came of a bid is newer than the bid.
+    if (wasOver && [...sealed.keys()].every((who) => amounts.has(who) || back.has(who))) this.#over.set(auction, found);
     return found;
   }
 
