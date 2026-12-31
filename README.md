@@ -28,8 +28,8 @@ team](https://flyby.network/status/#councils). Until they sign with us, we sign 
 - **With a contract you already have:** one of Stellar's examples sends its prices to a session with 149 lines added and 1 removed in the contract,
   and its own test still passes ([the diff](evidence/single-offer.diff), which also has the new tests and two dependencies). The contract for the session has 120 lines, and 42 of them are new. [Do the same with yours](https://flyby.network/docs/from-soroban/)
 
-**Exchange**, [our order book for XLM](https://exchange.flyby.network), is the app to look at first. Nearly all its offers are from our own market maker,
-and [anybody can run one beside it](apps/exchange/README.md#join-the-book).
+**Exchange**, [our order book for XLM](https://exchange.flyby.network), is the app to look at first. Nearly all its offers are from market makers we or friends run,
+and [anybody can run one](apps/exchange/README.md#join-the-book).
 
 - **Quicker offers:** from a home an offer took [65 to 69 ms](evidence/offers.txt), and 3.2 seconds in Stellar's own order book, at the median.
 - **One call a block:** each block takes one call that changes the book, and in our runs on a PC's disk
