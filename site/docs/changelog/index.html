@@ -196,10 +196,10 @@
 <li>In <a data-app="holdfast">Holdfast</a>'s contract the <code>config</code> of <code>initialize</code> also takes <code>bots</code>, the addresses of the operator's own players. Their wins don't go to Stellar. <code>leave</code> throws <code>TooSoon</code> until five seconds after a player was last hit, so ask again then. A bot may go at once.</li>
 <li>With nobody there, a session makes one or two blocks a second and posts prices once a second. Contract timers and programs that open it with <a href="/docs/reference/typescript/#openFlyby"><code>background: true</code></a> don't wake it, so the price they see can be 1.1 seconds old. <a href="/docs/prices/">Check its <code>at</code></a>.</li>
 <li><a href="/docs/reference/typescript/"><code>flyby.faucet</code></a> throws <code>NoAnswer</code> whenever nobody knows what came, so also after its own minute or a lost connection. If the faucet is empty, that's <code>FaucetEmpty</code>, a <code>NotTaken</code>. <code>needsTokens(e)</code> says whether a call failed only for want of session tokens.</li>
-<li>A gateway counts <a href="/docs/reference/limits/">more towards its limits</a>: each 100&nbsp;KB of an answer is one more call, and so is each million of gas a read uses. What a call logs counts like the bytes it was sent with. An address gets its session tokens over a day instead of an hour. The timers and random requests of one app may take 300&nbsp;KB a second, at 2&nbsp;KB a call and with what they log, so an app with more than seven timers of 50&nbsp;ms slows down after a while. IPv6 addresses with the same first three parts share four callers' worth of calls, bytes, streams and cash-outs, and one caller's from the faucet. A program that reads much, or many servers in one range, can be refused with <code>429</code> sooner than before.</li>
+<li>A gateway counts <a href="/docs/reference/limits/">more towards its limits</a>: each 100&nbsp;KB of an answer is one more call, and so is each million of gas a read uses. What a call logs counts like the bytes it was sent with. An address gets its session tokens over a day instead of an hour. The timers and random requests of one app may take 300&nbsp;KB a second, at 2&nbsp;KB a call and with what they log, so an app with more than seven timers of 50&nbsp;ms slows down after a while. IPv6 addresses with the same first three parts share four callers' worth of calls, bytes, streams and withdrawals, and one caller's from the faucet. A program that reads much, or many servers in one range, can be refused with <code>429</code> sooner than before.</li>
 <li>If a stream is refused because your network has <a href="/docs/reference/limits/">too many open</a>, <a href="/docs/client/#stream-events"><code>follow</code></a> and <code>watch</code> ask twice a second only for the first ten seconds. Then the pauses grow to 30 seconds, also in a program that runs all day, so its events can come back that much later. <code>flyby.onCrowded</code> tells your page. Our apps with the common bar on top say so there. Holdfast has no bar and doesn't.</li>
 <li><a href="/docs/reference/typescript/"><code>flyby.withdraw</code></a> throws <code>NotTaken</code> if the account has no trustline for the token. Before, the tokens were sent and waited for one. For that, pass <code>{ check: false }</code>.</li>
-<li><a data-app="outgrow">%CELL%</a>'s folder, contracts and settings had its first name, <code>engulf</code>, and now have <code>outgrow</code>. So has the SDK's import, <code>@flyby/sdk/bindings/stellar/outgrow/index.js</code>. If you run it, <a href="/docs/operator/#outgrow">cash out first, then change your settings</a>.</li>
+<li><a data-app="outgrow">%CELL%</a>'s folder, contracts and settings had its first name, <code>engulf</code>, and now have <code>outgrow</code>. So has the SDK's import, <code>@flyby/sdk/bindings/stellar/outgrow/index.js</code>. If you run it, <a href="/docs/operator/#outgrow">withdraw first, then change your settings</a>.</li>
 <li><code>uploadCode</code> signs no fee over 20&nbsp;XLM any more. Code of over 100&nbsp;KB or so may need more: pass <code>{ mostXlm }</code>.</li>
 <li>The SDK's <code>withdraw</code> and <code>leave</code> refuse a token's own contract on Stellar as the address, as nobody could get the money out of it. They also refuse an account that no key can move money out of any more. <code>isLocked</code> tells you that before. An address that starts with M, or text that is no address, is refused before anything is asked of Stellar.</li>
 <li><code>leave</code> pays a contract on Stellar only if it's the account of one passkey that alone can sign for it, as our apps make them. For any other it throws <code>NotOnePasskeys</code>, as many contracts can't send money on. What the hub holds for that address itself is paid all the same, as it can go nowhere else, and what is the player's own is then in <code>failed</code>. Only an address that needs a memo gets nothing: what the hub holds for it waits until its owner takes the entry <code>config.memo_required</code> away. And less than 1 XLM can't open an account, so it waits until there is one. With <code>waitFor</code>, <code>failed</code> already says what couldn't be paid to that address as it is, also for a missing trustline, so that there's time to add one. <code>passkeyOf</code> tells you the passkey's public key and credential before.</li>
@@ -242,7 +242,7 @@
 <li>Roulette's number no longer depends on the bets. Its record on Stellar now ends with the SHA-256 of the last ball's request and random value. <code>laid</code> also says how many players have a bet, and can be read until the next ball lands.</li>
 <li>One address may <a href="/docs/reference/limits/">send up to 400 calls a second</a> to a session with our patches to the engine. With the SDK it was 100 before.</li>
 <li>After an update, an app that keeps older contracts no longer holds up the others. The start says which ones do.</li>
-<li>A cash-out that Stellar refused is tried again at once when the same account is owed more. A new account only takes a first payment of 1 XLM or more.</li>
+<li>A withdrawal that Stellar refused is tried again at once when the same account is owed more. A new account only takes a first payment of 1 XLM or more.</li>
 </ul>
 </details>
 </section>
@@ -263,7 +263,7 @@
 <li><a data-app="roulette">Roulette</a>: one table for everyone, in test dollars.</li>
 <li>A session in use makes a block about every 10 ms on a server like ours, even when no call comes in.</li>
 <li><a data-app="tapline">Tapline</a> has a new look, shows what others play and turns a square green as soon as it's touched.</li>
-<li>You log in to Tapline with a Stellar wallet, or a passkey made in one tap, before your first bet. Cash-outs go to that account.</li>
+<li>You log in to Tapline with a Stellar wallet, or a passkey made in one tap, before your first bet. Withdrawals go to that account.</li>
 <li>New Tapline markets have taller squares, close a square one second before it starts, and pay a touch at once. They also write their <a href="https://tapline.trade/fair-play/">totals</a> to Stellar within a minute or two of a change. Older ones go on as they were.</li>
 </ul>
 </details>
@@ -295,7 +295,7 @@
 <li><a href="/docs/client/#regions"><code>pickRegion</code></a> finds a player's fastest session.</li>
 <li><code>flyby.hasRoom()</code> throws <code>NotTaken</code> if a session is nearly full. Call it before you lock a record.</li>
 <li><a href="/docs/reference/http/#faucet"><code>POST /faucet</code></a> takes <code>tokens</code>. Ask for 6 instead of 20 to let more players behind one address in.</li>
-<li>Before <a href="/docs/operator/#memory">the engine's memory</a> fills up, a session slows down, then takes only cash-outs. <code>/status</code> has <code>memory</code> and <code>full</code> for this.</li>
+<li>Before <a href="/docs/operator/#memory">the engine's memory</a> fills up, a session slows down, then takes only withdrawals. <code>/status</code> has <code>memory</code> and <code>full</code> for this.</li>
 <li><code>FLYBY_ENGINE</code> runs <a href="/docs/operator/#engine">an engine you built</a>.</li>
 <li><code>deposit</code> never signs for more than the deposit, and isn't sent twice when Stellar can't be read.</li>
 <li>Tapline is played in test dollars, with better odds.</li>
@@ -323,11 +323,11 @@
 <ul>
 <li><a href="/docs/council/">A council</a>, which runs every block again and signs with the operator.</li>
 <li><a href="/docs/reference/http/#blocks"><code>GET /blocks</code></a> gives every call of a session as it was signed.</li>
-<li><a href="/docs/tokens/#from-the-page"><code>flyby.paidOut</code></a> tells you when Stellar has paid a cash-out.</li>
+<li><a href="/docs/tokens/#from-the-page"><code>flyby.paidOut</code></a> tells you when Stellar has paid a withdrawal.</li>
 <li><a href="/docs/reference/typescript/"><code>uploadCode</code></a> puts a Stellar contract's code on Stellar.</li>
 <li>Operators can <a href="/docs/operator/#close">end a session</a> with <code>--closing</code>, and post <a href="/docs/prices/#more">any price</a> with <code>--feed</code>.</li>
 <li>A session won't start from <a href="/docs/operator/#backups">an older copy</a> of its folder, without its keys, or after more than about seven days off.</li>
-<li>No cash-out is paid while the hub's books have less than the session owes. <a href="/docs/reference/http/#status"><code>/status</code></a> then says <code>"held": true</code>.</li>
+<li>No withdrawal is paid while the hub's books have less than the session owes. <a href="/docs/reference/http/#status"><code>/status</code></a> then says <code>"held": true</code>.</li>
 <li>The SDK waits and tries again when <a href="/docs/troubleshooting/#429">the gateway says 429</a>.</li>
 </ul>
 </details>

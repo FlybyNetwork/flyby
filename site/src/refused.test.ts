@@ -37,10 +37,10 @@ test("the status page is not green while the session is behind with its own even
   assert.deepEqual(linkNow({ ...link, waiting: 2, seconds: 300 }), [false, "2 commits waiting, and none has landed for 300 s"]);
   assert.equal(linkNow({ ...link, heard: 300 })[0], false);
   const late = { ...link, index: 600 };
-  assert.deepEqual(linkNow(late), [false, "The session is 600 s behind in reading its own events, so new commits and cash-outs wait"]);
+  assert.deepEqual(linkNow(late), [false, "The session is 600 s behind in reading its own events, so new commits and withdrawals wait"]);
   assert.deepEqual(cashOutsNow({ waiting: 0, seconds: 0, failed: 0 }, late), [null, "It can't tell of new ones"]);
   const blind = { ...link, read: 900 };
-  assert.deepEqual(linkNow(blind), [false, "The session hasn't read its own events for 900 s, so new commits and cash-outs wait"]);
+  assert.deepEqual(linkNow(blind), [false, "The session hasn't read its own events for 900 s, so new commits and withdrawals wait"]);
   assert.deepEqual(cashOutsNow({ waiting: 0, seconds: 0, failed: 0 }, blind), [null, "It can't tell of new ones"]);
   const fresh = { ...link, read: 1, longest: 0 };
   assert.deepEqual([linkNow(fresh), cashOutsNow({ waiting: 0, seconds: 0, failed: 0 }, fresh)], [[true, "All saved"], [true, "None waiting"]]);

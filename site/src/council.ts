@@ -132,7 +132,7 @@ function rowOf({ key, on, ago: heard, report }: Seat, block: number, now: number
     : behind >= 1000 ? `Catching up, ${at}, ${behind.toLocaleString("en")} behind`
     : !report.signs ? `Caught up, ${at}`
     : `On, ${at}`;
-  const signed = report.signed ? `${report.signed.what === "results" ? "Results" : `A ${report.signed.what}`}, ${ago(Math.max(0, Math.round((now - report.signed.time) / 1000)))}` : "Nothing yet since it started";
+  const signed = report.signed ? `${report.signed.what === "results" ? "Results" : report.signed.what === "commit" ? "A commit" : "A withdrawal"}, ${ago(Math.max(0, Math.round((now - report.signed.time) / 1000)))}` : "Nothing yet since it started";
   const isLate = report.from ? `. Signs no results, as it began with block ${report.from.toLocaleString("en")}` : "";
   return [name, whose, report.where ?? "", state + isLate + (report.except ? `. ${report.except}` : "") + hasRefused + isOpen, signed];
 }

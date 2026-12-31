@@ -114,8 +114,9 @@ npm run contracts -- dice
 That's for one app. `npm run contracts` alone builds all, and is needed after a change in `engine`, `stellar` or a crate that several contracts use.
 
 GitHub builds every contract again and compares each byte. The bytes are the same only with Rust 1.99.1, `stellar` 30.0.1 and a Mac with an Apple chip.
+On Linux `budget`, `flyby_counter` and `flyby_oracle` come out with the same functions in another order.
 Another version of `stellar` already changes the files in `contracts/stellar`, as it writes its number into them. So the check `contracts` can fail
-though your change is fine. Its page then offers the right files as a download called `built`: unpack them over your copy and commit them. GitHub doesn't run the checks of a first pull request before one of us has looked at it.
+though your change is fine. Its page then offers the right files as a download called `built`: delete those that its log marks with D, unpack the download over your copy and commit. GitHub doesn't run the checks of a first pull request before one of us has looked at it.
 
 `apps/holdfast/page/rules` has built files too: `npm run rules -w apps/holdfast`.
 

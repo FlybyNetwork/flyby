@@ -4,31 +4,31 @@
   <h1>Start from a template</h1>
   <p class="lede">Each is a whole app: two contracts, their tests and a page.</p>
   <div class="wide" tabindex="0" role="region" aria-label="Templates">
-  <table>
+  <table class="reach">
     <thead><tr><th>Template</th><th>What it does</th><th>What it shows</th></tr></thead>
     <tbody>
-      <tr><td>counter</td><td>A number counts up on the session</td><td>Lock, commit and release. <a href="/docs/first-app/">Your first app</a> starts from it</td></tr>
-      <tr><td><a href="/docs/templates/budget/">budget</a></td><td>A program spends within limits its owner signed</td><td>A key with a limit and an end time</td></tr>
-      <tr><td><a href="/docs/templates/stream/">stream</a></td><td>Pay that builds up by the second, and can be paused</td><td>A sum over time without a call a second</td></tr>
-      <tr><td><a href="/docs/templates/auction/">auction</a></td><td>Bids that other bidders can't read until bidding is over</td><td>A record for each thing anyone opens, ended by a timer. Sealed values, deposits, paying a seller on Stellar</td></tr>
-      <tr><td><a href="/docs/templates/predict/">predict</a></td><td>Up or down in the next 10 seconds</td><td>Live and past prices, timers, a bank</td></tr>
-      <tr><td><a href="/docs/templates/dice/">dice</a></td><td>Roll for a pot, and bank it before you roll a one</td><td>Random values, and a table on Stellar</td></tr>
-      <tr><td><a href="/docs/templates/board/">board</a></td><td>Everybody presses for red or blue at once</td><td>One record for all visitors. A timer ends each round and saves it</td></tr>
+      <tr><td>counter</td><td data-in="What it does">A number counts up on the session</td><td data-in="What it shows">Lock, commit and release. <a href="/docs/first-app/">Your first app</a> starts from it</td></tr>
+      <tr><td><a href="/docs/templates/budget/">budget</a></td><td data-in="What it does">A program spends within limits its owner signed</td><td data-in="What it shows">A key with a limit and an end time</td></tr>
+      <tr><td><a href="/docs/templates/stream/">stream</a></td><td data-in="What it does">Pay that builds up by the second, and can be paused</td><td data-in="What it shows">A sum over time without a call a second</td></tr>
+      <tr><td><a href="/docs/templates/auction/">auction</a></td><td data-in="What it does">Bids that other bidders can't read until bidding is over</td><td data-in="What it shows">A record for each thing anyone opens, ended by a timer. Sealed values, deposits, paying a seller on Stellar</td></tr>
+      <tr><td><a href="/docs/templates/predict/">predict</a></td><td data-in="What it does">Up or down in the next 10 seconds</td><td data-in="What it shows">Live and past prices, timers, a bank</td></tr>
+      <tr><td><a href="/docs/templates/dice/">dice</a></td><td data-in="What it does">Roll for a pot, and bank it before you roll a one</td><td data-in="What it shows">Random values, and a table on Stellar</td></tr>
+      <tr><td><a href="/docs/templates/board/">board</a></td><td data-in="What it does">Everybody presses for red or blue at once</td><td data-in="What it shows">One record for all visitors. A timer ends each round and saves it</td></tr>
     </tbody>
   </table>
   </div>
   <section id="fit">
     <h2>Which one fits</h2>
     <div class="wide" tabindex="0" role="region" aria-label="Which template fits">
-    <table>
+    <table class="reach">
       <thead><tr><th>You make</th><th>Start from</th><th>What it gives you</th><th>Don't use it if</th></tr></thead>
       <tbody>
-        <tr><td>A program that buys data or services</td><td>budget</td><td>One address it can pay, a most at once and an end time, checked at every payment. It can't spend more than was put in</td><td>It pays a few times a minute. A Stellar smart account can have a limit too, and keeps the money yours</td></tr>
-        <tr><td>Paid work or a service by the minute</td><td>stream</td><td>Pay by the second that can be paused, paid out to a Stellar account</td><td>You pay once a month. A normal payment is cheaper and trusts nobody</td></tr>
-        <tr><td>A shop or gallery that sells single items</td><td>auction</td><td>Sealed bids up to the last second. The buyer and the price end on Stellar</td><td>Bids come minutes apart, or our program mustn't see them early</td></tr>
-        <tr><td>A market on short price moves</td><td>predict</td><td>Bets that land while the price still holds, settled by a contract that reads the price itself</td><td>You trade real assets, or need Stellar's pools in the same call</td></tr>
-        <tr><td>A game with scores or prizes on Stellar</td><td>dice</td><td>Each move is a contract call, with random values. The score is committed</td><td>Players take turns. Stellar alone is enough, with nobody extra to trust</td></tr>
-        <tr><td>A poll, a live tally or a room that everybody shares</td><td>board</td><td>Many calls at once on one record. Rounds end and are saved without a page open</td><td>Each person may count only once. A key costs nothing, so one person can have many</td></tr>
+        <tr><td>A program that buys data or services</td><td data-in="Start from">budget</td><td data-in="What it gives you">One address it can pay, a most at once and an end time, checked at every payment. It can't spend more than was put in</td><td data-in="Don't use it if">It pays a few times a minute. A Stellar smart account can have a limit too, and keeps the money yours</td></tr>
+        <tr><td>Paid work or a service by the minute</td><td data-in="Start from">stream</td><td data-in="What it gives you">Pay by the second that can be paused, paid out to a Stellar account</td><td data-in="Don't use it if">You pay once a month. A normal payment is cheaper and trusts nobody</td></tr>
+        <tr><td>A shop or gallery that sells single items</td><td data-in="Start from">auction</td><td data-in="What it gives you">Sealed bids up to the last second. The buyer and the price end on Stellar</td><td data-in="Don't use it if">Bids come minutes apart, or our program mustn't see them early</td></tr>
+        <tr><td>A market on short price moves</td><td data-in="Start from">predict</td><td data-in="What it gives you">Bets that land while the price still holds, settled by a contract that reads the price itself</td><td data-in="Don't use it if">You trade real assets, or need Stellar's pools in the same call</td></tr>
+        <tr><td>A game with scores or prizes on Stellar</td><td data-in="Start from">dice</td><td data-in="What it gives you">Each move is a contract call, with random values. The score is committed</td><td data-in="Don't use it if">Players take turns. Stellar alone is enough, with nobody extra to trust</td></tr>
+        <tr><td>A poll, a live tally or a room that everybody shares</td><td data-in="Start from">board</td><td data-in="What it gives you">Many calls at once on one record. Rounds end and are saved without a page open</td><td data-in="Don't use it if">Each person may count only once. A key costs nothing, so one person can have many</td></tr>
       </tbody>
     </table>
     </div>
@@ -53,7 +53,6 @@ npm run dev -w @flyby/garden</code></pre>
       <li><code>src</code> has the page, in plain TypeScript.</li>
     </ul>
     <p>After you change a contract, build it again and restart <code>npm run dev</code>, which deploys it.</p>
-    <p id="built-files">Our own built files come from a Mac with an Apple chip. The compiler names functions after the kind of computer too, and orders them by name, so on Linux three of ours, <code>budget</code>, <code>flyby_counter</code> and <code>flyby_oracle</code>, come out with the same functions in another order. They do the same, but our check on GitHub compares every byte. If it fails for your pull request, delete the files that its log marks with D, and commit those it offers for download. Your own project can be built on either.</p>
   </section>
   <section id="before-real-money">
     <h2>Audit</h2>

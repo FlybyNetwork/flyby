@@ -54,7 +54,7 @@ test("every list of the apps has all of them", () => {
   assert.deepEqual([.../const TEMPLATES = \[(.*)\]/.exec(text("new.ts"))![1]!.matchAll(/"(\w+)"/g)].map(([, name]) => name), templates, "new.ts");
   assert.deepEqual(found("site/src/manual.ts", /"\/docs\/templates\/(\w+)\/"/g), templates, "the docs' menu");
   assert.deepEqual(found("site/docs/templates/index.html", /<tr><td><a href="\/docs\/templates\/(\w+)\/">/g), templates, "docs/templates");
-  assert.deepEqual(found("site/docs/templates/index.html", /<tr><td>[^<]+<\/td><td>(\w+)<\/td>/g), templates, "docs/templates#fit");
+  assert.deepEqual(found("site/docs/templates/index.html", /<td data-in="Start from">(\w+)<\/td>/g), templates, "docs/templates#fit");
   assert.deepEqual(found("site/public/skill.md", new RegExp(`^- \`(${templates.join("|")})\`:`, "gm")), templates, "skill.md");
   const said = { budget: "a budget", stream: "pay by the second", auction: "sealed-bid auction", predict: "up or down", dice: "dice", board: "one board for everybody" } as Record<string, string>;
   const line = /\/docs\/templates\/\): (.*)/.exec(text("site/public/llms.txt"))![1]!;

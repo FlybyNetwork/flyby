@@ -380,6 +380,7 @@ main.security > section > ul { margin-block: 0.7rem; }
 main > section > h2 + p { margin-top: 0.8rem; }
 .reach td:first-child { width: 34%; font-weight: 500; color: var(--ink); }
 .reach td:nth-child(2) { width: 14%; }
+.manual .reach td { width: auto; }
 .day td:nth-child(2) { width: 33%; }
 .three td:is(:first-child, :nth-child(2)) { width: 21%; }
 h3:is(#how-often, #ordinary) { margin-top: 1.9rem; }

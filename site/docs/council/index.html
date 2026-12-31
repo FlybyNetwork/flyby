@@ -7,7 +7,7 @@
     <h2>Run a member</h2>
     <p>This starts a member for our public session in Europe, on a rented server with Ubuntu 24.04 and an Intel or AMD processor. Run it as root:</p>
     <pre data-name="On the server"><code>curl -fsSL https://raw.githubusercontent.com/FlybyNetwork/flyby/main/live/member.sh | sh -s -- --by "Your name"</code></pre>
-    <p>It installs Docker, gives the member a disk of its own and builds it. Have 8&nbsp;GB of memory, or 16 on Windows. It opens no port, and has no money and no keys of yours.</p>
+    <p>It installs Docker, gives the member a disk of its own and builds it. Have 8&nbsp;GB of memory. It opens no port, and has no money and no keys of yours.</p>
     <p>Then:</p>
     <ol>
       <li>It prints its key, <code>G…</code>. Send that to whoever runs the session. The key is no secret.</li>
@@ -76,7 +76,7 @@
         <tr><td>4</td><td>7</td><td>5</td><td>Stop it: two of them have to agree</td><td>2</td></tr>
       </tbody>
     </table>
-    <p>A running session gets from one row to the next by <a href="#change">adding a member</a>. With two others or more, commits and cash-outs wait if all of them are off.</p>
+    <p>A running session gets from one row to the next by <a href="#change">adding a member</a>. With two others or more, commits and withdrawals wait if all of them are off.</p>
 </details>
   </section>
   <section id="what-a-member-checks">
@@ -249,7 +249,7 @@ chmod +x .engine/quick/thruput</code></pre>
         Your engine has to come to the same one, and the verdict names the transaction. A forged state can't lead there. Results are posted only when somebody's changed, so if nobody played since, none is there yet.</li>
       <li>It prints the block and the hash. Compare the hash with that of somebody who ran every block, or of another member: it's the <code>storageHash</code> of that block in their engine.</li>
       <li>What reached Stellar and can be from before that block is counted, and not compared. If it landed more than five minutes after the block, it's named, and the check ends with 21.</li>
-      <li>A member that began so signs commits and cash-outs that its own engine has said since. It signs none from before, and raises no alarm over one either, as it can't tell a wrong one from an old one. If a player or a record was never in its blocks, the operator can pass a wrong one off as old. The member keeps each of them with the operator's signature, and the status page counts them. A cash-out that still waits for its signature then waits until its player cashes out again, and a record until it commits again. So let what waits go through first. It signs no results either, as it can't know what was won before. The status page says so of it, and <code>finish</code> doesn't put it on the council unless you add <code>--anyway</code>. So have enough members that began with the first block, or what players win can't be paid out.</li>
+      <li>A member that began so signs commits and withdrawals that its own engine has said since. It signs none from before, and raises no alarm over one either, as it can't tell a wrong one from an old one. If a player or a record was never in its blocks, the operator can pass a wrong one off as old. The member keeps each of them with the operator's signature, and the status page counts them. A withdrawal that still waits for its signature then waits until its player withdraws again, and a record until it commits again. So let what waits go through first. It signs no results either, as it can't know what was won before. The status page says so of it, and <code>finish</code> doesn't put it on the council unless you add <code>--anyway</code>. So have enough members that began with the first block, or what players win can't be paid out.</li>
       <li>If a draw ends without a player's secret, a member stops signing for that contract. One that began so can't tell where a record went that came before its first block, so it goes on signing for it, even if it's at that contract. A member that ran every block knows, and signs nothing more of that contract. <a href="#start-one">Our command</a> starts one that runs every block.</li>
       <li>The engine writes down such a state now and then, and a young session has none yet. Then the command says so.</li>
       <li>If the engine can't start from the state it got, because the file was damaged on the disk, each new start tries that file again. Stop the program, and take it away together with the engine's folder. The next start gets the newest state:
