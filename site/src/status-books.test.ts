@@ -76,7 +76,7 @@ test("what the status page says of the money is never older than half a minute",
 
   await after(6);
   assert.deepEqual(shown(), good);
-  assert.deepEqual(table[0]!.cells.map((one) => (one as unknown as { dataset: { in: string } }).dataset.in), ["Token", "The hub holds", "Accounts have", "Waits to be paid out"]);
+  assert.deepEqual(table[0]!.cells.map((one) => (one as unknown as { dataset: { in: string } }).dataset.in), ["Token", "In the hub's books", "Accounts have", "Waits to be paid out"]);
 
   // Stellar's server doesn't answer, answers too late, or refuses. For a while what was read stands, and then it doesn't.
   for (const [ms, isRefused] of [[30_000, true], [45_000, false], [0, true]] as const) {

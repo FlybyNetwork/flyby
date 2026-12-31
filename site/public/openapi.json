@@ -1419,7 +1419,7 @@
               },
               "unpaidAge": {
                 "type": "integer",
-                "description": "How many seconds ago the newest block was made whose cash-outs are in unpaid. Left out for a moment after a start, and by older gateways"
+                "description": "How many seconds ago the newest block was made whose cash-outs are in unpaid. Left out after a start until the newest block of then is counted, and by older gateways"
               }
             }
           },

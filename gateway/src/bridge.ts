@@ -325,8 +325,9 @@ class Bridge {
   private heardAt: number;
   private readAt: number;
   private landedAt: number;
-  /** The newest block whose cash-outs are in the sum of what waits, as far as its time is known, and when it was made. */
-  private counted?: { block: bigint; at: number };
+  /** The newest blocks, once a second, whose cash-outs aren't yet in the sum of what waits, and when the newest one that is was made. */
+  private uncounted: { height: bigint; at: number }[] = [];
+  private countedAt?: number;
   private readonly clock: Clock;
   private readonly settled: Promise<number>;
   /** The ledger of the last transaction from before the start, of the last commit that landed, and by contract, that of the last whose code ran. */
@@ -770,16 +771,17 @@ class Bridge {
   }
 
   async dateCashOuts() {
-    const block = this.read.block - 1n;
-    if (block < 0n || block === this.counted?.block) return;
-    const made = await this.o.client.getBlockByHeight({ blockHeight: block });
-    // From here on by the clock that nobody can set back.
-    if (made) this.counted = { block, at: this.clock.now() - Math.max(0, Date.now() - Number(BigInt(made.blockTimepoint) / 1_000_000n)) };
+    // Not by the time in the blocks, which stands still after the computer's clock was set back.
+    const at = this.clock.now();
+    const { blockHeight: height } = await this.o.client.getChainTip();
+    if (height > (this.uncounted.at(-1)?.height ?? -1n)) this.uncounted.push({ height, at });
+    this.countedAt = this.uncounted.findLast((seen) => seen.height < this.read.block)?.at ?? this.countedAt;
+    this.uncounted = this.uncounted.filter((seen) => seen.height >= this.read.block);
   }
 
   /** How many seconds ago that block was made, whatever holds up the later ones. */
   age() {
-    return this.counted && Math.ceil((this.clock.now() - this.counted.at) / 1000);
+    return this.countedAt === undefined ? undefined : Math.ceil((this.clock.now() - this.countedAt) / 1000);
   }
 
   /** The app whose last try is longest ago, and the contracts whose code it may run. Every other time it is one that lets a record go

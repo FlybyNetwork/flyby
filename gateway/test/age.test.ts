@@ -10,9 +10,8 @@ import { PretendClock } from "./clock.ts";
 test("the sum of what waits is as old as the newest block whose cash-outs are in it, whatever holds up the later ones", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "flyby-")), clock = new PretendClock();
   const payments = new Payments(join(dir, "payments.db"), undefined, clock);
-  /** The engine makes a block a second. Its index can stand still, and the time of a block can go without an answer. */
-  let [tip, indexed, isTold, stands, isDown] = [1000n, 1000n, true, false, false];
-  const made = new Map([[1000n, Date.now()]]);
+  /** The engine makes a block a second. Its index can be late or stand still, and the question for the newest block can go without an answer. */
+  let [tip, indexed, late, isTold, stands, isDown] = [1000n, 1000n, 0n, true, false, false];
   t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
   const events: { kind: string; what?: string }[] = [];
   const bridge = startBridge({
@@ -24,10 +23,9 @@ test("the sum of what waits is as old as the newest block whose cash-outs are in
         if (isDown) throw new Error("no answer");
         return { events: [], latestIndexedBlockHeight: indexed, nextCursor: null };
       },
-      getChainTip: async () => ({ blockHeight: tip }),
-      getBlockByHeight: async ({ blockHeight }: { blockHeight: bigint }) => {
-        if (blockHeight < 0n) throw new Error("Invalid native RPC request");
-        return isTold && made.has(blockHeight) ? { blockTimepoint: `${made.get(blockHeight)}000000` } : null;
+      getChainTip: async () => {
+        if (!isTold) throw new Error("no answer");
+        return { blockHeight: tip };
       },
     } as never,
     progress: { ledger: 1, cursor: "430000000000-1", block: 0n, bundles: [], offers: [], releases: [], takenBack: [], delegated: 5n },
@@ -39,19 +37,18 @@ test("the sum of what waits is as old as the newest block whose cash-outs are in
   });
   const goOn = async (seconds: number) => {
     for (; seconds > 0; seconds--) {
-      made.set(++tip, Date.now());
-      if (!stands) indexed = tip;
+      tip++;
+      if (!stands) indexed = tip - late;
       await clock.sleep(1000);
       t.mock.timers.tick(1000);
     }
   };
-  /** The newest block is only counted with the next one, and its time is asked for once a second. */
+  /** The newest block is only counted with the next one, and is asked for once a second. */
   const isNew = () => assert(bridge.age()! <= 4, `${bridge.age()}`);
   const isOld = (seconds: number) => assert(Math.abs(bridge.age()! - seconds) <= 4, `${bridge.age()} and not ${seconds}`);
   isTold = false;
   await goOn(5);
   assert.equal(bridge.age(), undefined, "nothing is known of it yet");
-  assert.deepEqual(events.filter(({ what }) => what === "age of what waits"), [], "a new session has nothing to report");
   isTold = true;
   await goOn(5);
   isNew();
@@ -82,5 +79,14 @@ test("the sum of what waits is as old as the newest block whose cash-outs are in
   t.mock.timers.setTime(Date.now() - 3_600_000);
   await goOn(20);
   isOld(40);
+
+  // Nor while blocks come and the index is late.
+  stands = false;
+  late = 120n;
+  await goOn(125);
+  isOld(120);
+  t.mock.timers.setTime(Date.now() - 3_600_000);
+  await goOn(125);
+  isOld(120);
   assert.deepEqual(events.filter(({ kind }) => kind !== "retrying"), []);
 });
