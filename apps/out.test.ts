@@ -18,7 +18,8 @@ registerHooks({ load(url, context, next) {
 /** Time runs a hundred times as fast here. A page looks for a new session for ever, which must not keep the test from ending. */
 const { setTimeout: wait } = globalThis;
 const now = performance.now.bind(performance);
-Object.assign(globalThis, { setTimeout: (then: () => void, ms = 0) => wait(then, ms / 100).unref(), setInterval: () => 0 });
+const waits: number[] = [];
+Object.assign(globalThis, { setTimeout: (then: () => void, ms = 0) => (waits.push(ms), wait(then, ms / 100).unref()), setInterval: () => 0 });
 performance.now = () => now() * 100;
 
 let app: "budget" | "stream" = "budget";
@@ -107,7 +108,7 @@ for (const name of ["budget", "stream"]) modules.module(`@flyby/sdk/bindings/ste
 modules.module("./closing.ts", { namedExports: { ...await import("./closing.ts"), whenClosing() {} } });
 /** For which sessions and apps the page gave its file. */
 const files: string[] = [];
-const noted = (kind: string) => ({ status }: { status: typeof contracts }, name: string) => files.push(`${kind} ${name} ${status.operator} ${status.tokens.length}`);
+const noted = (kind: string) => ({ status }: { status: typeof contracts }, name: string, more = "") => files.push(`${kind} ${name}${more} ${status.operator} ${status.tokens.length}`);
 modules.module("./wayout.ts", { namedExports: { saveWayOut: noted("saved"), noteSaved: noted("noted") } });
 // With no third argument a call may move no money.
 modules.module("./agree.ts", { namedExports: { sendAs: async (...given: [{ send: (from: object) => unknown }, object]) => (assert.equal(given.length, 2), given[0].send(given[1])) } });
@@ -190,14 +191,18 @@ for (const name of ["budget", "stream"] as const) {
     await until(() => can("take") && /^Can't reach the session\. Trying again\. You can take back your (budget|stream)'s record/.test(says()), "it can be taken back");
     assert.equal(can("ask"), false);
     // The keys to the money are in this browser only if it has played here.
-    assert.equal(file()!.hidden, true);
+    assert.equal(file(), undefined);
     localStorage.setItem(`${name}-keys-${me}`, "{}");
-    await until(() => !file()!.hidden && says().endsWith("Keep the file to yourself: whoever has it can use your money here."), "the file can be saved");
+    await until(() => file()?.hidden === false && says().endsWith("Keep the file to yourself: whoever has it can use your money here."), "the file can be saved");
     file()!.press();
     assert.deepEqual(files.splice(0), [`saved ${name} 3 1`, `noted ${name} 3 1`]);
+    // Set by another tab that was still open, or ended elsewhere.
+    sessionStorage.setItem("budget-running-APP", "7");
     press("take");
     press("take");
     await until(() => /record is back on Stellar\. Its money comes once the session is back\. If it never comes, see/.test(says()), "it is back, and the money isn't");
+    assert.equal(sessionStorage.getItem("budget-running-APP"), name === "budget" ? null : "7");
+    sessionStorage.removeItem("budget-running-APP");
     press("take");
     await some();
     assert.deepEqual([calls, [...lent.keys()], can("ask"), can("take")], [[`end ${me} 0`, `rollback ${me} 0`], [`${other} 0`], false, false]);
@@ -213,11 +218,11 @@ test("one that can be taken back comes first, then one that nobody asked for, ho
   calls.length = 0;
   logIn(me);
   taken = new Set();
-  const loan = lentBy(() => who as never, contracts, budgets(contracts));
+  const loan = lentBy("budget", () => who as never, contracts, budgets(contracts));
   const first = await loan.loan();
   assert.equal(first.late, true);
   await loan.takeBack(first);
-  assert.equal((await lentBy(() => who as never, contracts, budgets(contracts)).loan()).asked, false);
+  assert.equal((await lentBy("budget", () => who as never, contracts, budgets(contracts)).loan()).asked, false);
   const next = await loan.loan();
   assert.deepEqual([next.away, next.asked], [true, false]);
   await loan.ask(next);
@@ -228,12 +233,13 @@ test("one that can be taken back comes first, then one that nobody asked for, ho
   // The session itself gives this one back, and an older hub can't tell.
   await loan.loan();
   lent.clear();
-  assert.deepEqual((await loan.loan()).taken, [false, true, true, false]);
+  assert.deepEqual((await loan.loan()).taken, [[11n, false], [5n, true], [2n, true], [0n, false]].map(([id, taken]) => ({ id, taken })));
   taken = undefined;
-  assert.deepEqual((await loan.loan()).taken, [undefined, undefined, undefined, undefined]);
+  assert.deepEqual((await loan.loan()).taken!.map(({ taken }) => taken), [undefined, undefined, undefined, undefined]);
+  localStorage.removeItem(`budget-lent-HOME-${me}`);
   // Whichever of those that nobody asked for Stellar tells of first.
   lent = new Map([8, 10].map((id) => [`${me} ${id}`, { operator: 3, delegation: BigInt(id) }]));
-  for (last of [`${me} 8`, `${me} 10`]) assert.equal((await lentBy(() => who as never, contracts, budgets(contracts)).loan()).id, 10n);
+  for (last of [`${me} 8`, `${me} 10`]) assert.equal((await lentBy("budget", () => who as never, contracts, budgets(contracts)).loan()).id, 10n);
   last = "";
   who = undefined;
   assert.equal((await loan.loan()).away, false);
@@ -268,7 +274,7 @@ for (const [what, error, said] of [
   // What is on Stellar alone works from the first try on.
   assert.deepEqual(await page.network, contracts.network);
   await until(() => tries > 6, "it tries again and again");
-  assert.deepEqual([says(), can("ask"), file()!.hidden], [`${said}. Trying again.`, false, true]);
+  assert.deepEqual([says(), can("ask"), file()], [`${said}. Trying again.`, false, undefined]);
   // From a server in front of it.
   word = new Error("No Flyby gateway at http://here: 502");
   tries = 0;
@@ -300,10 +306,10 @@ test("the page says that a press worked, also while another record is lent", asy
   await until(() => can("take") && says().endsWith("Trying again. You can take back your record, as it last reached Stellar."), "one can be taken back");
   press("take");
   await until(() => can("take") && says().endsWith("Trying again. Your record is back on Stellar, and its money comes separately. There's one more. You can take back your record, as it last reached Stellar."), "one is back");
-  assert.deepEqual([calls, page.ended], [[`end ${me} 1`, `end ${me} 0`, `rollback ${me} 1`], ["APP", "APP"]]);
+  assert.deepEqual([calls, page.ended], [[`end ${me} 1`, `end ${me} 0`, `rollback ${me} 1`], ["APP", "APP", "APP"]]);
   // The session itself gives the other back.
   lent.clear();
-  await until(() => says().includes("Your record is back on Stellar. You had several. The session pays out those it ended, and those you took back once it's back. If it never comes, see"), "what became of each");
+  await until(() => says().includes("Your record is back on Stellar. You had several. Number 0: The session ended it and pays out what's left. Number 1: Its money comes once the session is back. If it never comes, see"), "what became of each");
   await page.close();
 });
 
@@ -321,9 +327,119 @@ for (const [who, operator, ends, money] of [
   if (ends) taken!.add(1n);
   lent.clear();
   await until(() => says().includes(`Your record is back on Stellar. ${money} If it never comes, see`), "it's told");
-  file()!.press();
-  assert.deepEqual(files.splice(0), [`saved budget ${operator} 1`, `noted budget ${operator} 1`]);
+  // This page's own first, and one more for the session that had the record.
+  const buttons = (part("said").children as Element[]).filter(({ hidden }) => !hidden);
+  assert.deepEqual(buttons.map(({ textContent }) => textContent), ["Save the file for your money", ...(operator === 4 ? ["Save the file of session 4"] : [])]);
+  for (const button of buttons) button.press();
+  assert.deepEqual(files.splice(0), ["saved budget 3 1", "noted budget 3 1", ...(operator === 4 ? ["saved budget-4 4 1", "noted budget 4 1"] : [])]);
   await page.close();
+});
+
+test("a file is offered for this page's session and for each other that has a record, whatever was pressed", async () => {
+  [had, lent] = [{ [me]: 2 }, new Map([[`${me} 0`, { operator: 2, delegation: 1n }], [`${me} 1`, { operator: 3, delegation: 2n }]])];
+  logIn(me);
+  localStorage.setItem(`budget-keys-${me}`, "{}");
+  const page = await opened(), names = () => (part("said").children as Element[]).filter(({ hidden }) => !hidden).map(({ textContent }) => textContent);
+  await until(() => can("ask"), "it can be asked for");
+  await until(() => names().length === 2, "both are there");
+  press("ask");
+  await until(() => can("ask") && /There's one more/.test(says()), "one is asked for");
+  assert.deepEqual(names(), ["Save the file for your money", "Save the file of session 2"]);
+  await page.close();
+  assert.deepEqual(names(), []);
+});
+
+test("after a reload the page still tells what became of a record, until it has and the session is back", async () => {
+  const place = `budget-lent-HOME-${me}`;
+  localStorage.removeItem(place);
+  [had, lent] = [{ [me]: 1 }, new Map([[`${me} 0`, { operator: 3, delegation: 1n }]])];
+  logIn(me);
+  const first = await opened();
+  await until(() => can("ask"), "it can be asked for");
+  // The session is back before the page could tell of it.
+  await first.close();
+  assert(localStorage.getItem(place));
+  lent.clear();
+  const second = await opened();
+  taken!.add(1n);
+  await until(() => says().endsWith("Your record is back on Stellar. Its money comes once the session is back. If it never comes, see \"What you have to trust\" below."), "it tells");
+  await second.close();
+  assert.equal(localStorage.getItem(place), null);
+  const third = await opened();
+  await until(() => /Nothing is lent/.test(says()), "that's over");
+  await some();
+  assert.match(says(), /Nothing is lent/);
+  await third.close();
+});
+
+test("a browser that keeps nothing still shows the way out", async () => {
+  [had, lent] = [{ [me]: 1 }, new Map([[`${me} 0`, { operator: 3, delegation: 1n }]])];
+  logIn(me);
+  const { getItem, setItem } = Object.getPrototypeOf(localStorage);
+  const blocked = (place: string) => { if (place.includes("-lent-")) throw new Error("blocked"); };
+  Object.assign(localStorage, {
+    getItem(place: string) { blocked(place); return getItem.call(localStorage, place); },
+    setItem(place: string, text: string) { blocked(place); setItem.call(localStorage, place, text); },
+  });
+  const page = await opened();
+  await until(() => can("ask"), "it can be asked for");
+  lent.clear();
+  await until(() => /The session ended it/.test(says()), "it tells");
+  for (const own of ["getItem", "setItem"]) delete localStorage[own];
+  await page.close();
+});
+
+test("the way out comes also if the app's own server goes away before the third try", async () => {
+  [had, lent] = [{ [me]: 1 }, new Map([[`${me} 0`, { operator: 3, delegation: 1n }]])];
+  logIn(me);
+  const page = await opened(), { fetch } = globalThis;
+  await until(() => tries > 0, "it tries");
+  globalThis.fetch = async () => { throw new TypeError("Failed to fetch"); };
+  try {
+    await until(() => can("ask"), "it can be asked for");
+  } finally {
+    globalThis.fetch = fetch;
+  }
+  await page.close();
+});
+
+for (const [what, said] of [["the app's own server doesn't answer", /Can't reach the session/], ["the browser has no room for a key", /storage is full/]] as const) {
+  test(`a try that never came to the session as ${what} doesn't make it count as away`, async () => {
+    [had, lent] = [{ [me]: 1 }, new Map([[`${me} 0`, { operator: 3, delegation: 1n }]])];
+    logIn(me);
+    for (const place of Object.keys(localStorage)) localStorage.removeItem(place);
+    const { fetch } = globalThis, isFull = said.test("storage is full");
+    let asked = 0;
+    globalThis.fetch = async (...given) => {
+      asked++;
+      if (!isFull) throw new TypeError("Failed to fetch");
+      return fetch(...given);
+    };
+    if (isFull) Object.assign(localStorage, { setItem() { throw new DOMException("", "QuotaExceededError"); } });
+    const page = await opened();
+    try {
+      await until(() => asked > 5, "it tries again and again");
+      assert.match(says(), said);
+      assert.deepEqual([can("ask"), tries], [false, 0]);
+    } finally {
+      globalThis.fetch = fetch;
+      delete localStorage["setItem" as string];
+    }
+    await until(() => can("ask"), "now it's away");
+    assert(tries >= 3);
+    await page.close();
+  });
+}
+
+test("a record that a server of Stellar's doesn't know of yet is looked for again", async () => {
+  const { lentBy } = await import("./out.ts"), { budgets } = await import("./budget/src/out.ts");
+  [had, lent] = [{ [me]: 1 }, new Map()];
+  logIn(me);
+  const loan = lentBy("budget", () => who as never, contracts, budgets(contracts));
+  assert.equal((await loan.loan()).away, false);
+  lent.set(`${me} 0`, { operator: 3, delegation: 1n });
+  assert.equal((await loan.loan()).away, true);
+  loan.forget();
 });
 
 test("the page keeps the keys that it plays with when it starts over for a new session", async () => {
@@ -381,9 +497,11 @@ test("once the session answers, a wallet that never does holds up the page for a
   const page = await opened();
   await until(() => can("ask"), "it can be asked for");
   press("ask");
+  waits.length = 0;
   answers = true;
   await until(() => /^The session is back\. .* If your wallet or passkey still asks, you can say no/.test(says()), "it says so");
   assert.equal(page.isIn(), false);
+  assert.deepEqual([(await import("./out.ts")).WALLET_MS, Math.max(...waits)], [10_000, 10_000]);
   await until(page.isIn, "the page goes on");
   assert.deepEqual([part("ask").hidden, calls], [true, []]);
   part("notice").textContent = "Opening your budget";

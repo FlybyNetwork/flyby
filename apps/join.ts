@@ -20,7 +20,6 @@ export async function join(without?: (contracts: Contracts, isAway: boolean) => 
   const looking = $("notice").textContent;
   let missed = 0;
   for (let contracts: Contracts | undefined;;) {
-    let isAsked = false;
     try {
       contracts = await (await fetch("/app.json", { cache: "no-store" })).json() as Contracts;
       startOver("/app.json", contracts.app, name === undefined ? undefined : () => {
@@ -29,7 +28,6 @@ export async function join(without?: (contracts: Contracts, isAway: boolean) => 
       });
       // The page makes the player's keys right after this, and wouldn't get past that.
       roomForKeys();
-      isAsked = true;
       // Deposits go to the hub this page was made for, whatever answers at the gateway's address.
       const flyby = await openFlyby(GATEWAY, { expect: contracts });
       whenClosing(flyby);
@@ -37,8 +35,8 @@ export async function join(without?: (contracts: Contracts, isAway: boolean) => 
       return { flyby, contracts };
     } catch (e) {
       console.warn(e);
-      // What failed before the session was asked says nothing of it.
-      if (isAsked) missed = isThere(e) ? 0 : missed + 1;
+      // A browser that keeps no key says nothing of the session. An app whose own server is gone too must not hide the way out.
+      if (contracts && !noKey(e, "start")) missed = isThere(e) ? 0 : missed + 1;
       let more: string | undefined;
       try {
         more = contracts && without?.(contracts, missed >= TRIES);
