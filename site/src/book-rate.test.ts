@@ -79,8 +79,11 @@ test("each figure about calls that change the book is the recorded one", () => {
   const [, offers] = /^A maker with (\d+) offers/m.exec(text("evidence/book-rate.txt"))!, [, looks] = /pollingIntervalMs = (\d+)/.exec(text("sdk/src/engine.ts"))!;
   const limits = text("evidence/engine-limits.txt"), [, atOnce, aSecond] = /^(\d+) calls at once that write one record: (\d+) a second/m.exec(limits)!, [, ran] = /SDK gives them, (\d+) ran/.exec(limits)!;
   const equal = range([...text("evidence/book-share.txt").matchAll(/equal share is ([\d.]+)%/g)].map(([, n]) => Number(n)));
+  // Of the maker beside 10 people, in the runs on a disk: all calls, and the maker's own.
+  const beside10 = [...text("evidence/book-rate.txt").matchAll(/^== run \d, disk,[^]*?^The maker beside 10 people.*\n([^]*?)^== run/gm)].map(([, said]) => [...said!.matchAll(/took (\d+) ms at the median/g)].map(([, n]) => Number(n)));
+  const waits = (which: number) => beside10.map((it) => it[which]!);
   const said: [where: string, words: string, sentences: string[]][] = [
-    ["README.md", flat("README.md"), [`one maker alone got ${rate(alone, "disk")} such calls a second on a quick disk. ${mixed()}.`]],
+    ["README.md", flat("README.md"), [`one maker alone got ${rate(alone, "disk")} such calls a second on a quick disk. ${mixed()}. On the quick disk a call took ${range(waits(0))} ms at the median, and ${range(waits(1))} ms for the maker.`]],
     ["Exchange's README", flat("apps/exchange/README.md"), [
       `one maker alone got ${rate(alone, "disk")} calls a second on a quick disk, each with all ${offers} offers. ${mixed()}.`, `placed the same offers again got ${none} of 100 calls`,
     ]],

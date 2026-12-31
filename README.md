@@ -40,6 +40,7 @@ moves can take effect before the next one, and in a session all of them can, whi
   offers and place up to 16 new ones. On a PC, sending straight to the engine and waiting for each answer, one maker alone got
   [66 such calls a second](evidence/book-rate.txt) on a quick disk. With 10 people who each moved an offer without a pause, 72 ran a second, 1 to 3 of them the
   maker's. When the PC's disk was slower, [44 ran in all](evidence/book-long.txt).
+  On the quick disk a call took 86 to 93 ms at the median, and 221 to 266 ms for the maker.
 - **Room in the book:** Exchange keeps up to 32 offers on each side. When a side is full, the offer that promises the least makes way, which is the
   smallest for its distance from the price. An account with more than 8 offers there loses one of its own. [Its other limits](apps/exchange/README.md)
 - **An ordinary exchange** has more traders and coins, and is ready for real money. [What each does better](https://flyby.network/use/exchange/#ordinary)
@@ -110,7 +111,8 @@ The [quickstart](https://flyby.network/docs/quickstart/) has the tools you need,
 
 ## On testnet
 
-A counter's trip on 30 December 2026. [Every app has such a transaction](evidence/README.md#transactions).
+A counter's trip on 30 December 2026, and a commit that another counter refused. The same hashes open in any explorer of Stellar's testnet.
+[Every app has such a transaction](evidence/README.md#transactions).
 
 | Transaction | What it shows |
 |---|---|
@@ -118,6 +120,7 @@ A counter's trip on 30 December 2026. [Every app has such a transaction](evidenc
 | [d60a498f…](https://testnet.stellarindex.io/transactions/d60a498f061f738e61b26e66216a9ab5074f46f291a4fd6c52bc5c9bab24e735) | It's committed, and a Stellar contract is called in that transaction |
 | [d7ca08f6…](https://testnet.stellarindex.io/transactions/d7ca08f658c4a7a5067a229e7fd9b8ec1481aa4760b8d25ca346cb312afb7085) | Its contract asks for its release |
 | [d348dc2e…](https://testnet.stellarindex.io/transactions/d348dc2ee7b2daab2cbe5d8066754be7d460fb65037c464e3b5f94f69504c6e2) | It's released, one ledger later |
+| [c5528147…](https://testnet.stellarindex.io/transactions/c55281470ef2ae79495824594b088f1b42da730715587b4ea9ce8bb7da709f60) | The operator signed a commit of 3 after one of 5. The transaction failed, as the counter's contract [refuses a count that goes down](evidence/rules.txt) |
 
 Our public session's contracts, [as it names them now](live/contracts.ts):
 
