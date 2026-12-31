@@ -141,7 +141,8 @@ const ABREAST = 5;
  * the one that is ready first. Those that were asked for are noted in the browser under `name`, as an hour is long and only their numbers tell
  * what became of them. */
 export function lentBy(name: string, who: () => SignedIn | undefined, on: On, { count, end, rollback }: Numbered) {
-  /** Those that are home. None of them is ever lent again. The first word on one may be from a server that is behind. */
+  /** Those that are home. None of them is ever lent again. The first word on one may be from a server that is behind, and of the newest
+   * so may any, so that one is always asked for. */
   const [once, home] = [new Set<string>(), new Set<string>()];
   /** Those that were lent. */
   const were = new Map<bigint, { operator: number; delegation: bigint; asked: boolean }>();
@@ -175,7 +176,7 @@ export function lentBy(name: string, who: () => SignedIn | undefined, on: On, { 
     async loan(): Promise<Lent> {
       const by = who(), found: (Lent & { operator: number; delegation: bigint; id: bigint })[] = [];
       if (by) recall(by);
-      const ids = by ? Array.from({ length: Number(await count(by.address)) }, (_, i) => BigInt(i)).filter((id) => !home.has(`${by.address} ${id}`)).reverse() : [];
+      const ids = by ? Array.from({ length: Number(await count(by.address)) }, (_, i) => BigInt(i)).reverse().filter((id, i) => !i || !home.has(`${by.address} ${id}`)) : [];
       while (ids.length) {
         await Promise.all(ids.splice(0, ABREAST).map(async (id) => {
           const key = xdr.ScVal.scvVec([new Address(by!.address).toScVal(), nativeToScVal(id, { type: "u64" })]).toXdr();
