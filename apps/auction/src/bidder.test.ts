@@ -242,9 +242,11 @@ test("the bids of a finished lot are read once, and again only while what became
   }
   const [sealed, opened, back] = [[event(BidEvent, 6, { seal: 6 }), event(BidEvent, 5, { seal: 5 })], event(OpenEvent, 5, { amount: 31n }), event(RefuseEvent, 6)];
   let [events, asked, over, nextCursor] = [sealed, 0, false, null as string | null];
-  Object.assign(flyby.client, { getEvents: async () => (asked++, { events, nextCursor }) });
+  // The sale is seen in block 10. The session has let go of its first blocks, as one does that runs for days.
+  let [stateBlockHeight, latestIndexedBlockHeight] = [10n, 11n];
+  Object.assign(flyby.client, { getEvents: async () => (asked++, { events, nextCursor, oldestIndexedBlockHeight: 7n, latestIndexedBlockHeight }) });
   t.mock.method(Auction.v0_1.bidders, "view", (async () => ({ value: [5, 6].map(address) })) as never);
-  t.mock.method(Auction.v0_1.sale, "view", (async () => ({ value: { over } })) as never);
+  t.mock.method(Auction.v0_1.sale, "view", (async () => ({ value: { over }, stateBlockHeight })) as never);
   t.mock.method(Auction.v0_1.bidOf, "view", (async () => ({ value: null })) as never);
   t.mock.method(reader, "view", (async () => ({ value: null })) as never);
   const bidder = new Bidder(flyby, { home, app });
@@ -258,9 +260,21 @@ test("the bids of a finished lot are read once, and again only while what became
   assert.equal(await times(3), 3, "more could still come");
   over = true;
   await bidder.look(4n);
-  events = [opened, ...sealed];
-  assert.equal(await times(2), 2, "one that was given back is not there yet");
-  events = [opened, back, ...sealed];
+  // The last block that it has can still get more.
+  for (latestIndexedBlockHeight of [9n, 10n]) {
+    for (events of [[], [sealed[1]!], sealed, [opened, ...sealed]]) assert.equal(await times(2), 2, "the session's list of events is behind");
+  }
+  // It goes on while the page reads, and what is new isn't on the pages that follow.
+  const { getEvents } = flyby.client;
+  flyby.client.getEvents = (async ({ cursor }: { cursor?: string }) => (asked++, {
+    events: cursor ? [sealed[1]!] : [sealed[0]!], nextCursor: cursor ? null : "more", oldestIndexedBlockHeight: 7n, latestIndexedBlockHeight: cursor ? 12n : 9n,
+  })) as never;
+  assert.equal(await times(2), 4, "it was behind at the first page");
+  flyby.client.getEvents = getEvents;
+  // The block in which its end was first seen is what counts, or a list that stays a little behind would never do.
+  stateBlockHeight = 20n;
+  await bidder.look(4n);
+  [events, latestIndexedBlockHeight, stateBlockHeight] = [[opened, back, ...sealed], 11n, 10n];
   assert.equal(await times(3), 1);
   await bidder.look(4n);
   assert.equal(await times(1), 0);
@@ -275,6 +289,18 @@ test("the bids of a finished lot are read once, and again only while what became
   [events, asked, nextCursor] = [[], 0, "more"];
   for (let i = 0; i < 3; i++) assert.equal((await later.bids(4n)).length, 2);
   assert.equal(asked, 20);
+  // One bid is that old, and the end isn't.
+  const partly = new Bidder(flyby, { home, app });
+  await partly.look(4n);
+  [events, asked, nextCursor] = [[opened, back, sealed[0]!], 0, null];
+  for (let i = 0; i < 3; i++) await partly.bids(4n);
+  assert.equal(asked, 1);
+  // Or none of them is there any more.
+  const gone = new Bidder(flyby, { home, app });
+  await gone.look(4n);
+  [events, asked] = [[], 0];
+  for (let i = 0; i < 3; i++) await gone.bids(4n);
+  assert.equal(asked, 1);
 });
 
 test("a lot with several pages of bidders has them all, and those who came later", async (t) => {

@@ -109,6 +109,14 @@ test("a session that stops answering is said on top of the page until it is back
   assert.equal(await after(5000), "Too many calls from your network. Trying again.", "it answers, if only to turn this network away");
   isTurnedAway = false;
   assert.equal(await after(5000), undefined);
+  // Its events come again, so the page works, and the next look would be seconds away.
+  crowded(true);
+  isTurnedAway = true;
+  await after(60_000);
+  assert.equal(await after(5000), "Too many calls from your network. Trying again.");
+  isTurnedAway = false;
+  crowded(false);
+  assert.equal(await after(0), undefined);
 });
 
 test("a session that takes the question and never answers is said too", async (t) => {

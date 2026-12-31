@@ -590,9 +590,11 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
     /** Tells once too many streams are open for this page to get its own, on the visitor's network or in the whole session, also if that is
      * so already, and once it has it or follows nothing any more. Returns a function that ends that. */
     onCrowded(told: (isCrowded: boolean, full?: "network" | "session") => void) {
-      tellCrowded.set(told, undefined);
+      // Two parts of a page may give the same function.
+      const one: typeof told = (...now) => told(...now);
+      tellCrowded.set(one, undefined);
       tell();
-      return () => { tellCrowded.delete(told); };
+      return () => { tellCrowded.delete(one); };
     },
 
     /** Keeps `show` up to date with what `read` gives: at first, and after events of the contracts.
