@@ -7,7 +7,10 @@ import * as bindings from "@flyby/sdk/bindings/flyby_feed.ts";
 
 /** As much of an element as the page asks of one. */
 class Part {
-  textContent = "";
+  /** All that was written to it, in turn. */
+  said: string[] = [];
+  get textContent() { return this.said.at(-1) ?? ""; }
+  set textContent(text) { if (text !== this.textContent) this.said.push(text); }
   href = "";
   hidden = false;
   made: Record<string, string> = {};
@@ -267,4 +270,47 @@ test("time in the background is not Stellar's silence", async () => {
   Object.assign(document, { hidden: false });
   await pass(5000);
   assert.match(text("slow-note"), /^From \d+ seconds ago$/);
+});
+
+test("an answer without a price leaves the last one, and says so until there is one again", async () => {
+  await open();
+  await pass(1000);
+  const empty = async () => ({ result: undefined });
+  saved = empty;
+  await pass(3000);
+  assert.equal(text("slow"), "$0.12000");
+  assert.equal(text("slow-note"), "The oracle has no current price. The last one is from 4 seconds ago");
+  // A call that fails tells nothing new, until Stellar counts as silent.
+  saved = async () => { throw new Error("Nobody answers"); };
+  await pass(3000);
+  assert.equal(text("slow-note"), "The oracle has no current price. The last one is from 7 seconds ago");
+  await pass(18_000);
+  assert.equal(text("slow-note"), "Stellar isn't answering. Price from 25 seconds ago");
+  saved = empty;
+  await pass(3000);
+  assert.equal(text("slow-note"), "The oracle has no current price. The last one is from 28 seconds ago");
+  assert(!part("slow-note").said.includes("The oracle has no price for this one right now"));
+  saved = async () => ({ result: { ...save, price: 12_500_000n, second: save.second + 29n } });
+  await pass(3000);
+  assert.deepEqual([text("slow"), text("slow-note")], ["$0.12500", "From 2 seconds ago"]);
+});
+
+test("after time in the background, an old answer without a price counts no more", async () => {
+  await open();
+  await pass(1000);
+  saved = async () => ({ result: undefined });
+  await pass(3000);
+  Object.assign(document, { hidden: true });
+  await pass(60_000);
+  saved = () => new Promise(() => {});
+  Object.assign(document, { hidden: false });
+  await pass(1000);
+  assert.equal(text("slow-note"), "From 65 seconds ago");
+});
+
+test("without any price from the oracle, the page says so", async () => {
+  saved = async () => ({ result: undefined });
+  await open();
+  await pass(4000);
+  assert.deepEqual([text("slow"), text("slow-note")], ["–", "The oracle has no price for this one right now"]);
 });

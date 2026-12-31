@@ -434,6 +434,7 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
       placed = amounts(next, funds);
     }
     if (out) now("no room in the book", { offers: out });
+    else if (!wanted.length) now("nothing to offer", { price, why: "with its funds and settings no offer is as large as the book asks for" });
     else now("quoting", { price });
   }
 
