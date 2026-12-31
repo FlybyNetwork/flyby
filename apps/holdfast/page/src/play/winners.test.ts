@@ -74,8 +74,8 @@ it("shows only the region chosen last, however late another answers", async () =
   await settle();
   late();
   await settle();
-  expect(box.text).toMatch(/^Rounds won in US West Nobody/);
-  expect(box.text).toContain("Nobody is on the table yet. Be the first.");
+  expect(box.text).toBe("Win a round, and your win goes on Stellar .");
+  expect(box.links).toEqual(["https://explorer.example/C-US"]);
   winners.stop();
   const { length } = stellar.asked;
   await vi.advanceTimersByTimeAsync(3 * EVERY_MS);
@@ -148,6 +148,7 @@ it("links the newest transaction, and keeps it once Stellar tells of it no more,
   let home = "C-OLD";
   vi.stubGlobal("fetch", async () => Response.json({ home, bots: [] }));
   const { box, winners } = shown();
+  stellar.read = async () => [{ player: key(1), score: 1 }];
   stellar.tx = "aa";
   winners.watch(EU);
   await settle();
@@ -233,6 +234,11 @@ it("has no link where the explorer does not know the network", async () => {
   const { box, winners } = shown();
   winners.watch(EU);
   await settle();
+  expect(box.text).toBe("Win a round, and your win goes on Stellar .");
+  expect(box.links).toEqual([]);
+  stellar.read = async () => [{ player: key(1), score: 1 }];
+  await vi.advanceTimersByTimeAsync(EVERY_MS);
+  expect(box.text).toMatch(/^Rounds won in Europe since 28 December 1 /);
   expect(box.links).toEqual([]);
   winners.stop();
 });

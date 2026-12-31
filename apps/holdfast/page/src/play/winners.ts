@@ -42,17 +42,20 @@ export function winnersOf(box: HTMLElement): Winners {
     // It may not be found again later, but it stays true of the same rows.
     if (page !== last.page || commit !== last.commit) last = { page, commit };
     if (tx) last.tx = txPage(tx);
-    const now = JSON.stringify([best, since, page, last.tx]);
+    const now = JSON.stringify(best.length ? [best, since, page, last.tx] : [page]);
     // What somebody reads or has under the pointer stays while it is the same.
     if (now === shown) return;
     shown = now;
+    const to = (href: string, text: string) => el("a", { href, target: "_blank", rel: "noopener" }, text);
+    // Stellar keeps the wins of a key. Its name is kept by the gateway.
+    const goes = "goes on Stellar";
+    if (!best.length) return box.replaceChildren(el("small", {}, "Win a round, and your win ", page ? to(page, goes) : goes, "."));
     const rows = best.map(({ name, wins }, i) => el("li", {}, el("i", {}, `${i + 1}`), el("span", {}, nameTag(name)), el("b", {}, `${wins}`)));
     const day = since && ` since ${new Date(since).toLocaleDateString("en-GB", { day: "numeric", month: "long" })}`;
-    const to = (href: string, text: string) => el("a", { href, target: "_blank", rel: "noopener" }, text);
     const see = page ? [el("small", {}, "On Stellar: ", to(page, "the table"), ...(last.tx ? [" and ", to(last.tx, "its newest transaction")] : []))] : [];
     box.replaceChildren(
       el("p", {}, `Rounds won${arena.name && ` in ${titleOf(arena)}`}${day ?? ""}`),
-      rows.length ? el("ol", {}, ...rows) : el("small", {}, "Nobody is on the table yet. Be the first."),
+      el("ol", {}, ...rows),
       ...see,
       el("small", {}, "A row is a key in a browser, not a Stellar account. Bots are left out. Play for fun, not for stakes."),
     );
