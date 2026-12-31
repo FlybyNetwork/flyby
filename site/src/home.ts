@@ -47,7 +47,7 @@ async function watchPrice(quiet: Flyby) {
   const ask = { client: quiet.client, address: engineAddress(feed.engine) };
   const said = new Intl.NumberFormat("en", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   let visible = false;
-  let last = { at: 0n, heard: 0 };
+  let last = { value: null as { at: bigint; price: bigint } | null, at: 0n, heard: 0 };
   let [asked, polled] = [-Infinity, -Infinity];
   // A little before it is seen, so that the line is there by then.
   new IntersectionObserver(([e]) => (visible = e!.isIntersecting), { rootMargin: "100% 0px" }).observe(price);
@@ -57,9 +57,9 @@ async function watchPrice(quiet: Flyby) {
     if (visible && !document.hidden && !rests()) {
       if (performance.now() - polled > 5000) [line.marks, line.isWhole, asked] = [[], false, -Infinity];
       polled = performance.now();
-      const value = await FlybyFeed.v0_1.quote.view(ask).then((q) => q.value, () => null);
+      const value = await FlybyFeed.v0_1.quote.view(ask).then((q) => q.value, () => last.value);
       if (rests()) continue;
-      if (value && value.at !== last.at) last = { at: value.at, heard: performance.now() };
+      if (value && value.at !== last.at) last = { value, at: value.at, heard: performance.now() };
       // Some clocks are off by seconds, and a price that stopped long ago is new to this page.
       const stopped = performance.now() - last.heard > 5000 || Date.now() - Number(last.at / 1_000_000n) > 60_000;
       const now = value && Number(value.price) / 1e8;
