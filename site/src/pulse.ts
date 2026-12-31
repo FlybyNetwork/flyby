@@ -181,7 +181,7 @@ async function readLedgers() {
         error?: { message?: string };
       };
       // What it says instead once its newest ledger is over 30 seconds old, also to a page that was opened only then. Its other errors can have the same code.
-      stands = answer.ok && /^latency \(.+\) since last known ledger closed is too high/.test(error?.message ?? "");
+      stands = answer.ok && !!error?.message?.includes(" since last known ledger closed is too high");
       const [sequence, time] = [result.latestLedger, Number(result.latestLedgerCloseTime) * 1000];
       // The two clocks differ, and an answer cannot come before the ledger it names.
       skew = Math.min(skew, performance.now() - time);
