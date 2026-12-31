@@ -36,13 +36,13 @@ require("fs").writeFileSync("engine.pid", String(engine.pid));
 process.on("SIGINT", () => { engine.kill("SIGINT"); process.exit(); });
 setTimeout(() => {}, 60_000);`;
 const GATEWAY = `import { spawn } from "node:child_process";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 writeFileSync("engine.txt", process.env.FLYBY_ENGINE);
 if (!process.env.FLYBY_ENGINE_SAID) throw new Error("It would say again which engine it is");
 writeFileSync("gateway.pid", String(process.pid));
 const runner = spawn(process.execPath, ["runner.cjs"], { stdio: "ignore" });
 process.on("SIGTERM", () => { runner.kill("SIGINT"); process.exit(); });
-while (!existsSync("engine.pid")) await new Promise((next) => setTimeout(next, 20));
+while (!existsSync("engine.pid") || !readFileSync("engine.pid", "utf8")) await new Promise((next) => setTimeout(next, 20));
 ${READY}`;
 
 const freePort = async () => {
