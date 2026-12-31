@@ -131,7 +131,7 @@ modules.module("./signin.ts", { namedExports: {
 let networks = 0;
 
 const says = () => part("notice").textContent;
-const SECRET = " The file is also for what's kept for your Stellar address. Keep it to yourself: whoever has it can use your money here.";
+const SECRET = " If the session stays away, the file gets you your money from Stellar, about a day after you ask. Keep it to yourself: whoever has it can use your money here.";
 const until = async (met: () => boolean, what: string) => {
   for (let i = 0; !met(); i++) {
     assert(i < 300, `${what}: ${says()}`);
@@ -140,7 +140,11 @@ const until = async (met: () => boolean, what: string) => {
 };
 const some = () => new Promise((done) => wait(done, 150));
 const can = (id: string) => part(id).ariaDisabled === "false" && !part(id).hidden;
-const file = () => part("said").lastElementChild as Element | undefined;
+const offered = () => (part("said").children as Element[]).filter(({ type }) => type === "button");
+const file = () => offered().at(-1);
+/** Where the page that takes the file is, if a link beside it says so. */
+const leads = () => (part("said").children as Element[]).filter(({ href, hidden }) => href && !hidden).map(({ href }) => href);
+const LEAVE = "https://flyby.network/leave/";
 const press = (id: string) => part(id).dispatchEvent(new Event("click", { cancelable: true }));
 
 for (const name of ["budget", "stream"] as const) {
@@ -204,7 +208,7 @@ for (const name of ["budget", "stream"] as const) {
     sessionStorage.setItem("budget-running-APP", "7");
     press("take");
     press("take");
-    await until(() => /record is back on Stellar\. Its money comes when the session pays it out\. If it never comes, see/.test(says()), "it is back, and the money isn't");
+    await until(() => /record is back on Stellar\. Its money comes when the session pays it out\. If the session stays away, the file/.test(says()), "it is back, and the money isn't");
     assert.equal(sessionStorage.getItem("budget-running-APP"), name === "budget" ? null : "7");
     sessionStorage.removeItem("budget-running-APP");
     press("take");
@@ -226,7 +230,8 @@ for (const [of, label, saved] of [["3-0-HOME", "Save the file for your money", "
     await until(() => file()?.hidden === false, "the file can be saved");
     await some();
     assert.deepEqual([says(), can("ask"), can("take")], [`Can't reach the session. Trying again.${SECRET}`, false, false]);
-    assert.deepEqual((part("said").children as Element[]).map(({ textContent }) => textContent), [label]);
+    assert.deepEqual(offered().map(({ textContent }) => textContent), [label]);
+    assert.deepEqual([leads(), part("said").lastElementChild!.href], [[LEAVE], LEAVE], "it stands behind the file");
     file()!.press();
     assert.deepEqual(files.splice(0), [`saved ${saved}`, `noted ${saved.replace("-2", "")}`]);
     Object.assign(location, { search: "" });
@@ -240,11 +245,15 @@ for (const link of ["3-0-BEFORE", "2-0-BEFORE", "2-0"]) test(`a page that a link
   Object.assign(location, { search: `?stream=${link}` });
   void import(`./stream/src/main.ts?${link}`);
   const text = "Can't reach the session. Trying again. This link is from an earlier version of this page, so if its pay doesn't come by itself, use the file that you saved back then, or ask whoever sent you the link.";
-  await until(() => says() === text, "it says so");
+  await until(() => says() === text && leads().length === 1, "it says so");
   logIn(me);
   const before = tries;
+  // A link that is put in anew at each try loses the press on it.
+  let moves = 0;
+  part("said").lastElementChild!.remove = () => void moves++;
   await until(() => tries > before + 2, "it goes on");
-  assert.deepEqual([says(), file(), files.splice(0)], [text, undefined, []]);
+  assert.equal(moves, 0, "the link stays where it is");
+  assert.deepEqual([says(), file(), leads(), files.splice(0)], [text, undefined, [LEAVE], []]);
   Object.assign(location, { search: "" });
   await leaves();
 });
@@ -324,7 +333,7 @@ for (const [what, error, said] of [
   await until(() => can("ask") && says() === `Can't reach the session. Trying again. It's there.${SECRET}`, "now it's away");
   word = error;
   await until(() => !can("ask") && part("ask").hidden === true, "the button goes");
-  assert.equal(file()!.hidden, true);
+  assert.deepEqual([file()!.hidden, leads()], [true, []]);
   assert.equal(says(), `${said}. Trying again.`);
   // Not while it's about to start, but for good.
   if (error === CROWDED) {
@@ -336,7 +345,7 @@ for (const [what, error, said] of [
     assert.equal(says(), `${said}. Trying again. It's there.${SECRET}`);
   }
   await page.close();
-  assert.equal(file(), undefined);
+  assert.deepEqual([file(), leads()], [undefined, []]);
 });
 
 test("the page says that a press worked, also while another record is lent", async () => {
@@ -357,7 +366,7 @@ test("the page says that a press worked, also while another record is lent", asy
   assert.deepEqual([calls, page.ended], [[`end ${me} 1`, `end ${me} 0`, `rollback ${me} 1`], ["APP", "APP", "APP"]]);
   // The session itself gives the other back.
   lent.clear();
-  await until(() => says().includes("Your record is back on Stellar. You had several. Number 0: The session ended it and pays out what's left. Number 1: Its money comes when the session pays it out. If it never comes, see"), "what became of each");
+  await until(() => says().includes("Your record is back on Stellar. You had several. Number 0: The session ended it and pays out what's left. Number 1: Its money comes when the session pays it out. If the session stays away, the file"), "what became of each");
   await page.close();
 });
 
@@ -373,9 +382,9 @@ for (const [who, operator, ends, money] of [
   await until(() => can("ask"), "it can be asked for");
   if (ends) taken!.add(1n);
   lent.clear();
-  await until(() => says().includes(`Your record is back on Stellar. ${money} If it never comes, see`), "it's told");
+  await until(() => says().includes(`Your record is back on Stellar. ${money}${SECRET}`), "it's told");
   // This page's own first, and one more for the session that had the record.
-  const buttons = (part("said").children as Element[]).filter(({ hidden }) => !hidden);
+  const buttons = offered().filter(({ hidden }) => !hidden);
   assert.deepEqual(buttons.map(({ textContent }) => textContent), ["Save the file for your money", ...(operator === 4 ? ["Save the file of session 4"] : [])]);
   for (const button of buttons) button.press();
   assert.deepEqual(files.splice(0), ["saved budget HUB 3 2", "noted budget HUB 3 2", ...(operator === 4 ? ["saved budget-4 HUB 4 1 partial", "noted budget HUB 4 1 partial"] : [])]);
@@ -385,7 +394,7 @@ for (const [who, operator, ends, money] of [
 test("a file is offered for this page's session and for each other that has a record, whatever was pressed", async () => {
   [had, lent] = [{ [me]: 2 }, new Map([[`${me} 0`, { operator: 2, delegation: 1n }], [`${me} 1`, { operator: 3, delegation: 2n }]])];
   logIn(me);
-  const page = await opened(), names = () => (part("said").children as Element[]).filter(({ hidden }) => !hidden).map(({ textContent }) => textContent);
+  const page = await opened(), names = () => offered().filter(({ hidden }) => !hidden).map(({ textContent }) => textContent);
   await until(() => can("ask"), "it can be asked for");
   await until(() => names().length === 2, "both are there");
   press("ask");
@@ -408,7 +417,7 @@ test("after a reload the page still tells what became of a record that was asked
   lent.clear();
   await opened();
   taken!.add(1n);
-  await until(() => says().includes("Your record is back on Stellar. Its money comes when the session pays it out. If it never comes, see \"What you have to trust\" below."), "it tells");
+  await until(() => says().includes(`Your record is back on Stellar. Its money comes when the session pays it out.${SECRET}`), "it tells");
   await leaves();
   // It's back at once, before the page has looked at Stellar.
   await (await opened()).close();

@@ -209,8 +209,9 @@ function moneyOf(taken: Taken[]) {
   return `${taken.length > 1 ? " You had several." : ""}${say(false, "The session ended it and pays out what's left.")}${say(true, "Its money comes when the session pays it out.")}${say(undefined, "Its money comes separately.")}`;
 }
 
-/** What's left of a record is kept for the address, so the file is of use too in a browser that had no keys of theirs, and gets new ones for it. */
-const SECRET = "The file is also for what's kept for your Stellar address. Keep it to yourself: whoever has it can use your money here.";
+/** What's left of a record is kept for the address, so the file is of use too in a browser that had no keys of theirs, and gets new ones for it.
+ * The hub closes an operator 17,280 ledgers after somebody asked, about a day, and pays then. */
+const SECRET = "If the session stays away, the file gets you your money from Stellar, about a day after you ask. Keep it to yourself: whoever has it can use your money here.";
 
 /** Sets apart what belongs to this contract from what is of one that it replaced. */
 export const markOf = (home: string) => home.slice(0, 8);
@@ -227,6 +228,7 @@ export function joinOrLeave({ name, who, owner = who, link, records, idle, ended
   const network = new Promise<StellarNetwork>((done) => { isKnown = done; });
   /** One for each session that has money of theirs, by its operator. */
   const files = new Map<number, HTMLButtonElement>();
+  const how = Object.assign(document.createElement("a"), { href: "https://flyby.network/leave/", target: "_blank", rel: "noopener", textContent: "How to use the file" });
   function offer(operators: number[]) {
     for (const operator of operators) {
       if (files.has(operator)) continue;
@@ -254,15 +256,18 @@ export function joinOrLeave({ name, who, owner = who, link, records, idle, ended
     });
     out ??= waysOut({ ...lent, ask: ends(lent.ask), takeBack: ends(lent.takeBack) }, {
       ...says, signs: ". Confirm it in your wallet or with your passkey. If your wallet shows nothing, reload this page.",
-      after: (taken) => `${moneyOf(taken)} If it never comes, see "What you have to trust" below.`,
+      after: moneyOf,
       draw: (free) => { for (const id of [says.ask, says.take]) $(id).hidden = !free.includes(id); },
     });
     const isEarlier = !!link && link.mark !== markOf(on.home);
     const text = out.tell(isAway), hasFile = isAway && !!who() && !isEarlier;
     offer(hasFile ? [link?.operator ?? on.operator, ...lent.operators] : []);
+    // Whoever has a link of another contract is told to use the file that they saved from it.
+    if (!hasFile && !(isAway && isEarlier)) how.remove();
+    else if ($("said").lastElementChild !== how) $("said").append(how);
     return [text || idle(isAway, isEarlier), hasFile ? SECRET : ""].filter(Boolean).join(" ");
   }, name).then(async (there) => {
-    for (const file of files.values()) file.remove();
+    for (const one of [...files.values(), how]) one.remove();
     // The session does the rest. What was noted, also at an earlier visit, would be old news the next time that it's away.
     loan?.stop();
     for (const place of Object.keys(localStorage)) if (place.startsWith(`${name}-lent-`)) localStorage.removeItem(place);

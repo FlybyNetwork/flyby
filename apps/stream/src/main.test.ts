@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { mock, test } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
 import { NoAnswer, NotTaken, TOKEN, toEngine } from "@flyby/sdk";
@@ -1033,6 +1034,9 @@ test("the form can't be changed from the press until that has ended, however it 
   Object.assign(part("time"), { value: "30" });
   beats();
   assert.equal(part("open").textContent, "Start paying 0.999 XLM");
+  // As the page says it from the start, or whoever has a stream would take it for theirs while no session answers.
+  assert.equal(part("holds").textContent, "for a new stream");
+  assert.match(readFileSync(new URL("../index.html", import.meta.url), "utf8"), /<b id="rest">30\.0000<\/b> XLM <span id="holds">for a new stream<\/span>/);
 });
 
 test("one that ended without any money says so, and promises nothing back", async () => {
