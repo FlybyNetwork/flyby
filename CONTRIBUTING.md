@@ -74,6 +74,20 @@ owed a withdrawal) and `results.ts` (533, what each player won).
 To read without the apps, take the `flyby-core` archive of a [release](https://github.com/FlybyNetwork/flyby/releases). The session's engine is Thruput's with
 our patches, and [a table](https://flyby.network/docs/operator/#patches) says what each is for.
 
+**How `bridge.ts` orders its work.** There isn't one queue for everything. `startBridge` starts a loop for each job, and the loops run side by side:
+
+| Job, and where it is | In which order | After a crash halfway | A test |
+|---|---|---|---|
+| What comes from Stellar: `bringIn`, `takeIn`, `arrive` | Locks and deposits one by one, by the hub's numbers. A deposit is credited right then. A record then waits in a line for its app (`deliver`) | It's read again from the last saved place. The port knows which number comes next, so none counts twice | *more Stellar events than one read holds are all taken in, across a restart* |
+| What the session sent: `collect` | Block by block, but not the newest yet. Withdrawals go to `payments.ts`, and commits, with their actions, to a queue for each app | It's read again from the last saved block. Withdrawals are kept as totals, which only grow | *an exit during a payment, read twice, and read again after it was paid, is paid once* |
+| Commits: `sendCommits`, in eight loops | One transaction at a time for each app. Next is the app whose last try is longest ago, or by turns one with a record on its way home (`nextToSend`) | First those on their way land or run out (`settled`). Then `look` asks the hub what it has | *nothing is sent before what was on its way at the last stop has landed, nor on a state from before it* |
+| Results and withdrawals: `sendCashOuts`, one loop for both | One transaction of results if a round is due (`posting.ts`), then one withdrawal, and so on. Withdrawals go by turns: one of the largest, then one that has waited long or whose payer is next (`next` in `payments.ts`). If the hub doesn't count enough for it yet, `pay` posts results that cover it first | The hub pays only what is missing of a total. Of the results, `#look` in `posting.ts` asks the hub for those whose answer it doesn't know | *what a player won is on the hub before it is paid, and results that fail hold up nobody else* |
+
+- **A release** is the last commit of its record. `askReleases` only asks the app to let the record go, and the commit then waits in that app's queue.
+- **What waits is saved** about once a second, together with the place up to which it was read (`save`). Withdrawals are on the disk before that.
+- **With kills in between:** *no action is lost, repeated or swapped, whatever answers are lost and whenever the session is killed*. With a real engine,
+  [`crash.test.ts`](gateway/test/crash.test.ts) kills the gateway five times and then counts every token.
+
 The two long files, from top to bottom. The names are functions to search for, and the sentences in italics are the names of tests.
 
 **`bridge.ts`**, all tested in `bridge.test.ts`. [How it sends](https://flyby.network/docs/project/#bridge) has the rules in full.
