@@ -446,25 +446,98 @@ test("a cash-out of a win that many tiny losses cover gets them all, also in the
   assert.equal(hub.posts.length, 3);
 });
 
-test("a round ends although more tiny losses keep coming than a transaction takes", async (t) => {
-  const { add, hub, round, isRight } = start(t);
-  neverAboveZero(hub);
-  const payers = crowd(5000);
-  add(mint(HOUSE, UNIT), ...payers.map((p) => mint(p, UNIT)));
-  let next = 0;
-  const pay = (n: number) => add(...payers.slice(next, (next += n)).map((p) => send(p, HOUSE, 9_000n)));
-  const { post } = hub;
-  let more = 150;
-  hub.post = async (results) => {
-    pay(more);
-    return post(results);
+/** Everybody in `payers` loses to the house once a round. After a transaction there can be more `play`, and then a cash-out of somebody else. */
+function busy(t: TestContext, payers: Uint8Array[], each: bigint, play: (posts: number) => EngineEvent[]) {
+  const it = start(t);
+  neverAboveZero(it.hub);
+  const { add, result, hub, posting, signal, include } = it;
+  add(mint(HOUSE, UNIT), ...[ANN, ...payers, ...crowd(150, 1000)].map((p) => mint(p, usd(1000))));
+  return async () => {
+    add(...payers.map((p) => send(p, HOUSE, each)));
+    const due = result(HOUSE);
+    let posts = 0;
+    while (await posting.step(signal)) {
+      const events = play(++posts);
+      if (!events.length) continue;
+      add(...events, send(ANN, BEN, usd(1)));
+      await include(BEN);
+    }
+    assert((hub.said.get(id(HOUSE)) ?? 0n) >= due, `the house won ${due}, and the hub has ${hub.said.get(id(HOUSE))}`);
+    return posts;
   };
-  pay(250);
-  assert.equal(await round(), 3);
-  more = 0;
-  await round();
-  isRight();
+}
+
+for (const each of [9_000n, 90_000n]) {
+  test(`a win of ${each} from each of 600 is there after every round, although all lose again before a cash-out in the middle`, async (t) => {
+    const payers = crowd(600);
+    const round = busy(t, payers, each, (posts) => (posts === 3 ? payers.map((p) => send(p, HOUSE, each)) : []));
+    for (let i = 0; i < 8; i++) await round();
+  });
+  test(`a win of ${each} from each of 250 is there after every round, although 150 of them go on losing`, async (t) => {
+    const payers = crowd(250);
+    const round = busy(t, payers, each, () => payers.slice(0, 150).map((p) => send(p, HOUSE, each)));
+    for (let i = 0; i < 8; i++) await round();
+  });
+  test(`a win of ${each} from each of 250 is there after every round, although 150 others play between the transactions`, async (t) => {
+    const others = crowd(150, 1000);
+    const round = busy(t, crowd(250), each, () => others.map((p) => send(p, HOUSE, each + 500n)));
+    for (let i = 0; i < 5; i++) await round();
+  });
+}
+
+test("small wins are there after every round, although others win and lose more between the transactions", async (t) => {
+  const others = crowd(150, 1000);
+  const round = busy(t, crowd(250), 9_000n, (n) => others.map((p, i) => send(p, others[i ^ 1]!, usd(i % 2 ? 1 : (n % 3) + 2))));
+  for (let i = 0; i < 5; i++) await round();
 });
+
+test("new accounts that are let in during a round don't keep out a win that was due when it began", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  bothClocks(t);
+  const { add, hub, posting, signal, round } = start(t, 300_000);
+  neverAboveZero(hub);
+  const [news, known] = [crowd(900), crowd(200, 1000)];
+  add(mint(HOUSE, usd(5000)), ...known.map((p) => mint(p, UNIT)));
+  add(...news.map((p) => send(HOUSE, p, usd(2))), ...known.map((p) => send(HOUSE, p, 20_000n)));
+  for (let i = 0; i < 3; i++) await posting.step(signal);
+  const { post } = hub;
+  hub.post = async () => Promise.reject(new Error("Stellar is busy"));
+  t.mock.timers.tick(269_000);
+  await assert.rejects(posting.step(signal), /busy/);
+  hub.post = post;
+  t.mock.timers.tick(30_000);
+  assert.equal(await posting.step(signal), true);
+  t.mock.timers.tick(1000);
+  await round();
+  assert(known.every((p) => hub.said.get(id(p)) === 20_000n));
+});
+
+for (const [more, isThere] of [[40, true], [150, false]] as const) {
+  test(`a round ends although ${more} new tiny losses come with each transaction`, async (t) => {
+    const { add, hub, result, round, isRight } = start(t);
+    neverAboveZero(hub);
+    const payers = crowd(5000);
+    add(mint(HOUSE, UNIT), ...payers.map((p) => mint(p, UNIT)));
+    let next = 0;
+    const pay = (n: number) => add(...payers.slice(next, (next += n)).map((p) => send(p, HOUSE, 9_000n)));
+    const { post } = hub;
+    let comes: number = more;
+    hub.post = async (results) => {
+      const answer = await post(results);
+      pay(comes);
+      return answer;
+    };
+    pay(250);
+    const due = result(HOUSE);
+    // Three for those who were due, and at most four more for the win.
+    const posts = await round();
+    assert(isThere ? posts < 7 : posts === 7, `${posts}`);
+    assert.equal((hub.said.get(id(HOUSE)) ?? 0n) >= due, isThere);
+    comes = 0;
+    await round();
+    isRight();
+  });
+}
 
 test("a round ends although the session goes on, and each post says what was won by the block that it names", async (t) => {
   const { books, add, hub, posting, signal, round, isRight } = start(t);
