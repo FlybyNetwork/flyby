@@ -38,6 +38,30 @@ export const SHAPE = [[1, 1], [1.6, 1.5], [2.4, 2.2], [3.4, 3], [4.8, 4], [6.6, 
 
 export const DEFAULTS: Settings = { edge: 0.0005, caution: 2, levels: 8, use: 0.5, most: 0.85, loss: 0.05 };
 
+const part: [string, (n: number) => boolean] = ["above 0 and at most 1", (n) => n > 0 && n <= 1];
+const RANGES: Record<keyof Settings, typeof part> = {
+  edge: ["above 0 and at most 0.05", (n) => n > 0 && n <= 0.05],
+  caution: ["above 0 and at most 10", (n) => n > 0 && n <= 10],
+  levels: [`a whole number from 1 to ${SHAPE.length}`, (n) => Number.isInteger(n) && n >= 1 && n <= SHAPE.length],
+  use: part,
+  // With less, one of the two is nearly always `scarce`.
+  most: ["from 0.6 to 1", (n) => n >= 0.6 && n <= 1],
+  loss: part,
+};
+
+/** The usual settings with those of a file, once each is in its range. */
+export function settingsWith(own: unknown, file: string): Settings {
+  if (typeof own !== "object" || !own || Array.isArray(own)) throw new Error(`${file} has to hold settings, as in { "levels": 8 }. Correct it, or delete it for the usual settings`);
+  for (const [name, value] of Object.entries(own)) {
+    if (!Object.hasOwn(RANGES, name)) throw new Error(`${file}: there is no setting "${name}". Take it out, or use one of ${Object.keys(RANGES).join(", ")}`);
+    const [range, isIn] = RANGES[name as keyof Settings];
+    if (typeof value !== "number" || !isIn(value)) {
+      throw new Error(`${file}: "${name}" has to be ${range}, not ${typeof value === "number" ? value : JSON.stringify(value)}. Correct it, or delete the file for the usual settings`);
+    }
+  }
+  return { ...DEFAULTS, ...own };
+}
+
 /** Test tokens it starts with, in their smallest units: XLM and test dollars. */
 export const STOCK = { base: 500_000_000_000n, quote: 60_000_000_000n };
 
@@ -76,6 +100,8 @@ export function quotes(price: number, move: number, funds: Funds, settings: Sett
   const centre = price * (1 - (2 * held - 1) * edge);
   const offers: Offer[] = [];
   for (const buy of [true, false]) {
+    // With much of one token the centre can be so far off that an ask from it would be below the fair price. A bid never gets above it.
+    const least = Math.ceil(price);
     // A little less, so that `level` has room when the price moves.
     const all = budget(buy, price, funds, settings) * 0.995;
     let last = buy ? Number.POSITIVE_INFINITY : 0;
@@ -83,7 +109,7 @@ export function quotes(price: number, move: number, funds: Funds, settings: Sett
       // Rounded away from the centre, and never two offers at one price.
       const at = buy
         ? Math.min(Math.floor(centre * (1 - edge * far)), last - 1)
-        : Math.max(Math.ceil(centre * (1 + edge * far)), last + 1);
+        : Math.max(Math.ceil(centre * (1 + edge * far)), least, last + 1);
       last = at;
       const lots = Math.floor((all * size) / parts / Math.max(at, price));
       if (at >= 1 && lots >= LEAST) offers.push({ buy, price: at, lots });

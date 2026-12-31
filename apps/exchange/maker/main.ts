@@ -14,7 +14,7 @@ import { endAfter } from "../../ending.ts";
 import { watchRest } from "../../rest.ts";
 import { read, topUp } from "../../saved.ts";
 import { startMaker } from "./maker.ts";
-import { DEFAULTS, STOCK } from "./quotes.ts";
+import { settingsWith, STOCK } from "./quotes.ts";
 
 const { values } = parseArgs({
   options: {
@@ -26,10 +26,7 @@ const { values } = parseArgs({
 const log = (event: object) => console.log(new Date().toISOString(), JSON.stringify(event));
 
 const own = join(values.dir, "settings.json");
-const settings = { ...DEFAULTS, ...(existsSync(own) ? read(own, "Correct it, or delete it for the usual settings") : {}) };
-for (const [name, value] of Object.entries(settings)) {
-  if (!(name in DEFAULTS) || typeof value !== "number" || !(value > 0)) throw new Error(`${own}: bad "${name}"`);
-}
+const settings = settingsWith(existsSync(own) ? read(own, "Correct it, or delete it for the usual settings") : {}, own);
 
 const flyby = await openFlyby(values.gateway, { background: true });
 const { hub, operator, network, tokens } = flyby.status;

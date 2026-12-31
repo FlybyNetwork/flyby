@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { readFileSync } from "node:fs";
-import { close, DEFAULTS, edgeAt, type Funds, level, type Offer, quotes, result, scarce, STOCK, worth } from "./quotes.ts";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { close, DEFAULTS, edgeAt, type Funds, level, type Offer, quotes, result, scarce, settingsWith, SHAPE, STOCK, worth } from "./quotes.ts";
 import { LEAST, LOT } from "../src/market.ts";
 
 const PRICE = 11_360;
@@ -182,4 +185,76 @@ test("the day's result counts trades, not the price moving", () => {
   assert.equal(result([sold], PRICE + 10), -500);
   assert.equal(result([{ ...sold, bought: true }], PRICE), -500);
   assert.equal(result([sold, { ...sold, bought: true }], PRICE * 3), 0);
+});
+
+test("each setting has its range, and the ones that are left out stay as usual", () => {
+  const good = { edge: [0.0001, 0.001, 0.05], caution: [0.1, 2, 10], levels: [1, 2, 3, 8], use: [0.01, 0.3, 1], most: [0.6, 0.85, 1], loss: [0.01, 1] };
+  const bad = { edge: [0, 0.051, 0.99], caution: [0, 11, 1000, Infinity], levels: [0, 2.5, 9, 100], use: [0, 1.1], most: [0.5, 0.55, 0.59, 1.1], loss: [0, 5] };
+  assert.deepEqual(settingsWith({}, "file"), DEFAULTS);
+  for (const [name, values] of Object.entries(good)) for (const value of values) assert.deepEqual(settingsWith({ [name]: value }, "file"), { ...DEFAULTS, [name]: value });
+  for (const [name, values] of Object.entries(bad)) {
+    for (const value of [...values, -1, NaN, "2", null]) assert.throws(() => settingsWith({ [name]: value }, "file"), new RegExp(`^Error: file: "${name}" has to be .* Correct it, or delete the file`), `${name} ${value}`);
+  }
+  for (const name of ["level", "toString"]) assert.throws(() => settingsWith({ [name]: 1 }, "file"), /there is no setting/);
+  for (const all of [null, 5, "text", [], [1]]) assert.throws(() => settingsWith(all, "file"), /^Error: file has to hold settings/);
+});
+
+test("at the least `most` it takes, a new maker does not fetch more test money at once", () => {
+  const funds = { base: Number(STOCK.base) / LOT, quote: Number(STOCK.quote) };
+  // XLM from 10 to 14.5 cents.
+  for (let price = 10_000; price <= 14_500; price += 10) {
+    assert.deepEqual(scarce(price, funds, settingsWith({ most: 0.6 }, "file"), STOCK), { base: false, quote: false }, `at ${price}`);
+  }
+});
+
+/** Each share of its worth in XLM from `from` to `to` percent, at each of the usual five-second moves up to 5%. */
+function* cases(from: number, to: number) {
+  for (const price of [1500, 10_983.673, PRICE, 40_000]) {
+    for (let held = from; held <= to; held++) {
+      const funds = { base: (1e12 * held) / 100 / price, quote: (1e12 * (100 - held)) / 100 };
+      for (const move of [0, 0.0002, 0.001, 0.005, 0.02, 0.05]) yield { price, held, funds, move: price * move };
+    }
+  }
+}
+
+test("with any settings it takes, no new offer asks less than the fair price or bids more", () => {
+  const ends = { edge: [1e-6, 0.05], caution: [1e-6, 10], levels: [1, 8], use: [1e-3, 1], most: [0.6, 1], loss: [1e-6, 1] };
+  let all: Record<string, number>[] = [{}];
+  for (const [name, values] of Object.entries(ends)) all = all.flatMap((own) => values.map((value) => ({ ...own, [name]: value })));
+  assert.equal(all.length, 64);
+  for (const own of all) {
+    const settings = settingsWith(own, "file");
+    for (const { price, held, funds, move } of cases(0, 100)) {
+      const offers = quotes(price, move, funds, settings);
+      const isFair = offers.every((o) => o.lots >= LEAST && o.price >= 1 && (o.buy ? o.price <= price : o.price >= price));
+      if (!isFair) assert.fail(`${JSON.stringify(own)} with ${held}% in XLM and a move of ${move}: ${JSON.stringify(offers)}`);
+    }
+  }
+});
+
+test("with the usual settings that limit changes no offer from 15 to 85% in XLM", () => {
+  for (const { price, held, funds, move } of cases(15, 85)) {
+    const edge = edgeAt(price, move, DEFAULTS);
+    const centre = price * (1 - ((2 * funds.base * price) / worth(funds, price) - 1) * edge);
+    let last = 0;
+    const without = SHAPE.map(([far]) => (last = Math.max(Math.ceil(centre * (1 + edge * far)), last + 1)));
+    const asks = quotes(price, move, funds, DEFAULTS).filter((o) => !o.buy).map((o) => o.price);
+    // At 15% it has too little of it to offer any.
+    if (held > 15 || asks.length) assert.deepEqual(asks, without, `${held}% at ${price}, move ${move}`);
+  }
+});
+
+test("the maker does not start with a setting out of its range, and says what to do", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "maker-"));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const file = join(dir, "settings.json");
+  /** Nobody answers at that address, so with good settings it ends there. */
+  const start = (text: string) => {
+    writeFileSync(file, text);
+    const { status, stderr } = spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", new URL("main.ts", import.meta.url).pathname, "--dir", dir, "--gateway", "http://127.0.0.1:1"], { encoding: "utf8" });
+    assert.notEqual(status, 0);
+    return stderr;
+  };
+  assert.ok(start('{ "levels": 2.5 }').includes(`${file}: "levels" has to be a whole number from 1 to 8, not 2.5. Correct it, or delete the file for the usual settings`));
+  for (const good of ["{}", '{ "edge": 0.001, "use": 0.3 }']) assert.ok(!start(good).includes(file), good);
 });

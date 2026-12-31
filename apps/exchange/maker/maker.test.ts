@@ -144,10 +144,10 @@ const flyby = {
 
 const book = { base: sdk.engineAddress(XLM), quote: sdk.engineAddress(DOLLAR), lot: BigInt(LOT), least: 100n };
 
-async function start(t: TestContext, more: object = {}, app?: string, isAlone?: MakerOptions["isAlone"]) {
+async function start(t: TestContext, more: object = {}, app?: string, isAlone?: MakerOptions["isAlone"], own: object = {}) {
   const said: string[] = [];
   const maker = await startMaker({ ...flyby, ...more } as unknown as Flyby, {
-    file: "", app, settings: DEFAULTS, stock: STOCK, isAlone, report: (e) => said.push((e as { kind: string }).kind),
+    file: "", app, settings: { ...DEFAULTS, ...own }, stock: STOCK, isAlone, report: (e) => said.push((e as { kind: string }).kind),
   });
   t.after(maker.stop);
   return { said, stop: maker.stop };
@@ -815,4 +815,13 @@ test("an order left in the book does not keep it up, and still fills once its pr
   await until("the order filled", () => !theirs.length);
   assert(oldest >= 1000 && oldest < 5000, `at a price ${oldest} ms old`);
   await until("sleep again", () => !open.length && said.at(-1) === "asleep");
+});
+
+test("without an offer it doesn't say that it quotes", async (t) => {
+  afresh();
+  // Too small a part of its funds for the least offer.
+  const { said } = await start(t, {}, undefined, undefined, { use: 1e-9 });
+  await until("a word on it", () => said.length > 0);
+  await sleep(600);
+  assert.deepEqual([open, said], [[], ["nothing to offer"]]);
 });
