@@ -68,7 +68,8 @@ Next, with \`npm start\` running in another terminal:
 
   npm run contracts -- ${name}       builds its contracts, and again after you change them
   npm run dev -w @flyby/${name}      deploys them and opens its page
-
+${from === "predict" ? `  npm run house -w @flyby/${name}    fills its bank, or it takes no bets. In one more terminal once the page
+                             is up, and again after you change the contract\n` : ""}
   apps/${name}/stellar     the contract that owns the records
   apps/${name}/contract    the contract that changes them on the session
 ${from ? "" : `  apps/${name}/stellar/src/record.rs   what a record is, for both and the page\n`}  apps/${name}/src         the page`);

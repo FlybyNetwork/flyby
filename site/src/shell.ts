@@ -3,6 +3,7 @@
 import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import "./prompt.ts";
+import { lead } from "./absent.ts";
 import { FOOTER, HEADER } from "./frame.ts";
 import { MOVED } from "./moved.ts";
 import { isTestnet, onBlock, onSession } from "./pulse.ts";
@@ -20,15 +21,15 @@ export const APPS: Record<string, string> = {
   coinflip: import.meta.env.VITE_COINFLIP ?? "http://localhost:5183",
   holdfast: import.meta.env.VITE_HOLDFAST ?? "http://localhost:5181",
 };
+// Those that `npm start -- --apps` leaves out. A server's pages never have any.
+for (const name of import.meta.env.VITE_LEFT_OUT?.split(",") ?? []) delete APPS[name];
 const TOKENS =
   /((?<!:)\/\/.*|(?<=^|\s)#(?!\[).*)|("(?:[^"\\\n]|\\.)*"|`[^`]*`)|\b(pub|fn|let|mut|impl|trait|struct|enum|const|await|async|return|import|from|if|for|new|match|use|self|Self|export)\b/gm;
 
 if (!document.querySelector("header.top")) document.body.insertAdjacentHTML("afterbegin", HEADER);
 if (!document.querySelector("footer.ground")) document.body.insertAdjacentHTML("beforeend", FOOTER);
 
-for (const a of document.querySelectorAll<HTMLAnchorElement>("[data-app]")) {
-  a.href = APPS[a.dataset.app!]!;
-}
+lead(document, APPS);
 for (const a of document.querySelectorAll<HTMLAnchorElement>("header.top nav a")) {
   if (a.pathname !== "/" && location.pathname.startsWith(a.pathname)) {
     a.setAttribute("aria-current", a.pathname === location.pathname ? "page" : "true");

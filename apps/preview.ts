@@ -48,6 +48,8 @@ export const APPS: [name: string, title: string, port: number, about: string][] 
   ["dice", "Dice", 5176, "Bank your pot before a one"],
 ];
 const addressOf = ([name, , port]: (typeof APPS)[number], names: Record<string, string>) => names[`VITE_${name.toUpperCase()}`] ?? `http://localhost:${port}`;
+/** Whether this start runs it. `npm start -- --apps` names those that it leaves out, and a server's pages have all. */
+const runs = ([name]: (typeof APPS)[number], names: Record<string, string>) => !names.VITE_LEFT_OUT?.split(",").includes(name);
 const isAt = (at: string) => ([name]: (typeof APPS)[number]) => at === `VITE_${name.toUpperCase()}`;
 const BUILT = '<a href="http://localhost:5172">Built on Flyby</a>';
 const LOOK = `<style>
@@ -63,8 +65,8 @@ const LOOK = `<style>
 export function footed(html: string, at: string, names: Record<string, string> = {}) {
   const i = APPS.findIndex(isAt(at));
   if (i < 0 || !html.includes(BUILT)) return html;
-  const next = APPS[(i + 1) % APPS.length]!;
-  return html.replace(BUILT, `<span class="flyby">${BUILT} <a href="${addressOf(next, names)}">Next app: ${next[1]}</a></span>`).replace("</head>", `  ${LOOK}
+  const next = [...APPS.slice(i + 1), ...APPS.slice(0, i)].find((app) => runs(app, names));
+  return html.replace(BUILT, `<span class="flyby">${BUILT}${next ? ` <a href="${addressOf(next, names)}">Next app: ${next[1]}</a>` : ""}</span>`).replace("</head>", `  ${LOOK}
   </head>`);
 }
 
@@ -105,10 +107,12 @@ export function switched(html: string, at: string, names: Record<string, string>
   const [all, , look] = name, home = name[1] ?? name[3];
   // What the name led to before.
   const back = home && home !== path.replace(/index\.html$/, "") ? `<a class="home" href="${home}">${home === "/" ? `Open ${title}` : `How ${title} works`}</a>` : "";
-  const rows = APPS.map((app) => {
+  const absent = APPS.filter((app) => app !== own && !runs(app, names)).map(([, title]) => title);
+  const rows = APPS.filter((app) => !absent.includes(app[1])).map((app) => {
     const row = `<b>${app[1]}</b> <span>${app[3]}</span>`;
     return app === own ? `<p aria-current="true">${row}</p>` : `<a href="${addressOf(app, names)}">${row}</a>`;
   });
+  if (absent.length) rows.push(`<p><b>Not started</b> <span>${absent.join(", ")}</span></p>`);
   const list = `<div id="apps-list" popover tabindex="-1" role="navigation" aria-label="Apps">${back}${rows.join("")}<a href="http://localhost:5172"><b>Flyby</b> <span>What they all run on</span></a></div>`.replace("<a ", "<a autofocus ");
   return html
     .replace(all, look ? `<span class="${look}">${button}</span>` : `${/^<[^>]+>/.exec(all)![0]}${button}`)

@@ -13,8 +13,9 @@ const at = mkdtempSync(join(tmpdir(), "flyby-new-"));
 after(() => rmSync(at, { recursive: true }));
 
 const make = (folder: string, ...args: string[]) => {
-  const { status, stderr } = spawnSync(process.execPath, ["new.ts", "trial", ...args], { cwd: folder, encoding: "utf8", env: { ...process.env, PATH: `${join(at, "bin")}${delimiter}${process.env.PATH}` } });
+  const { status, stdout, stderr } = spawnSync(process.execPath, ["new.ts", "trial", ...args], { cwd: folder, encoding: "utf8", env: { ...process.env, PATH: `${join(at, "bin")}${delimiter}${process.env.PATH}` } });
   assert.equal(status, 0, stderr);
+  return stdout;
 };
 const has = (folder: string) => {
   for (const file of ["package.json", "deploy.ts", "src/main.ts", "stellar/Cargo.toml", "contract/Cargo.toml"]) assert(existsSync(join(folder, "apps/trial", file)), file);
@@ -55,9 +56,10 @@ const copied = () => {
 
 test("npm run new makes an app from the starter and from every template", () => {
   for (const from of [undefined, ...TEMPLATES]) {
-    make(copied(), ...(from ? ["--from", from] : []));
+    const said = make(copied(), ...(from ? ["--from", from] : []));
     has(copied());
-    rmSync(join(copied(), "apps/trial"), { recursive: true });
+    // Its bank is empty until this runs, and nothing else starts it.
+    assert.equal(/npm run house -w @flyby\/trial +fills its bank/.test(said), from === "predict", said);    rmSync(join(copied(), "apps/trial"), { recursive: true });
   }
 });
 

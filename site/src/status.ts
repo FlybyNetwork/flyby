@@ -282,6 +282,8 @@ async function often(check: () => Promise<void>) {
 }
 // Only our own site is built with regions.
 document.getElementById("elsewhere")!.hidden = !import.meta.env.VITE_HOLDFAST_REGIONS;
+// `npm start -- --apps` names those that it leaves out.
+for (const name of import.meta.env.VITE_LEFT_OUT?.split(",") ?? []) show(name, null, "This start left it out");
 const checks = [btc, xlm, money, council, ...Object.keys(APPS).map((name) => () => app(name))];
 void watchChange(document.getElementById("keys")!, onSession);
 for (const check of checks) void begun.then(() => often(check));
