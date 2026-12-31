@@ -26,8 +26,22 @@ export function saveWayOut(left: Left, app: string, more = "", seed?: Uint8Array
   setTimeout(() => URL.revokeObjectURL(href), 60_000);
 }
 
-/** Notes that the player has it, as `Purse.saved` does, for a page that has no purse. */
+/** The places of those saved in this visit, as the browser may have no room to note one. */
+const savedHere = new Set<string>();
+/** Notes that the player has the file, by the name of its place. */
+export function note(place: string) {
+  savedHere.add(place);
+  try {
+    localStorage.setItem(place, "saved");
+  } catch (e) {
+    console.warn("This browser has no room to note it:", e);
+  }
+}
+/** Whether they have it, saved in any tab. */
+export const isNoted = (place: string) => savedHere.has(place) || !!localStorage.getItem(place);
+
+/** Does so for a page that has no purse. */
 export function noteSaved({ status: { hub, operator } }: Left, app: string) {
   const me = engineAddress(playerOf(Keypair.fromRawEd25519Seed(keys(`${app}-test-keys`).engine).rawPublicKey()));
-  localStorage.setItem(`${app}-file-${hub}-${operator}-${toBase58(me)}`, "saved");
+  note(`${app}-file-${hub}-${operator}-${toBase58(me)}`);
 }
