@@ -111,7 +111,7 @@ node apps/budget/web/buy.ts &lt;the budget's address&gt; http://127.0.0.1:8402/p
       <li>Some time after a budget's time is up, Stellar archives it. The page still lists it with its money, and ending it brings it back in the same transaction. That can cost whoever ends it up to about 2 XLM.</li>
       <li>It runs for 30 days at most, and pays only the addresses that you signed for, 20 at most.</li>
       <li>The limit refills over a minute, so up to twice as much can go in the first one.</li>
-      <li>The shop pays Stellar's fee, about 0.003 XLM for each payment. It refuses one that costs it more than 0.005.</li>
+      <li>The shop pays Stellar's fee, about 0.0037 XLM for each payment. It refuses one that costs it more than 0.005.</li>
       <li>A shop can take the money and not answer. The program then keeps the payment and asks for its answer first whenever it buys there again. Until that is settled it buys nothing else at the same address, for a week at most. Other addresses aren't affected.</li>
       <li>The shop keeps an answer for a week. It gives it again only to whoever knows the payment's identifier. A payment without one is answered once, to whoever asks first. Anyone can read it on Stellar, so only an identifier makes sure that it's the buyer.</li>
       <li>A payment counts only at the shop that sent it to Stellar, so one can't buy at two shops that are paid at the same account. If somebody else sends it before the shop does, the buyer has paid and gets nothing there.</li>

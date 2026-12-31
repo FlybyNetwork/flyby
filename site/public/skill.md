@@ -176,7 +176,7 @@ Better, have Stellar hold the session to your app's rules. Lock with `hub.delega
 pub fn flyby_check(env: Env, key: Bytes, old: Bytes, new: Bytes) -> Result<(), Error>
 ```
 
-The hub calls it before each commit and the release. If it fails, panics or is missing, nothing of that commit counts. Every honest state has
+The hub calls it before each commit or release that changes the record. If it fails, panics or is missing, nothing of that commit counts. Every honest state has
 to pass, also the last one. Don't call the hub from it. It checks only the rules you write down, not that the session worked right.
 
 - Don't let your contract change a locked record.

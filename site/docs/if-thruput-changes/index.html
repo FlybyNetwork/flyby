@@ -63,7 +63,7 @@
 <h2>Keep the session contract small</h2>
 <ul>
 <li>Lend only the record that changes often. Everything else stays in your contract on Stellar, as in <a href="/docs/from-soroban/#choose">the single offer</a>.</li>
-<li>Put limits on Stellar too: a lowest price, or a rule that <a href="/docs/stellar/#check">the hub asks about before each commit</a>. They hold whatever runs the session.</li>
+<li>Put limits on Stellar too: a lowest price, or a rule that <a href="/docs/stellar/#check">the hub asks about before each new state</a>. They hold whatever runs the session.</li>
 <li>Write rules and sums in plain Rust, in files that don't use Thruput's SDK. Those that need no storage can go into <code>record.rs</code>. Tapline's odds are 1,363 lines like that, in <code>odds.rs</code> and <code>fitted.rs</code>.</li>
 </ul>
 </section>

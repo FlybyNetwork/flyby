@@ -2,7 +2,7 @@
 <meta name="description" content="Make a Flyby app, give it a rule of its own, test it, put it on a button and read the result from Stellar." />
 <article>
 <h1>Your first app</h1>
-<p class="lede">Take a working counter, add a button that doubles it up to a thousand, and show the best score from Stellar.</p>
+<p class="lede">Take a working counter, add a button that doubles it while it's under a thousand, and show the best score from Stellar.</p>
 <section id="tools">
 <h2>Get the tools</h2>
 <p>If you've made a project as in <a href="/docs/quickstart/">Quickstart</a>, you have them. Go on with <a href="#rule">the rule</a>.</p>
@@ -52,7 +52,7 @@ npm run dev -w @flyby/garden</code></pre>
 
 <section id="rule">
 <h2>Add a rule</h2>
-<p>Doubling should stop at a thousand. First name the error, under <code>BadState = 5,</code>.</p>
+<p>A count of a thousand or more can't be doubled. First name the error, under <code>BadState = 5,</code>.</p>
 <pre data-src="apps/garden/contract/src/lib.rs" data-after="BadState = 5,"><code>    TooBig = 6,</code></pre>
 <p>Then add the call, under <code>increment</code>.</p>
 <pre data-src="apps/garden/contract/src/lib.rs" data-after="    pub fn increment(&amp;mut self, delegation: u64) {
