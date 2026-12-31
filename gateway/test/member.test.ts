@@ -8,10 +8,12 @@ import { type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
+import { text } from "node:stream/consumers";
 import { mock, test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { contract, Keypair, StrKey } from "@stellar/stellar-sdk";
-import { isAtWork, NETWORKS, openHub } from "@flyby/sdk";
+import { toBase58 } from "@thruputchain/client";
+import { connect, isAtWork, NETWORKS, openHub } from "@flyby/sdk";
 import { heardUpTo } from "../src/bridge.ts";
 import { ASKED_BY, askCouncil, type Claim, hashOf, refusedLately, type Sent } from "../src/council.ts";
 import { Journal } from "../src/journal.ts";
@@ -168,6 +170,57 @@ test("a Stellar server that is a ledger behind has not forgotten anything", asyn
   assert.deepEqual([7n, 8n, 9n, 10n].map((d) => seen.takenBack(d)), [true, true, true, false]);
 });
 
+test("what our engine made of a step is asked for in one go, and compared", async (t) => {
+  const hash = (of: string) => toBase58(createHash("sha256").update(of).digest());
+  const [network, none] = [hash("network"), "1".repeat(32)];
+  const block = (height: number) => ({ height, time: String(height), txsHash: hash(`calls ${height}`), eventsHash: hash(`events ${height}`), storageHash: hash(`state ${height}`), calls: [] });
+  /** What our engine says of block 3, unless it's right. */
+  let says: object | null | undefined, late = 0;
+  const asked: string[][] = [];
+  const answer = (method: string, height: number) => {
+    if (method === "getVersionInfo") return { implementation: "test", wireFormat: "14.0.0", supportedMethods: ["getVersionInfo", "getNetworkInfo", "getBlockByHeight", "faucet_requestAirdrop"] };
+    if (method === "getNetworkInfo") return { networkHash: network };
+    if (method !== "getBlockByHeight" || (height === 3 && late-- > 0)) return null;
+    const { txsHash, eventsHash, storageHash } = block(height);
+    return { blockHash: none, protocol: 1, networkHash: network, configHash: none, proposer: none, blockTimepoint: String(height), blockHeight: String(height), txsHash, eventsHash, storageHash,
+      prevBlockHash: none, proposalTxsHash: none, upgrades: [], ...(height === 3 && says) };
+  };
+  const engine = createServer(async (request, response) => {
+    const body = JSON.parse(await text(request)), questions = [body].flat();
+    if (!/^get(Ver|Net|Ser)/.test(questions[0].method)) asked.push(questions.map(({ method, params }: any) => (params.blockHeight ? `block ${params.blockHeight}` : method)));
+    const answers = questions.map(({ id, method, params }: any) =>
+      says && "code" in says && params.blockHeight === "3" ? { jsonrpc: "2.0", id, error: says } : { jsonrpc: "2.0", id, result: answer(method, Number(params.blockHeight)) });
+    response.end(JSON.stringify(Array.isArray(body) ? answers : answers[0]));
+  }).listen(0, "127.0.0.1");
+  await once(engine, "listening");
+  t.after(() => void engine.close());
+  const url = `http://127.0.0.1:${(engine.address() as AddressInfo).port}`;
+  const client = await connect(url);
+  let right = 0;
+  const run = () => runAgain(client, url, [2, 3, 4].map(block), 1, undefined, () => void right++);
+  await run();
+  assert.equal(right, 3);
+  assert.deepEqual(asked.splice(0), [Array(3).fill("dev_produceBlock"), ["block 2", "block 3", "block 4"]]);
+  // One that isn't there to be read yet is asked for again.
+  late = 2;
+  await run();
+  assert.deepEqual(asked.slice(2), [["block 3"], ["block 3"]]);
+  for (const [wrong, why] of [[{ eventsHash: none }, /its calls make/], [{ txsHash: none }, /the calls that/], [{ storageHash: none }, /with another state/], [{ blockTimepoint: "9" }, /with another time/]] as const) {
+    [says, right] = [wrong, 0];
+    await assert.rejects(run, why);
+    assert.equal(right, 1);
+  }
+  // An answer that is none says nothing about the session, nor about what the engine holds.
+  for (const wrong of [{ blockTimepoint: "0x3" }, { blockTimepoint: 3 }, { txsHash: "calls 3" }, { eventsHash: none.slice(1) }, { storageHash: null }, { blockHeight: "4" }, { networkHash: none }]) {
+    [says, right] = [wrong, 0];
+    await assert.rejects(run, { name: "ThruputError", code: "rpcValueInvalid" });
+    assert.equal(right, 1);
+  }
+  [says, right] = [{ code: -32050, message: "no answer" }, 0];
+  await assert.rejects(run, { name: "ThruputError" });
+  assert.equal(right, 1);
+});
+
 test("a call our own engine had no room for is not held against the operator", async (t) => {
   let kind = "", busy = Infinity, isStuck = false;
   const taken: string[] = [];
@@ -175,12 +228,13 @@ test("a call our own engine had no room for is not held against the operator", a
     let body = "";
     for await (const part of request) body += part;
     const answers = JSON.parse(body).map(({ id, method, params }: any) =>
-      ({ jsonrpc: "2.0", id, ...((method === "sendTransaction" ? busy-- > 0 : isStuck) || !taken.push(params.signedTransaction ?? method) ? { error: { code: -1, message: kind, data: { kind } } } : { result: {} }) }));
+      ({ jsonrpc: "2.0", id, ...(method === "getBlockByHeight" ? { result: null } : (method === "sendTransaction" ? busy-- > 0 : isStuck) || !taken.push(params.signedTransaction ?? method) ? { error: { code: -1, message: kind, data: { kind } } } : { result: {} }) }));
     response.end(JSON.stringify(answers));
   }).listen(0, "127.0.0.1");
   await once(engine, "listening");
   t.after(() => void engine.close());
-  const client = { getBlockByHeight: async () => ({ blockTimepoint: "1", txsHash: "other", eventsHash: "other", storageHash: "other" }) };
+  const network = { networkHash: Buffer.alloc(32) };
+  const client = { network, getBlockByHeight: async () => ({ blockTimepoint: "1", txsHash: "other", eventsHash: "other", storageHash: "other" }) };
   const block = { height: 2, time: "1", txsHash: "a", eventsHash: "b", storageHash: "c", calls: ["0x00"] };
   let again: (() => Promise<typeof block | undefined>) | undefined;
   const url = () => `http://127.0.0.1:${(engine.address() as AddressInfo).port}`;
@@ -194,7 +248,7 @@ test("a call our own engine had no room for is not held against the operator", a
   // One that had room again a moment later makes the same block.
   busy = 2;
   let right = 0;
-  const its = { ...block, calls: ["0x01", "0x02", "0x03"] }, alike = { getBlockByHeight: async () => ({ ...block, blockTimepoint: "1" }) } as never;
+  const its = { ...block, calls: ["0x01", "0x02", "0x03"] }, alike = { network, getBlockByHeight: async () => ({ ...block, blockTimepoint: "1" }) } as never;
   await runAgain(alike, url(), [its], 1, undefined, () => void right++);
   assert.deepEqual(taken.splice(0), ["0x03", "0x01", "0x02", "dev_produceBlock"]);
   // The states are compared only if that is asked for, and one that it had already isn't among those that are right.
