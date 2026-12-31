@@ -75,23 +75,24 @@ test("a member joins a running session and another leaves, and payments go on", 
   let line = openLine(join(dir, "members.json"));
   let joining: string[] = [];
   const server = createServer(async (request, response) => {
-    const url = new URL(request.url!, "http://session");
-    if (!session) return void response.writeHead(503).end();
+    const url = new URL(request.url!, "http://session"), now = session;
+    if (!now) return void response.writeHead(503).end();
     if (request.method === "POST") {
       const left = new AbortController();
       response.once("close", () => left.abort());
-      const keys = [...(session.council?.members ?? []).map(({ key }) => key), ...joining];
+      const keys = [...(now.council?.members ?? []).map(({ key }) => key), ...joining];
       const answer = await line.take(await said(new Response(request as never), 1_000_000) as Call, keys, left.signal).catch(() => undefined);
       return void response.writeHead(answer ? 200 : 403).end(JSON.stringify(answer ?? {}));
     }
+    // The test can stop the session while this waits for its answer.
     const answer = url.pathname === "/status"
-      ? {
-          network: net, hub: session.hub.options.contractId, operator: session.operator, account: session.account, networkHash: session.networkHash,
-          port: toBase58(session.port), tasks: toBase58(session.tasks), random: toBase58(session.random), keys: toBase58(session.keys),
-          tokens: session.tokens.map((token) => ({ ...token, engine: toBase58(token.engine) })), block: Number((await session.client.getChainTip()).blockHeight), blockMs: 100,
-        }
-      : await session.journal.blocks(Number(url.searchParams.get("from")), MOST_BLOCKS, Number(url.searchParams.get("call"))).catch(() => undefined);
-    if (url.pathname !== "/status") response.setHeader("newest-block", session.journal.newest);
+      ? await now.client.getChainTip().then(({ blockHeight }) => ({
+          network: net, hub: now.hub.options.contractId, operator: now.operator, account: now.account, networkHash: now.networkHash,
+          port: toBase58(now.port), tasks: toBase58(now.tasks), random: toBase58(now.random), keys: toBase58(now.keys),
+          tokens: now.tokens.map((token) => ({ ...token, engine: toBase58(token.engine) })), block: Number(blockHeight), blockMs: 100,
+        }), () => undefined)
+      : await now.journal.blocks(Number(url.searchParams.get("from")), MOST_BLOCKS, Number(url.searchParams.get("call"))).catch(() => undefined);
+    if (url.pathname !== "/status") response.setHeader("newest-block", now.journal.newest);
     response.writeHead(answer ? 200 : 503).end(JSON.stringify(answer));
   }).listen(0, "127.0.0.1");
   await once(server, "listening");
