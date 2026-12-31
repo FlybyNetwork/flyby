@@ -264,6 +264,9 @@ for (const pair of [PAIRS.btc, PAIRS.xlm]) {
     const app = toBase58(address(1));
     t.after(() => rmSync(dir, { recursive: true }));
     writeFileSync(file, JSON.stringify({ stellar: "11".repeat(32), engine: "22".repeat(32), app, funded: true }));
+    // One second into a column, as the next one would be opened too.
+    const clock = Date.now, shift = 1000 - (clock() % 5000);
+    t.mock.method(Date, "now", () => clock() + shift);
     const ended = BigInt(Math.floor(Date.now() / 5000) - 10);
 
     let now = 0;
