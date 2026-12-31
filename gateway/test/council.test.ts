@@ -41,6 +41,7 @@ import { THRUPUT } from "../src/version.ts";
 import { type Compared, ENDS, verdict } from "../src/verdict.ts";
 import { witness } from "../src/witness.ts";
 import { whole } from "../src/whole.ts";
+import { watchLog } from "./disk.ts";
 import { underWay } from "./under-way.ts";
 
 const net = NETWORKS.local;
@@ -893,6 +894,97 @@ test("a member goes on after a power cut that left some of its files older than 
   }
 });
 
+test("a power cut leaves no winnings counted of blocks that a member doesn't remember", async (t) => {
+  await holdResults(t);
+  const { dir, runs, copy, back } = folderOf("count", 9668), moved = `${shown}moved/`;
+  t.after(() => [shownTo, bent] = [Infinity, undefined]);
+  await runs();
+  copy("count-older");
+  shownTo = session.journal.newest;
+  const member = await watch("count", 9668, { session: moved });
+  const heightIn = (name: string) => {
+    const db = new DatabaseSync(join(root, name, readdirSync(join(root, name)).find((file) => /^results.*\.db$/.test(file))!));
+    const height = Number(db.prepare("SELECT value FROM note WHERE name = 'height'").get()!.value);
+    db.close();
+    return height;
+  };
+  let counted = 0;
+  try {
+    await until("the last block shown", () => member.report().block === shownTo);
+    const disk = watchLog(t, join(dir, "seen.db"));
+    const block = shownTo + 20;
+    // What comes from Stellar is written so too, so nothing does meanwhile.
+    const { getEvents, simulateTransaction } = rpc.Server.prototype;
+    t.mock.method(rpc.Server.prototype, "getEvents", function (this: rpc.Server, ...of: Parameters<typeof getEvents>) {
+      return counted ? getEvents.apply(this, of) : Promise.reject(new Error("fetch failed"));
+    });
+    // It has counted by the time it asks the hub for its key.
+    t.mock.method(rpc.Server.prototype, "simulateTransaction", function (this: rpc.Server, ...of: Parameters<typeof simulateTransaction>) {
+      if (!counted && heightIn("count") >= block) {
+        copy("count-cut");
+        writeFileSync(join(root, "count-cut", "seen.db-wal"), disk.log().subarray(0, disk.onDisk));
+        counted = heightIn("count-cut");
+      }
+      return simulateTransaction.apply(this, of);
+    });
+    const { number } = (await session.hub.standing({ operator: session.operator })).result;
+    const tokens = [{ token: xlm().stellar, players: [{ player: Buffer.from(wallet.account.address), result: 0n }] }];
+    const asked = askCouncil({ threshold: 2, members: [member] }, operator(), { results: { number: number + 1n, tokens, block: BigInt(block) } }, Buffer.alloc(1)).then(() => {}, () => {});
+    // Writing down what it's asked waits for the disk, so the blocks come after that.
+    await until("the question", () => unsignedIn(dir).length);
+    shownTo = Infinity;
+    await asked;
+    await until("the count", () => counted);
+  } finally {
+    t.mock.restoreAll();
+    await member.stop();
+  }
+  const cut = new Seen(join(root, "count-cut", "seen.db"));
+  const remembered = cut.height;
+  cut.close();
+  assert.ok(counted <= remembered, `counted up to ${counted}, and remembers up to ${remembered}`);
+  // Its engine wrote less, and the session gives another block from there on.
+  back("count-cut");
+  back("count-older", /^engine/);
+  bent = counted;
+  const again = await watch("count", 9668, { session: moved });
+  await until("the end", () => again.state === "stopped").finally(() => again.stop());
+  assert.match(again.why!, /was another one before/);
+});
+
+test("a member that finds something wrong while it waits for Stellar signs nothing more", async (t) => {
+  const dir = join(root, "waits");
+  mkdirSync(dir);
+  new Seen(join(dir, "seen.db")).close();
+  // The hub has this key, so it would sign.
+  copyFileSync(join(root, "one", "key.json"), join(dir, "key.json"));
+  const { bundle } = log.find((e: any) => e.kind === "committed" && e.bundle.commits.length) as any;
+  const member = await watch("waits", 9668, { session: `${shown}altered/` });
+  const ask = () => askCouncil({ threshold: 2, members: [{ url: member.url, key: members[0]!.key }] }, operator(), { bundle }, bundleMessage(session.hub, session.operator, bundle));
+  const [isAsked, isOver] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  t.after(() => (isOver.resolve(), tamper = (blocks) => blocks));
+  try {
+    await until("its first signature", () => ask().then((all) => all.length === 1, () => false));
+    const db = new DatabaseSync(join(dir, "seen.db"), { timeout: 5000 });
+    db.exec("DELETE FROM note WHERE name = 'signer'");
+    db.close();
+    const { simulateTransaction } = rpc.Server.prototype;
+    t.mock.method(rpc.Server.prototype, "simulateTransaction", async function (this: rpc.Server, ...of: Parameters<typeof simulateTransaction>) {
+      isAsked.resolve();
+      await isOver.promise;
+      return simulateTransaction.apply(this, of);
+    });
+    const asked = assert.rejects(ask(), /Signs nothing more: Block/);
+    await isAsked.promise;
+    tamper = (blocks) => blocks.map((b) => ({ ...b, eventsHash: toBase58(randomBytes(32) as Uint8Array as Parameters<typeof toBase58>[0]) }));
+    await until("the doubt", () => member.state === "stopped");
+    isOver.resolve();
+    await asked;
+  } finally {
+    await member.stop();
+  }
+});
+
 test("whatever a member finds wrong is held against the session only if its own folder is new, or a state of it was the session's", async (t) => {
   await holdResults(t);
   const { dir, runs, copy, back } = folderOf("judge", 9668), LOST = /may have lost something/;
@@ -1035,7 +1127,7 @@ test("whatever a member finds wrong is held against the session only if its own 
     await until(`block 1 with ${hash}`, () => (its = member.report()).why || its.block > top).finally(() => member.stop());
     tamper = (blocks) => blocks;
     if (says) assert.match(its.why!, says);
-    else assert.match(its.except!, /began with another first block, so its states can't be compared/);
+    else assert.deepEqual([its.why, its.except], [undefined, undefined]);
     assert.equal(log.slice(before).some((e: any) => e.name === "judge" && e.kind === "disagrees"), !!says);
   }
   // Blocks in a wrong order or form have to come right too, but it goes by none of their numbers.

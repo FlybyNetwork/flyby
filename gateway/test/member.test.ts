@@ -20,6 +20,7 @@ import { checkForRecent } from "../src/node.ts";
 import { bundleMessage, cashOutMessage } from "../src/stellar.ts";
 import { fromText, save } from "../src/text.ts";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_port.ts";
+import { watchLog } from "./disk.ts";
 
 const COUNT = 250;
 const place = (n: number) => `${1n << 32n}-${n}`;
@@ -1242,34 +1243,6 @@ test("a member signs results only for the hub's next number", async () => {
   await check(6n, 60_000);
   assert.equal(asked, 2);
 });
-
-/** How much of a memory's log the disk has for sure: all of it, whenever something was added with FULL. A write that changes nothing adds nothing, and doesn't wait. */
-function watchLog(t: TestContext, file: string) {
-  const log = () => readFileSync(`${file}-wal`);
-  let isFull = true, before = log(), onDisk = before.length, db: DatabaseSync | undefined;
-  const look = () => {
-    const now = log();
-    if (isFull && !now.equals(before)) onDisk = now.length;
-    before = now;
-  };
-  const { exec, prepare } = DatabaseSync.prototype;
-  t.mock.method(DatabaseSync.prototype, "exec", function (this: DatabaseSync, sql: string) {
-    db = this;
-    exec.call(this, sql);
-    look();
-    if (/synchronous = /.test(sql)) isFull = /FULL/.test(sql);
-  });
-  t.mock.method(DatabaseSync.prototype, "prepare", function (this: DatabaseSync, sql: string) {
-    const statement = prepare.call(this, sql), run = statement.run.bind(statement);
-    statement.run = ((...values: []) => {
-      const done = run(...values);
-      look();
-      return done;
-    }) as typeof statement.run;
-    return statement;
-  });
-  return { log, get onDisk() { return onDisk; }, get db() { return db!; } };
-}
 
 test("a member waits for the disk before it signs, and only then, so a power cut takes nothing that it signed", (t) => {
   const root = mkdtempSync(join(tmpdir(), "flyby-member-"));

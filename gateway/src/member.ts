@@ -465,7 +465,7 @@ export async function startMember(options: MemberOptions) {
     // After a new start the engine may run again what is known already.
     block: following ? Math.min(seen.height, at?.block ?? 1) : seen.height,
     from: seen.from > 1 ? seen.from : undefined,
-    signs: seen.signer === signer.publicKey() && !isDropped, time: Date.now(), signed, except: plain([seen.refusals(), seen.isAlike === false && `The session's engine ${UNLIKE}`].filter(Boolean).join(". ") || undefined), ...seen.unsigned,
+    signs: seen.signer === signer.publicKey() && !isDropped, time: Date.now(), signed, except: plain(seen.refusals()), ...seen.unsigned,
   });
   /** Its session doesn't know it, or does again, which may come of a change of the council. */
   async function lookForKey() {
@@ -625,9 +625,8 @@ export async function startMember(options: MemberOptions) {
   async function agreeOn(results: Results) {
     const block = Number(results.block), end = performance.now() + HOLD_MS;
     const late = () => {
-      if (state === "stopped") throw new Unseen(`Signs nothing more: ${why}`);
-      const held = heldBy();
-      if (held || performance.now() > end) throw new Unseen(held ?? `Not counted up to block ${block} yet`);
+      stillSigns();
+      if (performance.now() > end) throw new Unseen(`Not counted up to block ${block} yet`);
     };
     for (;; await sleep(20, undefined, { signal })) {
       late();
@@ -685,14 +684,19 @@ export async function startMember(options: MemberOptions) {
     if (equal.add(key).size > 1000) equal.delete(equal.values().next().value!);
   }
 
+  /** Throws once it signs nothing more. That can come while it waits for Stellar. */
+  const stillSigns = () => {
+    if (state === "stopped") throw new Unseen(`Signs nothing more: ${why}`);
+    const held = heldBy();
+    if (held) throw new Unseen(held);
+  };
+
   /** Signs once our own engine has said the same. */
   async function agree(claim: Claim) {
     if ("results" in claim) return agreeOn(claim.results);
     let looked = 0;
     for (const end = performance.now() + HOLD_MS; ; await sleep(20, undefined, { signal })) {
-      if (state === "stopped") throw new Unseen(`Signs nothing more: ${why}`);
-      const held = heldBy();
-      if (held) throw new Unseen(held);
+      stillSigns();
       if (following && looked !== seen.height) {
         looked = seen.height;
         if (seen.supports(claim)) break;
@@ -702,6 +706,7 @@ export async function startMember(options: MemberOptions) {
     const { hub, session: { operator } } = following;
     if (seen.signer !== signer.publicKey()) await checkKey(hub, operator);
     await checkSent(claim);
+    stillSigns();
     return seen.sign(signer, messageOf(claim));
   }
 
@@ -760,9 +765,14 @@ export async function startMember(options: MemberOptions) {
     const stellar = new Arrivals(seen, hub, session.operator, openRpc(options.stellar), options.report, options.isWitness ? WITNESS_REST_MS : undefined, options.isWitness);
     isStarting = true;
     const { client, tip } = await startEngine(session).finally(() => (isStarting = false));
-    following = { client, hub, stellar, session, books: openBooks(node!.url, resultsFile, tokens) };
+    const books = openBooks(node!.url, resultsFile, tokens);
+    // After a power cut the count would else hold blocks that nobody here knows of, and the session could give others.
+    following = { client, hub, stellar, session, books: { ...books,
+      count: async (height) => (seen.flush(Number(height)), books.count(height)),
+      check: async (height, results) => (seen.flush(Number(height)), books.check(height, results)),
+    } };
     // Only the whole session again gives it that count.
-    if (seen.from === 1) await following.books.count(1n).catch((e) => {
+    if (seen.from === 1) await books.count(1n).catch((e) => {
       if (String(e).includes(COUNT_LOST)) throw new Unfit("What players won before is not known here any more. The next start begins with the first block");
     });
     if (line === "unknown") lookForKey().catch(() => {});
@@ -1781,10 +1791,20 @@ export class Seen {
     }
   }
 
-  /** The disk has all that it knows before the signature exists, or it could sign something else after a power cut. */
-  sign(signer: Keypair, message: Uint8Array) {
+  /** The block up to which the disk has all that it knows. */
+  #onDisk = 0;
+
+  /** Waits until the disk has all that it knows, unless it has that up to this block. */
+  flush(height = Infinity) {
+    if (height <= this.#onDisk) return;
     // A write that waits takes all earlier ones with it, as they are in one log. One that changes nothing wouldn't wait.
     this.#write("signatures", String(Number(this.#note("signatures") ?? 0) + 1));
+    this.#onDisk = this.height;
+  }
+
+  /** The disk has all that it knows before the signature exists, or it could sign something else after a power cut. */
+  sign(signer: Keypair, message: Uint8Array) {
+    this.flush();
     return signer.sign(message as Buffer);
   }
 
@@ -1830,10 +1850,9 @@ export class Seen {
     return this.#note("state");
   }
 
-  /** Our engine's first block has the same state as the session's, so all later ones have to as well. A folder of an older version doesn't say. */
-  get isAlike(): boolean | undefined {
-    const is = this.#note("alike");
-    return is === undefined ? undefined : is === "yes";
+  /** Our engine's first block has the same state as the session's, so all later ones have to as well. */
+  get isAlike() {
+    return this.#note("alike") === "yes";
   }
 
   set isAlike(is: boolean) {
