@@ -51,7 +51,8 @@ Run the lines for what you changed. GitHub runs all of them on your pull request
 | `sdk`, `site` | The SDK, and flyby.network | `npm test -w site` |
 
 - **Any TypeScript:** `npm run check` looks at the types. It also stops at an import, a variable or a parameter that nothing uses, unless a parameter's
-  name begins with `_`, and at a `case` that runs on into the next.
+  name begins with `_`, at a method that takes the place of another without the word `override`, and at a `case` that runs on into the next.
+- **A contract on the session:** `npm run check:clippy` looks for common mistakes. It uses the compiler that `engine/rust-toolchain.toml` names.
 - **The gateway with a real engine:** `npm test` runs everything, also what kills the engine and counts the money afterwards. It needs Docker, and a
   [private Stellar network](https://flyby.network/docs/project/#tests) once before.
 - **A bug fix** comes with a test that fails without it.

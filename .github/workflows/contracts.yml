@@ -61,11 +61,7 @@ jobs:
       - if: failure() && steps.compare.outcome == 'failure'
         uses: actions/upload-artifact@v4
         with: { name: built, path: built/, if-no-files-found: ignore }
-      # Last, so that it can't change what is built. The allowed ones are a matter of taste, and another way of writing it could change the
+      # Last, so that it can't change what is built. The rules it allows are a matter of taste, and another way of writing it could change the
       # contracts byte for byte. testapp is for tests alone. Those on Stellar are built by a Rust that comes without clippy.
       - name: Look for common mistakes in the session's contracts
-        working-directory: engine
-        run: >
-          cargo clippy --locked --release --target riscv32im-unknown-none-elf --workspace --exclude flyby-testapp -- -D warnings
-          -A clippy::too_many_arguments -A clippy::ptr_arg -A clippy::chunks_exact_to_as_chunks -A clippy::collapsible_if
-          -A clippy::new_without_default -A clippy::needless_borrow -A clippy::vec_init_then_push
+        run: npm run check:clippy
