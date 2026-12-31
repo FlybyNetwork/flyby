@@ -1,23 +1,39 @@
 // What Stellar has of the market, read from Stellar itself and not from the session.
 
-import { type Flyby, readOptions, TOKEN } from "@flyby/sdk";
+import { type Flyby, openRpc, readOptions, TOKEN } from "@flyby/sdk";
 import { Client as Home, type Market } from "@flyby/sdk/bindings/stellar/exchange/index.js";
 import { type Commit, newestCommit, type Server } from "../../commits.ts";
 import { count } from "./amount.ts";
 
+/** One read of it. All of this belongs together. */
 export interface Kept {
   /** Nothing before the first save. */
   market?: Market;
+  /** What brought it there, if that is sure. */
   commit?: Commit;
+  /** The ledger it was read at, and when that was. */
+  ledger: number;
+  at: number;
 }
 
-export async function readKept({ status }: Pick<Flyby, "status">, home: string, contract: Pick<Home, "market"> = new Home({ ...readOptions(status.network), contractId: home }), server?: Server): Promise<Kept> {
+/** Reads it anew, or leaves what is `shown`, as Stellar's servers aren't all equally far and one can still have an older market. */
+export async function readKept({ status }: Pick<Flyby, "status">, home: string, shown?: Kept, contract: Pick<Home, "market"> = new Home({ ...readOptions(status.network), contractId: home }), server: Server = openRpc(status.network)): Promise<Kept> {
+  const at = Date.now();
   const read = await contract.market();
   const market = read.result.unwrap() ?? undefined;
-  const { latestLedger } = read.simulation as { latestLedger: number };
+  const { latestLedger: ledger } = read.simulation as { latestLedger: number };
+  if (shown && (ledger < shown.ledger || (market?.at ?? 0n) < (shown.market?.at ?? 0n))) return shown;
+  if (!market || (shown?.commit && shown.market?.at === market.at)) return { market, commit: shown?.commit, ledger, at };
+  let seen = 0;
+  const getEvents: Server["getEvents"] = async (asked) => {
+    const page = await server.getEvents(asked);
+    seen = page.latestLedger;
+    return page;
+  };
   // Without it the market is still worth showing.
-  const commit = await newestCommit(status, home, latestLedger, server).catch((e) => void console.warn("Could not find the commit:", e));
-  return { market, commit };
+  const commit = await newestCommit(status, home, ledger, { getEvents }).catch((e) => void console.warn("Could not find the commit:", e));
+  // A server that is behind may not know the newest one yet.
+  return { market, commit: seen < ledger ? undefined : commit, ledger, at };
 }
 
 /** Hundredths only of the small ones, and never more than there is. */

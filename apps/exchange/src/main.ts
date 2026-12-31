@@ -1049,6 +1049,8 @@ showCards();
 
 let kept: Kept | undefined;
 let isKeptSilent = false;
+/** What the line under the market was drawn for. Drawn again, it would take the keyboard off its links. */
+let keptFor = "";
 let keptAt: { tx?: (hash: string) => string | undefined; home?: string } = {};
 
 /** Reads it from Stellar now, and again while the page is looked at: it changes once a minute at most. */
@@ -1057,9 +1059,8 @@ async function followKept(flyby: Flyby, home: string) {
   keptAt = { tx: (hash) => explorer(flyby, txPage(hash)), home: explorer(flyby, pageOf(home)) };
   for (;;) {
     if (!document.hidden) {
-      await readKept(flyby, home).then((now) => {
-        // Without word of the commit, the one known may still be the newest.
-        kept = { ...now, commit: now.commit ?? (now.market?.at === kept?.market?.at ? kept?.commit : undefined) };
+      await readKept(flyby, home, kept).then((now) => {
+        kept = now;
         isKeptSilent = false;
       }, (e) => {
         console.warn("Could not read Stellar:", e);
@@ -1075,20 +1076,23 @@ function showKept() {
   const market = kept?.market;
   $("stored").hidden = !market;
   if (market) $("stored").querySelectorAll("dd").forEach((cell, i) => (cell.textContent = rowsOf(market)[i]!));
+  const now = `${!!market} ${kept?.commit?.tx} ${isKeptSilent && !market}`;
+  if (now === keptFor) return showSaved();
+  keptFor = now;
   const link = (text: string, href?: string) => (href ? Object.assign(document.createElement("a"), { href, target: "_blank", textContent: text }) : text);
   $("saved").replaceChildren(...(market
-    ? ["Saved ", link("", kept!.commit && keptAt.tx?.(kept!.commit.tx)), " in the market's ", link("contract", keptAt.home), ", for other contracts to read."]
+    ? ["Saved ", link("", kept!.commit && keptAt.tx?.(kept!.commit.tx)), " in the market's ", link("contract", keptAt.home), ", for other contracts to read. Read ", ""]
     : [isKeptSilent ? "Stellar isn't answering. This page asks again." : "Nothing is saved yet. A save comes about a minute after a trade."]));
   showSaved();
 }
 
-/** How long ago the last save was, which goes on by itself. */
+/** How long ago the last save and the last read were, which goes on by itself. */
 function showSaved() {
   const market = kept?.market;
-  const at = $("saved").childNodes[1];
-  if (!market || !at) return;
-  const text = agoOf(engineNow() / 1000 - Number(market.at));
-  if (at.textContent !== text) at.textContent = text;
+  const parts = $("saved").childNodes;
+  if (!market) return;
+  const texts = { 1: agoOf(engineNow() / 1000 - Number(market.at)), 5: `${agoOf((Date.now() - kept!.at) / 1000)} at ledger ${kept!.ledger}.` };
+  for (const [i, text] of Object.entries(texts)) if (parts[+i] && parts[+i]!.textContent !== text) parts[+i]!.textContent = text;
 }
 
 async function open() {
