@@ -634,7 +634,7 @@ function money() {
       at(1, WAY);
     },
   });
-  return { it, open: (more: Partial<SignInOptions> = {}) => open(undefined, undefined, { arrival, ...more }) };
+  return { it: Object.assign(it, { arrival }), open: (more: Partial<SignInOptions> = {}) => open(undefined, undefined, { arrival, ...more }) };
 }
 /** Time goes on, a second at a time as whoever counts it down. */
 async function pass(seconds: number) {
@@ -662,6 +662,31 @@ test("the dialog shows the money come, and closes and goes on only once it is th
   it.come();
   await pass(3);
   assert.deepEqual([isIn, it.asked, dialog()], [true, 1, undefined]);
+});
+
+test("who got in while the session missed an answer gets the money on that page once it is back", async () => {
+  slowly();
+  const { it, open } = money(), { arrival } = it;
+  let isBack = false;
+  const { signIn } = await open({ arrival: async () => {
+    if (!isBack) throw new Error("The session doesn't answer, so no money can come");
+    return arrival();
+  } });
+  const need = signIn.need();
+  await press("Create New Passkey Wallet");
+  await pass(1);
+  await need;
+  assert.deepEqual([it.asked, dialog()], [0, undefined], "nobody waits for it");
+  tell("pointermove");
+  await pass(1);
+  isBack = true;
+  await pass(6);
+  tell("pointermove");
+  await pass(1);
+  assert.deepEqual([it.asked, it.beside.children.length, dialog()], [1, 1, undefined]);
+  it.come();
+  await pass(1);
+  assert.equal(it.beside.children.length, 0);
 });
 
 test("what they wanted goes on once the money is there", async () => {

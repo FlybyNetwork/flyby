@@ -703,6 +703,8 @@ export function startSignIn(options: SignInOptions): SignIn {
     now.isIn = as;
     if (now.dialog) now.dialog.end();
     else closed();
+    // The session may be back in seconds, and nobody loads the page again for that.
+    if (!arrival) greet();
   }
 
   let greeting: AbortController | undefined;
