@@ -12,8 +12,9 @@ import { budget } from "./budget.ts";
 import { Program } from "./program.ts";
 import { PRICE } from "./shop.ts";
 
-/** The buttons that the page has from the start, without the one that logs in, which isn't its own. */
-const BUTTONS = [...readFileSync(new URL("../index.html", import.meta.url), "utf8").matchAll(/<button\b[^>]*\bid="(\w+)"/g)].map(([, id]) => id!).filter((id) => id !== "account");
+/** The buttons that the page has from the start, without the one that logs in, which isn't its own, and the two for when no session answers, which
+ * `out.test.ts` presses. */
+const BUTTONS = [...readFileSync(new URL("../index.html", import.meta.url), "utf8").matchAll(/<button\b[^>]*\bid="(\w+)"/g)].map(([, id]) => id!).filter((id) => !["account", "ask", "take"].includes(id));
 /** Those that the page let them press at some time in these tests, and those that it has drawn. */
 const offered = new Set<string>(), drawn = new WeakSet<Element>();
 type Element = { id: string; textContent: string; value: string; hidden: boolean; inert: boolean; ariaDisabled: string; className: string; children: Element[]; own: Element[]; into: (all: Element[]) => void; onclick: () => void; click: () => Promise<void> };
@@ -110,7 +111,7 @@ let signsIn = async () => {};
 let has = 100n * TOKEN;
 const who = { address: "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7", how: "wallet" };
 modules.module("../../join.ts", { namedExports: { join: async () => ({ flyby, contracts: { app, home: "home" } }) } });
-modules.module("../../trust.ts", { namedExports: { CONFIRM: "Confirm it", payable: async () => {}, tied: () => 0n, inTime: (answer: unknown) => answer } });
+modules.module("../../trust.ts", { namedExports: { CONFIRM: "Confirm it", payable: async () => {}, tied: () => 0n, isXlm: () => true, inTime: (answer: unknown) => answer } });
 // It has tests of its own.
 modules.module("./web.ts", { namedExports: { startWeb() {} } });
 modules.module("../../signin.ts", { namedExports: { NotSignedIn, startSignIn: () => ({ get who() { return isIn ? who : undefined; }, need: async () => { if (!isIn) await signsIn(); return who; }, moneyAgain: async () => {}, wanted: () => wanted, onChange: (told: () => void) => { changed = told; } }) } });

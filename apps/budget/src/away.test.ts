@@ -35,9 +35,13 @@ register(`data:text/javascript,${encodeURIComponent(`export async function load(
 
 const net = NETWORKS.testnet, owner = "CDBTL4QFCAHHKGPL67HLNF7AIP3JMKCAYWVLLURQMX2XU465TPOUW4JR";
 let tries = 0;
-mock.module("../../join.ts", { namedExports: { join: async (without: (contracts: object) => string) => {
+mock.module("../../join.ts", { namedExports: { join: async (without: (contracts: object, isAway: boolean) => string) => {
   // It keeps trying, and tells of it each time.
-  for (;; await wait(1)) partOf("notice").textContent = tries++ < 3 ? without({ network: net }) : await new Promise(() => {});
+  while (tries++ < 5) {
+    await wait(1);
+    partOf("notice").textContent = without({ network: net, tokens: [] }, tries > 2);
+  }
+  await new Promise(() => {});
 } } });
 let options!: SignInOptions, logIn!: () => Promise<object>;
 let isIn = false;

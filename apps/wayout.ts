@@ -1,6 +1,8 @@
 // The file with which players get their money from Stellar if the session is gone for good: `flyby.network/leave/` and `npm run leave` read it.
 
-import type { Status } from "@flyby/sdk";
+import { engineAddress, playerOf, type Status } from "@flyby/sdk";
+import { Keypair } from "@stellar/stellar-sdk";
+import { toBase58 } from "@thruputchain/client";
 import { keys } from "./account.ts";
 import { refusedHere } from "./who.ts";
 
@@ -22,4 +24,10 @@ export function saveWayOut(left: Left, app: string, more = "", seed?: Uint8Array
   const href = URL.createObjectURL(new Blob([JSON.stringify(wayOut(left, app, seed), undefined, 2)], { type: "application/json" }));
   Object.assign(document.createElement("a"), { href, download: `flyby-${app}-way-out${more}.json` }).click();
   setTimeout(() => URL.revokeObjectURL(href), 60_000);
+}
+
+/** Notes that the player has it, as `Purse.saved` does, for a page that has no purse. */
+export function noteSaved({ status: { hub, operator } }: Left, app: string) {
+  const me = engineAddress(playerOf(Keypair.fromRawEd25519Seed(keys(`${app}-test-keys`).engine).rawPublicKey()));
+  localStorage.setItem(`${app}-file-${hub}-${operator}-${toBase58(me)}`, "saved");
 }

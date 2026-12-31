@@ -35,6 +35,8 @@ class Part {
   press() { for (const heard of this.pressed) void heard({ isTrusted: true, preventDefault() {} }); }
   checkVisibility = () => true;
   replaceChildren() {}
+  append() {}
+  remove() {}
   focus() {}
 }
 const parts = new Map<string, Part>();
@@ -225,7 +227,7 @@ mock.module("../../signin.ts", { namedExports: {
 const brings: boolean[] = [];
 /** Holds up what an end on Stellar does on the session. */
 let ending = Promise.resolve();
-mock.module("../../send.ts", { namedExports: { ended: async () => void (await ending) } });
+mock.module("../../send.ts", { namedExports: { ...await import("../../send.ts"), ended: async () => void (await ending) } });
 mock.module("../../trust.ts", { namedExports: { ...await import("../../trust.ts"), payable: async () => void stellarAsked.push("payable") } });
 mock.module("../../panel.ts", { namedExports: { startMoney: () => ({ open: async () => {} }) } });
 const settled = async () => { for (let i = 0; i < 20; i++) await turn(); };

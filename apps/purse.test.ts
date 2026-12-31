@@ -1891,6 +1891,28 @@ test("the file that one tab saved is known in the others", () => {
   assert.deepEqual([one.hasFile, other.hasFile], [true, true]);
 });
 
+test("the file that a page without a purse saved is known to one that has it", async () => {
+  const { flyby } = session(), { noteSaved } = await import("./wayout.ts"), account = new Account(flyby, address(1), { name: "app", start: TOKEN, spends: [] });
+  // The one that a session gives a wallet with this key.
+  Object.assign(account, { address: sdk.engineAddress(sdk.playerOf(Keypair.fromRawEd25519Seed(keys("app-test-keys").engine).rawPublicKey())) });
+  const purse = new Purse(flyby, "app", account);
+  assert.equal(purse.hasFile, false);
+  noteSaved(flyby, "app");
+  assert.equal(purse.hasFile, true);
+});
+
+test("the file of somebody who has no keys in this browser yet gets new ones, and is a whole one", async () => {
+  const { claim, hasKeys, wayOut } = { ...await import("./account.ts"), ...await import("./wayout.ts") }, { flyby } = session();
+  assert.equal(claim("elsewhere", me), true);
+  assert.equal(hasKeys("elsewhere", me), false);
+  Object.assign(globalThis, { location: { hostname: "localhost" } });
+  const { key, operator } = wayOut(flyby, "elsewhere");
+  Reflect.deleteProperty(globalThis, "location");
+  assert.match(key, /^[0-9a-f]{64}$/);
+  assert.equal(operator, flyby.status.operator);
+  assert.equal(hasKeys("elsewhere", me), true, "and the page goes on with them");
+});
+
 test("newer ones push out what has ended, but not what only the file gets out", async () => {
   const { open } = playing(), before = open(), one = { symbol: "XLM", to: me, amount: String(FIFTY), total: "1", calls: called(), isSaid: true, isUntold: false };
   keep(before, { ...one, id: "over", at: 1, isOver: true });

@@ -92,10 +92,10 @@ test("a record that is lent comes back with Stellar alone", async () => {
   await until(() => /it failed, so nothing changed/.test(says()) && can("home"), "a failure is told, and can be tried again");
   [fails, isLost] = [false, true];
   press("home");
-  await until(() => /In about 60 min a button here/.test(says()), "it says how long");
+  await until(() => /still away in about 60 min, a button here/.test(says()), "it says how long");
   assert.deepEqual([calls, can("home"), can("back")], [["ask"], false, false]);
   sequence = 819;
-  await until(() => /In about 1 min/.test(says()), "it counts down");
+  await until(() => /in about 1 min/.test(says()), "it counts down");
   assert.equal(can("back"), false);
   sequence = 820;
   await until(() => can("back") && /You can take back your record/.test(says()), "it can be taken back");
@@ -112,7 +112,7 @@ test("a look at Stellar that is still on its way puts no button on a page that h
   slow = new Promise((go) => { done = go; });
   record = { delegation: 8n };
   const loan = new Loan({ network: { ...contracts.network, friendbot: "" }, hub: "HUB" }, "HOME", new Uint8Array(32).fill(1)), out = waysOut(loan);
-  out.tell();
+  out.tell(true);
   assert.equal(await out.end(), false);
   part("home").ariaDisabled = "true";
   done();

@@ -85,6 +85,8 @@
       <div id="said">
         <p id="notice" role="status">Looking for the session</p>
         <button id="out" disabled hidden>Your money</button>
+        <button id="ask" disabled hidden>End your budget</button>
+        <button id="take" disabled hidden>Take back its record</button>
       </div>
     </main>
 
@@ -147,7 +149,7 @@
       <section>
         <h2>What you have to trust</h2>
         <ul>
-          <li>One operator runs the session. Stellar holds the tokens, and what's left at the end needs the operator's signature to come back. If it goes silent, you can take the record back on Stellar, and <a href="http://localhost:5172/security/#money">what's left of the money</a> about a day after asking. For that you need the file that “Your money” saves and the account that opened the budget. What was spent in the last few minutes may still count as yours.</li>
+          <li>One operator runs the session. Stellar holds the tokens, and what's left at the end needs the operator's signature to come back. If it goes silent, save the file from “Your money” first. Then reload this page and end the budget here. If there's still no session about an hour later, a button takes its record back on Stellar. You get <a href="http://localhost:5172/security/#money">what's left of the money</a> separately, about a day after asking. For that you need that file and the account that opened the budget. While no session answers, this page has a button for the file too, once you're logged in. What was spent in the last few minutes may still count as yours.</li>
           <li>Stellar gets only the sum from the operator. It can't check the single payments, whom they went to, or that the sum is true.</li>
           <li>The shop is paid before it answers, and nothing makes it answer.</li>
           <li>Anyone can read these prices on the session for free. The shop stands in for one that sells data.</li>

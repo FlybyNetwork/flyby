@@ -25,6 +25,7 @@ export class Element extends EventTarget {
   remove() { this.parent?.children.splice(this.parent.children.indexOf(this), 1); }
   setAttribute() {}
   getBoundingClientRect() { return { bottom: 0, right: 0 }; }
+  get lastElementChild() { return this.children.at(-1); }
   get all(): Element[] { return this.children.flatMap((one) => [one, ...one.all]); }
   querySelectorAll(tag: string) { return this.all.filter((one) => one.tag === tag); }
   querySelector(tag: string) { return this.querySelectorAll(tag)[0]; }

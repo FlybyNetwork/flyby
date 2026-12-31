@@ -7,9 +7,9 @@ import { countUp } from "../../arrival.ts";
 import { $, buttons, whyNot } from "../../buttons.ts";
 import { onlyCloses } from "../../keypad.ts";
 import { sessionClock } from "../../clock.ts";
-import { join } from "../../join.ts";
 import { closer } from "../../late.ts";
 import { exact, Told, typed, xlm } from "../../money.ts";
+import { joinOrLeave } from "../../out.ts";
 import { startMoney } from "../../panel.ts";
 import { beganAt, past } from "../../past.ts";
 import { patient, together } from "../../patient.ts";
@@ -19,6 +19,7 @@ import { NotSignedIn, pageOf, type SignedIn, startSignIn, txPage } from "../../s
 import { CONFIRM, payable } from "../../trust.ts";
 import { brief, isRefused } from "../../who.ts";
 import { type Links, linksOf } from "./links.ts";
+import { streams } from "./out.ts";
 import { earned, LEAST, LONGEST, Payer, type Place, START } from "./payer.ts";
 import { stream } from "./stream.ts";
 
@@ -44,14 +45,30 @@ document.getElementById("flow")!.innerHTML = Array.from({ length: LINES }, (_, i
 const link = new URLSearchParams(location.search).get("stream");
 // Whoever has a damaged one is paid as well, by a stream that nobody can tell.
 const [, operator, watched, made] = /^(\d+)-(\d+)(?:-(\w+))?$/.exec(link ?? "") ?? (link === null ? [] : ["", "", "0"]);
-const joined = join();
+const { joined, network: net } = joinOrLeave({
+  name: "stream",
+  who: () => signIn.who,
+  // A link shows a stream, and whoever is paid by it needs the file as well.
+  owner: () => (watched ? undefined : signIn.who),
+  // The pay is where the link says, also once the page is for a later session.
+  ...(operator && { operator: Number(operator) }),
+  records: streams,
+  what: "your stream's record",
+  lent: "End your stream here, and take its record back in about an hour. Its money comes separately.",
+  ask: "ask",
+  take: "take",
+  idle: (isAway) => (!isAway || signIn.who ? "" : watched ? "If this stream pays you, log in to save the file for your money." : "If you have a stream open, log in to end it."),
+});
 /** Before the player's keys are read. */
 const signIn = startSignIn({
   app: "stream",
   name: "Stream",
   // Whoever is paid needs no money to start with.
-  ...(!watched && { arrival: async () => (await joined, me.arrival($("balance"))) }),
-  network: async () => (await joined).flyby.status.network,
+  ...(!watched && { arrival: async () => {
+    await Promise.race([joined, net.then(() => { throw new Error("The session doesn't answer, so no money can come"); })]);
+    return me.arrival($("balance"));
+  } }),
+  network: () => net,
   button: $("account"),
   names: false,
   keeps: "Your XLM and your stream are kept by this browser. End the stream and withdraw before you clear its data.",

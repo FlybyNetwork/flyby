@@ -267,7 +267,7 @@ async function late() {
 /** Tells the page that somebody signed in. */
 let changed = () => {};
 mock.module("../../signin.ts", { namedExports: { NotSignedIn, pageOf: (address: string) => `at/${address}`, startSignIn: (given: typeof options) => (options = given, signIn) } });
-mock.module("../../account.ts", { namedExports: { keys: (place: string) => {
+mock.module("../../account.ts", { namedExports: { hasKeys: () => true, keys: (place: string) => {
   localStorage.setItem(place, JSON.stringify({ stellar: [1], engine: [2] }));
   return {};
 } } });

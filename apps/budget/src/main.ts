@@ -1,15 +1,15 @@
-import { engineAddress, fromEngine, NoAnswer, type StellarNetwork, TOKEN } from "@flyby/sdk";
+import { engineAddress, fromEngine, NoAnswer, TOKEN } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { Asset } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { countUp } from "../../arrival.ts";
 import { $, buttons, whyNot } from "../../buttons.ts";
 import { sessionClock } from "../../clock.ts";
-import { join } from "../../join.ts";
 import { tryRoom } from "../../kept.ts";
 import { onlyCloses } from "../../keypad.ts";
 import { closer } from "../../late.ts";
 import { Told, typed, xlm } from "../../money.ts";
+import { joinOrLeave } from "../../out.ts";
 import { startMoney } from "../../panel.ts";
 import { patient, together } from "../../patient.ts";
 import { ended } from "../../send.ts";
@@ -20,6 +20,7 @@ import { CONFIRM, payable } from "../../trust.ts";
 import { budget } from "./budget.ts";
 import { isWaiting, Owner, type Place } from "./owner.ts";
 import { all, priceOf } from "./buyer.ts";
+import { budgets } from "./out.ts";
 import { startWeb } from "./web.ts";
 import { clockOf, exact, Life, MOST_OPEN, missedOf, PRICE, purchases, settled, type Sign, signAt, type Sold, soldTo } from "./shop.ts";
 
@@ -49,22 +50,36 @@ for (const limit of ["1", "0.5", "0.25"]) addRow(limit);
 board(5n * TOKEN, [], planned());
 /** The session's, or this browser's until a price has told it. */
 const clock = sessionClock();
-let without!: (net: StellarNetwork) => void;
-/** Done once the session didn't answer. What is on Stellar alone works all the same. */
-const away = new Promise<StellarNetwork>((done) => { without = done; });
-const joined = join(({ network }) => {
-  without(network);
-  // This throws where only an account that has keys here can.
-  tryRoom();
-  return "You can still log in, and open and end budgets for shops on the web below.";
+/** Where this tab notes that its program buys, to go on after a reload. */
+const goesOnAt = ({ app }: { app: string }) => `budget-running-${app}`;
+/** What is on Stellar alone works also while the session doesn't answer. */
+const { joined, network: net } = joinOrLeave({
+  name: "budget",
+  who: () => signIn.who,
+  records: budgets,
+  // Or it would buy again before the session has read of the end.
+  ended: (on) => sessionStorage.removeItem(goesOnAt(on)),
+  what: "your budget's record",
+  lent: "End your budget here, and take its record back in about an hour. Its money comes separately.",
+  ask: "ask",
+  take: "take",
+  idle: () => {
+    try {
+      tryRoom();
+    } catch (e) {
+      // Only an account that has keys here can.
+      console.warn(e);
+      return "";
+    }
+    return "You can still log in, and open and end budgets for shops on the web below.";
+  },
 });
-const net = Promise.race([joined.then(({ flyby }) => flyby.status.network), away]);
 /** Before the player's keys are read. */
 const signIn = startSignIn({
   app: "budget",
   name: "Budget",
   arrival: async () => {
-    await Promise.race([joined, away.then(() => { throw new Error("The session doesn't answer, so no money can come"); })]);
+    await Promise.race([joined, net.then(() => { throw new Error("The session doesn't answer, so no money can come"); })]);
     return me.arrival($("balance"));
   },
   network: () => net,
@@ -99,7 +114,7 @@ const held = new Set<bigint>();
 /** Why the program stopped by itself, and at which budget. */
 let stopped: { id: bigint | undefined; why: string } | undefined;
 /** Has the budget that this tab's program spends, so that it goes on after a reload. */
-const GOES_ON = `budget-running-${contracts.app}`;
+const GOES_ON = goesOnAt(contracts);
 /** The payments of the last few seconds: from which budget, and when this page heard of it. */
 let paid: { id: bigint; at: number }[] = [];
 /** How far back the page counts payments. */

@@ -35,6 +35,15 @@ test("no template keeps a name that its copy's bindings do not have", () => {
   }
 });
 
+test("a copy's page never goes by the template's name", () => {
+  for (const from of ["budget", "stream"]) {
+    const page = renamed(readFileSync(new URL(`./${from}/src/main.ts`, import.meta.url), "utf8"), from, "payday");
+    assert.match(page, /joinOrLeave\(\{\s*name: "payday",/);
+    // The other one is what its link to a stream has.
+    assert.deepEqual(page.match(new RegExp(`.*"${from}".*`, "g")) ?? [], from === "stream" ? ['const link = new URLSearchParams(location.search).get("stream");'] : []);
+  }
+});
+
 test("nothing is renamed without two names and the new app's folder", () => {
   const apps = mkdtempSync(join(tmpdir(), "renamed-"));
   cpSync(new URL("./renamed.ts", import.meta.url), join(apps, "renamed.ts"));

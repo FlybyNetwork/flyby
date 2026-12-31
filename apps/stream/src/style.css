@@ -122,7 +122,9 @@ footer { padding: 1.5rem var(--edge); border-top: 1px solid var(--line); }
   #back { white-space: normal; }
   #hand { flex-wrap: wrap; gap: 0 1rem; }
   #took { order: 2; grid-area: auto / 1 / auto / -1; justify-self: start; margin-top: 0.25rem; text-align: left; }
-  #said { order: 4; grid-row: auto; }
+  #said { order: 4; grid-row: auto; flex-wrap: wrap; }
+  /* Buttons that leave it less room go below it. */
+  #notice { flex: 1 1 14rem; }
   /* With nothing to say it would only cover the lines below it. */
   #said:has(#notice:empty) { position: static; }
   #said:has(#notice:empty):not(:has(button:not([hidden]))) { min-height: 0; padding-block: 0; border: 0; }
