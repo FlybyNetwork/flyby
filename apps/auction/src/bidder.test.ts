@@ -242,9 +242,11 @@ test("the bids of a finished lot are read once, and again only while what became
   }
   const [sealed, opened, back] = [[event(BidEvent, 6, { seal: 6 }), event(BidEvent, 5, { seal: 5 })], event(OpenEvent, 5, { amount: 31n }), event(RefuseEvent, 6)];
   let [events, asked, over, nextCursor] = [sealed, 0, false, null as string | null];
-  Object.assign(flyby.client, { getEvents: async () => (asked++, { events, nextCursor }) });
+  // The sale is seen in block 10. The session has let go of its first blocks, as one does that runs for days.
+  let latestIndexedBlockHeight = 10n;
+  Object.assign(flyby.client, { getEvents: async () => (asked++, { events, nextCursor, oldestIndexedBlockHeight: 7n, latestIndexedBlockHeight }) });
   t.mock.method(Auction.v0_1.bidders, "view", (async () => ({ value: [5, 6].map(address) })) as never);
-  t.mock.method(Auction.v0_1.sale, "view", (async () => ({ value: { over } })) as never);
+  t.mock.method(Auction.v0_1.sale, "view", (async () => ({ value: { over }, stateBlockHeight: 10n })) as never);
   t.mock.method(Auction.v0_1.bidOf, "view", (async () => ({ value: null })) as never);
   t.mock.method(reader, "view", (async () => ({ value: null })) as never);
   const bidder = new Bidder(flyby, { home, app });
@@ -258,11 +260,9 @@ test("the bids of a finished lot are read once, and again only while what became
   assert.equal(await times(3), 3, "more could still come");
   over = true;
   await bidder.look(4n);
-  events = [sealed[1]!];
-  assert.equal(await times(2), 2, "the session's list of events is behind");
-  events = [opened, ...sealed];
-  assert.equal(await times(2), 2, "one that was given back is not there yet");
-  events = [opened, back, ...sealed];
+  latestIndexedBlockHeight = 9n;
+  for (events of [[], [sealed[1]!], sealed, [opened, ...sealed]]) assert.equal(await times(2), 2, "the session's list of events is behind");
+  [events, latestIndexedBlockHeight] = [[opened, back, ...sealed], 10n];
   assert.equal(await times(3), 1);
   await bidder.look(4n);
   assert.equal(await times(1), 0);
@@ -282,6 +282,12 @@ test("the bids of a finished lot are read once, and again only while what became
   await partly.look(4n);
   [events, asked, nextCursor] = [[opened, back, sealed[0]!], 0, null];
   for (let i = 0; i < 3; i++) await partly.bids(4n);
+  assert.equal(asked, 1);
+  // Or none of them is there any more.
+  const gone = new Bidder(flyby, { home, app });
+  await gone.look(4n);
+  [events, asked] = [[], 0];
+  for (let i = 0; i < 3; i++) await gone.bids(4n);
   assert.equal(asked, 1);
 });
 
