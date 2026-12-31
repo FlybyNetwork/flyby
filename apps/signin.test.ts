@@ -639,11 +639,11 @@ test("each visit writes anew who is signed in, and has a passkey's account made 
 
 const WAY = [["Faucet", ""], ["Balance", ""]] as const;
 /** The starting money of an app, which comes when a test says so. */
-function money() {
+function money(isAside = false) {
   const beside = new Element();
   const it = { isHere: false, asked: 0, beside, come: () => {}, fail: (_: Error) => {} };
   const arrival = async () => ({
-    amount: 100, text: (amount: number) => `${amount} XLM`, beside: beside as never,
+    amount: 100, text: (amount: number) => `${amount} XLM`, beside: beside as never, isAside,
     isHere: async () => it.isHere,
     bring: async (at: (place: number, places: typeof WAY) => void) => {
       it.asked++;
@@ -720,6 +720,26 @@ test("what they wanted goes on once the money is there", async () => {
   it.come();
   await pass(3);
   assert.deepEqual([isIn, dialog()], [true, undefined]);
+});
+
+test("where the dialog would lie over what they press, it closes at once and the money comes beside the balance", async () => {
+  slowly();
+  const { it, open } = money(true);
+  const { signIn } = await open();
+  let isIn = false;
+  void signIn.need().then(() => (isIn = true));
+  await press("Create New Passkey Wallet");
+  assert.deepEqual([isIn, dialog(), it.asked, it.beside.children.length], [true, undefined, 1, 1], "nobody has to touch anything first");
+  it.fail(new Error("No answer"));
+  await pass(1);
+  tell("pointerdown");
+  await pass(6);
+  tell("pointerdown");
+  await pass(1);
+  assert.deepEqual([dialog(), it.asked], [undefined, 2], "it is asked for again");
+  it.come();
+  await pass(1);
+  assert.deepEqual([it.isHere, it.beside.children.length], [true, 0]);
 });
 
 test("an account that has money already sees the dialog close", async () => {

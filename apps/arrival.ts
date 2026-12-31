@@ -15,6 +15,8 @@ export interface Arrival {
   text: (amount: number) => string;
   /** The balance in the header. A small sign of what is on its way stands in it. */
   beside: HTMLElement;
+  /** Nothing but that sign shows it, as the dialog would lie over what they press next. */
+  isAside?: boolean;
   /** Whether this account has had it. */
   isHere(): Promise<boolean>;
   /** Brings it, or goes on with what was begun before. `isPressed` if a person has just asked for it. */

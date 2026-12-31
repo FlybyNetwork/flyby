@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { mock, test, type TestContext } from "node:test";
 import { type Flyby, NETWORKS, NoAnswer, NotTaken } from "@flyby/sdk";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
@@ -68,6 +69,18 @@ test("the sign-in brings the dollars once, together with a tap, and none to one 
   assert.deepEqual([places, done.gifts, done.leaves, balances[DOLLARS]], [[0, 1], 1, 1, 1000n * DOLLAR]);
   balances[DOLLARS] = inUnits(STAKES[0]!);
   assert.equal(await arrival.isHere(), true);
+});
+
+test("on a phone the dollars come without a window over the squares", (t) => {
+  const player = new Player(fresh().flyby, address(1));
+  let isPhone = true;
+  t.after(() => Reflect.deleteProperty(globalThis, "matchMedia"));
+  Object.assign(globalThis, { matchMedia: (query: string) => ({ matches: isPhone && query === "(max-width: 639px), (max-height: 480px)" }) });
+  // Where the page's look is that of a phone.
+  assert(readFileSync(new URL("style.css", import.meta.url), "utf8").includes("@media (max-width: 639px), (max-height: 480px) {"));
+  assert.equal(player.arrival({} as HTMLElement).isAside, true);
+  isPhone = false;
+  assert.equal(player.arrival({} as HTMLElement).isAside, false);
 });
 
 test("a player who ran out gets more and is told so, and one who lost only the leave is not", async () => {
