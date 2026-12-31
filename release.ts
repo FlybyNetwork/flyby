@@ -19,6 +19,7 @@ export function notesOf(version: string, changelog = readFileSync(join(root, "si
   if (!text) throw new Error(`The changelog has no section on ${version}`);
   return text
     .replace(/<a href="(\/?)([^"]+)">(.*?)<\/a>/g, (_, ours, to, what) => `[${what}](${ours && "https://flyby.network/"}${to})`)
+    .replace(/<\/?details>\n?/g, "").replace(/<summary>(.*?)<\/summary>/g, "### $1\n")
     .replace(/<\/?code>/g, "`").replace(/<li>/g, "- ").replace(/<p>/g, "").replace(/<\/p>/g, "\n").replace(/<\/?(ul|li)>\n?/g, (tag) => (tag.startsWith("</") ? "\n" : ""))
     .replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").trim();
 }
