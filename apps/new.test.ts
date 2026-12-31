@@ -29,6 +29,11 @@ test("a new project gets all of its files", () => {
   // Its build names none of the contracts here.
   const build = readFileSync(join(out, "contracts/build.sh"), "utf8");
   assert.deepEqual(build.match(/^ +(engine|stellar)=.*$/gm), ['  engine="" apps=$* stellar=""', '  engine=""', '  stellar=""']);
+  // What we ask of our own code alone would stop its `npm run check`, so new.ts takes that out.
+  assert.deepEqual(JSON.parse(readFileSync(join(out, "tsconfig.json"), "utf8")).compilerOptions, {
+    target: "es2024", lib: ["es2024", "dom", "dom.iterable", "dom.asynciterable"], module: "nodenext", types: ["node"], strict: true, noEmit: true,
+    noUncheckedIndexedAccess: true, allowImportingTsExtensions: true, erasableSyntaxOnly: false, skipLibCheck: true,
+  });
 });
 
 test("on Windows the command says to go on inside Ubuntu, and makes nothing", () => {

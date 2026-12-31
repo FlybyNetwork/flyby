@@ -163,7 +163,7 @@ it("seats the lowest glove against a sloped plane without moving the actor or ac
 it("keeps the slope through a decaying stance tilt and eases from level on landing", () => {
   for (const hz of [30, 60, 120])
     for (const airborne of [true, false]) {
-      const { root, solve, hips } = actor(),
+      const { root, solve } = actor(),
         dt = 1 / hz;
       const target = new T.Quaternion().setFromUnitVectors(
         new T.Vector3(0, 1, 0),

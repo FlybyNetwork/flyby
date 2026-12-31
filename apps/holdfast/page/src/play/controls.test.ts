@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { EYE } from "../sim/numbers.ts";
 import { PITCH_STEP } from "../sim/input.ts";
-import { DEFAULT_BINDS, keysOf, second } from "../core/settings.ts";
+import { DEFAULT_BINDS, keysOf } from "../core/settings.ts";
 import type { Stance } from "../sim/types.ts";
 import {
   aim,

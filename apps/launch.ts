@@ -28,7 +28,7 @@ import { basename, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { setTimeout as sleep } from "node:timers/promises";
-import { clientOptions, deploy, engineAddress, type Flyby, lasting, NotTaken, openFlyby, openHub, openRpc, type run, type StellarNetwork, toEngine, TOKEN, uploadCode } from "@flyby/sdk";
+import { clientOptions, deploy, engineAddress, lasting, NotTaken, openFlyby, openHub, openRpc, type run, type StellarNetwork, toEngine, TOKEN, uploadCode } from "@flyby/sdk";
 import { Asset, type contract, Keypair, scValToNative, xdr } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { instanceOf, recordOf } from "./lent.ts";

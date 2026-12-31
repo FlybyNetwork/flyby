@@ -8,7 +8,7 @@ import * as sdk from "@flyby/sdk";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Contract, Keypair, nativeToScVal, rpc, Account as Source, StrKey, TransactionBuilder } from "@stellar/stellar-sdk";
-import { type ContractAddress, ThruputError, toBase58 } from "@thruputchain/client";
+import { ThruputError, toBase58 } from "@thruputchain/client";
 import { address, type Exits, exiting, localStorage, replaced, session, signer, Store } from "./pretend.ts";
 import type { Call } from "./account.ts";
 import type { Out } from "./purse.ts";
@@ -858,7 +858,7 @@ test("a reload at any moment of a withdrawal never has the next press send the s
   const never = () => new Promise<never>(() => {});
   for (const at of ["before it is signed", "before it is sent", "before its answer", "at the faucet", "before it is paid"] as const) {
     stellar.paid = 0n;
-    const it = playing(), { world, calls, exits, flyby, open } = it, [xlm] = open().coins, { send } = calls, { getChainTip } = flyby.client;
+    const it = playing(), { calls, exits, flyby, open } = it, [xlm] = open().coins, { send } = calls, { getChainTip } = flyby.client;
     let isThere = false;
     const stop = () => ((isThere = true), never());
     if (at === "before it is signed") flyby.client.getChainTip = stop;

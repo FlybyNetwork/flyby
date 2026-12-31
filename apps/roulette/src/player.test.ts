@@ -7,7 +7,7 @@ import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { sessionClock } from "../../clock.ts";
 import { address, exiting, localStorage, session } from "../../pretend.ts";
 import { Player } from "./player.ts";
-import { Roulette, roulette } from "./roulette.ts";
+import { Roulette } from "./roulette.ts";
 import { broughtBy, closes, DOLLAR, roundAt, SPOTS } from "./table.ts";
 
 const app = toBase58(address(1));

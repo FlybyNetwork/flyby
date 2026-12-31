@@ -17,7 +17,7 @@ const reconciling = (w: Rig) => !!(w.client["pending"] || w.client["awaiting"]);
 describe("the trigger and the client together", () => {
   /** A page at `fps` whose fire goes through the real Trigger, others drawn 6.4 ticks behind on each frame; `sent`: what
    *  each tick's input claimed as drawn. */
-  const armed = async (fps: number, seed = 3) => {
+  const armed = async (fps: number) => {
     const trigger = new Trigger(),
       sent = new Map<number, number>(),
       went: { tick: number; press: Press }[] = [];

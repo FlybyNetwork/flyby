@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { WORKS, creditsList, type Work } from "./credits.ts";
-import notices from "virtual:notices";
 
 class Node_ {
   attrs: Record<string, string> = {};

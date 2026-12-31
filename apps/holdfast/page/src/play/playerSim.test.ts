@@ -10,18 +10,14 @@ import {
   gunBusy,
   pressKept,
   fireModeShown,
-  switchTurned,
   bodyY,
   cameraEye,
   checkWasm,
   playerSim,
-  type PlaySim,
-  type TickAsk,
 } from "./playerSim.ts";
-import { eyePoint, PLATE_HP, TICK } from "../sim/numbers.ts";
+import { eyePoint, TICK } from "../sim/numbers.ts";
 import { yawOf, yawU16 } from "../net/protocol.ts";
-import { RuledPitch, Trigger } from "./controls.ts";
-import layout from "../../rules/js/layout.json";
+import { Trigger } from "./controls.ts";
 import type { MoveState } from "../sim/types.ts";
 
 const flat = (): World => ({ floor: 0, boxes: [], capsules: [], ladders: [] });

@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { mock, test, type TestContext } from "node:test";
-import { type Flyby, NETWORKS, NoAnswer, NotTaken } from "@flyby/sdk";
+import { mock, test } from "node:test";
+import { type Flyby, NoAnswer, NotTaken } from "@flyby/sdk";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
-import { Account, contract, Keypair, Operation, rpc, TransactionBuilder } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { CxsWriter } from "@thruputchain/protocol";
-import { address, session, signer } from "../../pretend.ts";
+import { address, session } from "../../pretend.ts";
 import { DOLLAR, inUnits, STAKES } from "./market.ts";
 import { Player } from "./player.ts";
 import { tapline } from "./tapline.ts";

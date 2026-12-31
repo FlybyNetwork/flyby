@@ -147,7 +147,8 @@ const COMMANDS: Record<string, string> = {
   example: "node examples/counter.ts",
   dev: "npm run dev -w @flyby/starter",
   ...Object.fromEntries(["contracts", "operator", "member", "witness", "backup", "leave"].map((name) => [name, scripts[name]])),
-  check: "tsc",
+  // A test that CUTS takes out leaves its imports behind.
+  check: "tsc --noUnusedLocals false",
   test: `node --test --experimental-test-module-mocks "apps/*.test.ts" && npm test -w @flyby/gateway`,
 };
 export const SCRIPTS = Object.fromEntries(Object.entries(COMMANDS).flatMap(([name, does]) => [[`pre${name}`, "node old-node.cjs"], [name, does]]));

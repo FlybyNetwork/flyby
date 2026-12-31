@@ -116,6 +116,12 @@ function own(out: string) {
   change("../preview.ts", [`, \`*-\${"[A-Za-z0-9]".repeat(32)}*.json*\`, "{key,keys,keeper,host,site,owner}.json*"`, `, "**/keys.json"`], [" Their files stay in here by name too, if the folder was moved.", ""]);
   const both = ["Cargo.toml", "Cargo.lock"].flatMap((file) => [`engine/${file}`, `stellar/${file}`]);
   for (const file of [...both, "engine/.cargo", "engine/rust-toolchain.toml", "engine/thruput.toml", "contracts/build.sh", "contracts/sources.sh", "tsconfig.json"]) cpSync(join(root, file), join(out, file), { recursive: true });
+  // What we ask of our own code would stop someone who is still trying things out.
+  change("../../tsconfig.json", [`    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "noImplicitOverride": true,
+`, ""]);
   writeFileSync(join(out, "contracts/sources.txt"), "");
   for (const file of ["setup.ts", "build.ts", "version.ts"]) cpSync(join(root, "gateway/src", file), join(out, "contracts/setup", file));
   // One that its page opens copies of has to be the very file whose hash is in its code, and another build could make another.

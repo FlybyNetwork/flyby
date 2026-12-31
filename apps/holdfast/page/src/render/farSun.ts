@@ -125,7 +125,7 @@ class FarSunShadowNode extends SunShadowNode {
 
 /** The sun's light node, its shadow carried past the cascades by the bake. Register it with SunLight.registerNode. */
 export class FarSunLightNode extends SunLightNode {
-  setupShadowNode() {
+  override setupShadowNode() {
     return new FarSunShadowNode(this.light as SunLight);
   }
 }

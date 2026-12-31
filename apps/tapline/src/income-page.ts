@@ -1,4 +1,4 @@
-import { type Board, dayAgain, days, FILE, type Flow, type Income, lastDay, type Note, pool, readNotes, sinceStart, startOf } from "./income.ts";
+import { type Board, dayAgain, days, FILE, type Flow, type Income, lastDay, pool, readNotes, sinceStart, startOf } from "./income.ts";
 import { PAIRS } from "./market.ts";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;

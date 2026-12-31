@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import * as sdk from "@flyby/sdk";
 import { Address, Asset, contract as stellar, hash, Keypair, StrKey, xdr } from "@stellar/stellar-sdk";
-import { device, text } from "../../apps/pretend.passkey.ts";
+import { device } from "../../apps/pretend.passkey.ts";
 
 test("money goes only to an account that can send it on, and to a passkey's only once that passkey has signed for it here", async (t) => {
   const elements: Record<string, any> = {};

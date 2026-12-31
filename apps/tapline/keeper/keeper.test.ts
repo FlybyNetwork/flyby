@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock, test, type TestContext } from "node:test";
-import { type Flyby, gas, NETWORKS, NoAnswer, NotTaken } from "@flyby/sdk";
+import { type Flyby, gas, NETWORKS, NoAnswer } from "@flyby/sdk";
 import { flyby_engine, FlybyFeed, FlybyMoments } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { nativeToScVal, StrKey } from "@stellar/stellar-sdk";
 import { type ContractAddress, ThruputError, toBase58 } from "@thruputchain/client";

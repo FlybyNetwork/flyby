@@ -6,7 +6,7 @@ import { FlybyTasks } from "@flyby/sdk/bindings/flyby_tasks.ts";
 import { Keypair } from "@stellar/stellar-sdk";
 import { type Signs, silent } from "../../alive.ts";
 import { load, save } from "../../saved.ts";
-import { type ContractAddress, isThruputError, toBase58 } from "@thruputchain/client";
+import { isThruputError, toBase58 } from "@thruputchain/client";
 import { beganAt, past } from "../../past.ts";
 import { fund as supply, isEnding } from "../../storage.ts";
 import { Coinflip, coinflip } from "../src/coinflip.ts";

@@ -26,13 +26,13 @@ const firstPerson = (o: THREE.Object3D | null | undefined): boolean => {
 class Motion extends THREE.VelocityNode {
   private held = uniform(0);
 
-  update(frame: Frame): undefined {
+  override update(frame: Frame): undefined {
     super.update(frame);
     this.held.value = firstPerson(frame.object) ? 1 : 0;
     return undefined;
   }
 
-  setup(builder: THREE.NodeBuilder): THREE.Node {
+  override setup(builder: THREE.NodeBuilder): THREE.Node {
     const o = builder.object as THREE.SkinnedMesh;
     // three skins the previous position into the mesh's current frame for an attached skeleton; taken on through the
     // previous world matrix too, a moving mesh's own motion counts twice and the camera-held arms read as the world's.

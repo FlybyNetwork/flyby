@@ -31,6 +31,7 @@
     "core": "node core.ts",
     "release": "node release.ts",
     "check": "tsc && tsc -p apps/holdfast/page",
+    "check:clippy": "cd engine && cargo clippy --locked --release --target riscv32im-unknown-none-elf --workspace --exclude flyby-testapp -- -D warnings -A clippy::too_many_arguments -A clippy::ptr_arg -A clippy::chunks_exact_to_as_chunks -A clippy::collapsible_if -A clippy::new_without_default -A clippy::needless_borrow -A clippy::vec_init_then_push",
     "check:tutorial": "node site/first-app.check.ts",
     "check:soroban": "node site/from-soroban.check.ts",
     "check:templates": "node templates.check.ts",

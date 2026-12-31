@@ -1,6 +1,5 @@
-import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import type { Box, World } from "../sim/types.ts";
+import type { Box } from "../sim/types.ts";
 import { SEA } from "../sim/island.ts";
 import { EYE } from "../sim/numbers.ts";
 import {

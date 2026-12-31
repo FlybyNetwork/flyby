@@ -1,8 +1,6 @@
 import { accentHex } from "../core/accent.ts";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { WEAPONS } from "../sim/weapons.ts";
-import { NO_WEAPON } from "../net/protocol.ts";
-import { TICK } from "../sim/numbers.ts";
 import { FightView, type FeedLine } from "../net/fight.ts";
 import type { MatchEvent, NetClient } from "../net/client.ts";
 import type { Score } from "../net/protocol.ts";
