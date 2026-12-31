@@ -378,6 +378,18 @@ test("a budget that had run dry before a restart is told as stopped or over, too
   assert.deepEqual(said, ["ready", "done 2 Stopped", "done 3 NotHere"]);
 });
 
+test("the end of a budget that it goes on with after a restart is told once", async () => {
+  const budgets: Parameters<typeof elsewhere>[0] = { 2: { left: 10n * TOKEN } };
+  const { at, said, work, paidOf } = elsewhere(budgets, []);
+  const start = at.ms;
+  await work(MINUTE, () => {
+    if (at.ms > start + 5000) Object.assign(budgets[2]!, { over: true, fails: "NotHere" });
+    return at.ms;
+  }, undefined, undefined, [2n]);
+  assert(paidOf(2n) > 0);
+  assert.deepEqual(said, ["ready", "found 2", "done 2 NotHere"]);
+});
+
 test("each of many budgets that ran dry gets its turn, also while others wait", async () => {
   const ids = Array.from({ length: 250 }, (_, i) => BigInt(i + 2)), waits = Array.from({ length: 120 }, (_, i) => BigInt(i + 1000));
   const budgets: Parameters<typeof elsewhere>[0] = Object.fromEntries([...ids.map((id) => [String(id), { left: 0n }]), ...waits.map((id) => [String(id), { left: TOKEN }])]);
