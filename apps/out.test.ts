@@ -204,7 +204,7 @@ for (const name of ["budget", "stream"] as const) {
     sessionStorage.setItem("budget-running-APP", "7");
     press("take");
     press("take");
-    await until(() => /record is back on Stellar\. Its money comes once the session is back\. If it never comes, see/.test(says()), "it is back, and the money isn't");
+    await until(() => /record is back on Stellar\. Its money comes when the session pays it out\. If it never comes, see/.test(says()), "it is back, and the money isn't");
     assert.equal(sessionStorage.getItem("budget-running-APP"), name === "budget" ? null : "7");
     sessionStorage.removeItem("budget-running-APP");
     press("take");
@@ -213,6 +213,22 @@ for (const name of ["budget", "stream"] as const) {
     await leaves();
   });
 }
+
+test("a page that a link opens has the file for whoever is logged in, and no buttons for a record", async () => {
+  [app, parts, tries, answers, word] = ["stream", new Map(), 0, false, undefined];
+  [had, lent] = [{ [me]: 1 }, new Map([[`${me} 0`, { operator: 3, delegation: 1n }]])];
+  logIn(me);
+  Object.assign(location, { search: "?stream=3-0" });
+  const page = "./stream/src/main.ts?link";
+  void import(page);
+  await until(() => file()?.hidden === false, "the file can be saved");
+  await some();
+  assert.deepEqual([says(), can("ask"), can("take")], [`Can't reach the session. Trying again.${SECRET}`, false, false]);
+  file()!.press();
+  assert.deepEqual(files.splice(0), ["saved stream 3 2", "noted stream 3 2"]);
+  Object.assign(location, { search: "" });
+  await leaves();
+});
 
 test("one that can be taken back comes first, then one that nobody asked for, however many there were", async () => {
   const { lentBy } = await import("./out.ts"), { budgets } = await import("./budget/src/out.ts");
@@ -322,13 +338,13 @@ test("the page says that a press worked, also while another record is lent", asy
   assert.deepEqual([calls, page.ended], [[`end ${me} 1`, `end ${me} 0`, `rollback ${me} 1`], ["APP", "APP", "APP"]]);
   // The session itself gives the other back.
   lent.clear();
-  await until(() => says().includes("Your record is back on Stellar. You had several. Number 0: The session ended it and pays out what's left. Number 1: Its money comes once the session is back. If it never comes, see"), "what became of each");
+  await until(() => says().includes("Your record is back on Stellar. You had several. Number 0: The session ended it and pays out what's left. Number 1: Its money comes when the session pays it out. If it never comes, see"), "what became of each");
   await page.close();
 });
 
 for (const [who, operator, ends, money] of [
   ["the session", 3, false, "The session ended it and pays out what's left."],
-  ["Stellar", 3, true, "Its money comes once the session is back."],
+  ["Stellar", 3, true, "Its money comes when the session pays it out."],
   // That one doesn't come back.
   ["Stellar, from a session before", 4, true, "Its money comes separately."],
 ] as const) test(`the page says where the money is after ${who} gave the record back, and its file is of that session`, async () => {
@@ -373,7 +389,7 @@ test("after a reload the page still tells what became of a record that was asked
   lent.clear();
   await opened();
   taken!.add(1n);
-  await until(() => says().includes("Your record is back on Stellar. Its money comes once the session is back. If it never comes, see \"What you have to trust\" below."), "it tells");
+  await until(() => says().includes("Your record is back on Stellar. Its money comes when the session pays it out. If it never comes, see \"What you have to trust\" below."), "it tells");
   await leaves();
   // It's back at once, before the page has looked at Stellar.
   await (await opened()).close();

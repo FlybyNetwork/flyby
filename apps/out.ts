@@ -206,17 +206,17 @@ function moneyOf(taken: Taken[]) {
     const ids = taken.filter(({ taken }) => taken === which).map(({ id }) => id);
     return ids.length ? ` ${taken.length > 1 ? `Number ${ids.join(" and ")}: ` : ""}${text}` : "";
   };
-  return `${taken.length > 1 ? " You had several." : ""}${say(false, "The session ended it and pays out what's left.")}${say(true, "Its money comes once the session is back.")}${say(undefined, "Its money comes separately.")}`;
+  return `${taken.length > 1 ? " You had several." : ""}${say(false, "The session ended it and pays out what's left.")}${say(true, "Its money comes when the session pays it out.")}${say(undefined, "Its money comes separately.")}`;
 }
 
 /** What's left of a record is kept for the address, so the file is of use too in a browser that had no keys of theirs, and gets new ones for it. */
 const SECRET = "The file is also for what's kept for your Stellar address. Keep it to yourself: whoever has it can use your money here.";
 
 /** Joins the session as `join` does, for a page whose player signs in. While it's away, they get home what they lent, and can save the file
- * that gets their money. `name` is what the app's keys start with. `network` comes with the session, or after the first
+ * that gets their money. `name` is what the app's keys start with, and `owner` whose records they are, if that isn't `who`. `network` comes with the session, or after the first
  * try that failed. `idle` is said while nothing is lent, and `ended` hears that one was ended or
  * taken back, or may have been. */
-export function joinOrLeave({ name, who, records, idle, ended = () => {}, ...says }: { name: string; who: () => SignedIn | undefined; records: (on: On) => Numbered; idle: (isAway: boolean) => string; ended?: (on: On) => void } & Pick<Says, "what" | "lent" | "ask" | "take">) {
+export function joinOrLeave({ name, who, owner = who, records, idle, ended = () => {}, ...says }: { name: string; who: () => SignedIn | undefined; owner?: () => SignedIn | undefined; records: (on: On) => Numbered; idle: (isAway: boolean) => string; ended?: (on: On) => void } & Pick<Says, "what" | "lent" | "ask" | "take">) {
   let out: ReturnType<typeof waysOut> | undefined, loan: ReturnType<typeof lentBy> | undefined;
   let status: Contracts | undefined;
   let isKnown!: (network: StellarNetwork) => void;
@@ -242,7 +242,7 @@ export function joinOrLeave({ name, who, records, idle, ended = () => {}, ...say
   const joined = join((on, isAway) => {
     status = on;
     isKnown(on.network);
-    const lent = (loan ??= lentBy(name, who, on, records(on)));
+    const lent = (loan ??= lentBy(name, owner, on, records(on)));
     const ends = (call: (of: Lent) => Promise<void>) => (of: Lent) => call(of).then(() => ended(on), (e) => {
       // Any other error means that nothing changed.
       if (e instanceof NoAnswer) ended(on);

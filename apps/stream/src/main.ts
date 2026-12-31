@@ -47,7 +47,9 @@ const link = new URLSearchParams(location.search).get("stream");
 const [, operator, watched, made] = /^(\d+)-(\d+)(?:-(\w+))?$/.exec(link ?? "") ?? (link === null ? [] : ["", "", "0"]);
 const { joined, network: net } = joinOrLeave({
   name: "stream",
-  who: () => (watched ? undefined : signIn.who),
+  who: () => signIn.who,
+  // A link shows a stream, and whoever is paid by it needs the file as well.
+  owner: () => (watched ? undefined : signIn.who),
   records: streams,
   what: "your stream's record",
   lent: "End your stream here, and take its record back in about an hour. Its money comes separately.",
