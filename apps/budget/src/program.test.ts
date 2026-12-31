@@ -356,6 +356,17 @@ test("a program that its owner stopped leaves that budget and goes on with the o
   await assert.rejects(it.spend(1n, TOKEN / 100n), /^Error: Stopped$/);
 });
 
+test("of a budget that ran dry it still says that its owner stopped the program, or that it is over, once", async () => {
+  const budgets: Parameters<typeof elsewhere>[0] = { 2: { left: TOKEN / 50n }, 3: { left: TOKEN / 50n }, 4: { left: TOKEN / 50n } };
+  const { at, said, work } = elsewhere(budgets, [2n, 3n, 4n]);
+  const start = at.ms;
+  await work(MINUTE, () => {
+    if (at.ms > start + 5000) budgets[2]!.perMinute = 0n, budgets[3]!.over = true;
+    return at.ms;
+  });
+  assert.deepEqual(said.filter((line) => line.startsWith("done")), ["done 2 NotEnough", "done 3 NotEnough", "done 4 NotEnough", "done 2 Stopped", "done 3 NotHere"]);
+});
+
 test("budgets that strangers open for it and that pay another shop cost it hardly any time", async () => {
   const theirs = Array.from({ length: 2000 }, (_, i) => BigInt(i + 10));
   const { at, said, work, paidOf, looks } = elsewhere({ 2: { left: 10n * TOKEN }, ...Object.fromEntries(theirs.map((id) => [String(id), { left: TOKEN, to: 9 }])) }, [...theirs, 2n]);

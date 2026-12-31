@@ -135,6 +135,8 @@ export class Program {
     /** Those that got money and were not looked at yet. */
     const fresh = new Set(known);
     const all = new Map<bigint, Running>();
+    /** Those with too little left, until they get more or their end was told. */
+    const dry = new Set<bigint>();
     let isReady = false;
     for (let [looked, readied] = [-Infinity, -Infinity]; isOn();) {
       if (!until(looked + LONGEST_MS, now())) {
@@ -163,15 +165,16 @@ export class Program {
             // The contract says whether its time is up, as the clock here may be wrong.
             if (!own || budget.over || budget.left < amount || own.per_minute < amount || isElsewhere(toBase58(own.to))) continue;
             all.set(id, running(id, amount, own));
+            dry.delete(id);
             told.found(id, budget, own);
           }
           // One that waits is not paid from, so nothing else tells that it is over, or that its owner stopped this program.
           for (const { id, to } of all.values()) if (isElsewhere(to)) all.delete(id);
-          const waiting = [...all.keys()].filter((id) => !may(id)).slice(0, LOOKS);
+          const waiting = [...[...all.keys()].filter((id) => !may(id)), ...dry].slice(0, LOOKS);
           await Promise.all(waiting.map(async (id) => {
             const budget = await look(this.#flyby, this.#app, id), runs = budget?.over === false;
             if (runs && partOf(budget, this.address)?.per_minute) return;
-            all.delete(id);
+            for (const those of [all, dry]) those.delete(id);
             told.done(id, runs ? "Stopped" : "NotHere");
           }));
         } catch (e) {
@@ -186,6 +189,7 @@ export class Program {
           const why = DONE.find((one) => one === (e as Error).message);
           if (why) {
             all.delete(one.id);
+            if (why === "NotEnough") dry.add(one.id);
             told.done(one.id, why);
           } else {
             one.next = now() + LONGEST_MS;
