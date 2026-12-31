@@ -72,6 +72,8 @@ export function whenClosing({ url, onCrowded }: Pick<Flyby, "url" | "onCrowded">
   onCrowded((is, full) => {
     refused = is ? (full === "session" ? NOT_LIVE : CROWDED) : "";
     tell();
+    // It works again, and the next look is seconds away.
+    if (!is && state === CROWDED) void check();
   });
   void check();
   // Not only at the next look, up to a minute later: a press waits without a word meanwhile.
