@@ -7,7 +7,7 @@
     <h2>Run a member</h2>
     <p>This starts a member for our public session in Europe, on a rented server with Ubuntu 24.04 and an Intel or AMD processor. Run it as root:</p>
     <pre data-name="On the server"><code>curl -fsSL https://raw.githubusercontent.com/FlybyNetwork/flyby/main/live/member.sh | sh -s -- --by "Your name"</code></pre>
-    <p>It installs Docker, gives the member a disk of its own, builds it and prints its key. Have 8&nbsp;GB of memory, or 16 on Windows. It opens no port, and has no money and no keys of yours.</p>
+    <p>It installs Docker, gives the member a disk of its own and builds it. Have 8&nbsp;GB of memory, or 16 on Windows. It opens no port, and has no money and no keys of yours.</p>
     <p>Then:</p>
     <ol>
       <li>It prints its key, <code>G…</code>. Send that to whoever runs the session. The key is no secret.</li>
@@ -16,7 +16,7 @@
     </ol>
 <details>
 <summary>Update it, and read what it says</summary>
-    <p>It installs Docker, gives the member a disk of its own, builds it and prints its key. To update it, run the same again. Its key and its memory stay, and the blocks of the last 24 hours. Older ones go for good, unless the line ends with <code>--keep-hours=</code>. Don't go back to an older version, as that may not be able to use the newer one's memory, and then signs nothing. If you did, run the line again. To read what it says:</p>
+    <p>To update it, run the same again. Its key and its memory stay, and the blocks of the last 24 hours. Older ones go for good, unless the line ends with <code>--keep-hours=</code>. Don't go back to an older version, as that may not be able to use the newer one's memory, and then signs nothing. If you did, run the line again. To read what it says:</p>
     <pre data-name="On the server"><code>docker logs -f flyby-member</code></pre>
     <ul>
       <li>Without the script, to update it run <code>docker rm -f flyby-member</code> and then the same command again. Its key and what it signed stay in the volume <code>flyby-member</code>. Never delete that.</li>

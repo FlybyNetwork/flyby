@@ -13,14 +13,14 @@ npm run dev -w @flyby/garden</code></pre>
     <pre data-src="apps/board/contract/src/lib.rs"><code>presses: Map&lt;u64, Node&lt;Sums&lt;Presses&gt;&gt;&gt;,</code></pre>
     <ul>
       <li>The page sends up to five presses without waiting for an answer.</li>
-      <li>Each press names its round. One that arrives after the end counts for nothing, also not in the next round.</li>
+      <li>Each press names its round. One that arrives after the end counts for nothing, not even in the next round.</li>
       <li>The first press starts the round and is alone in its block. Others in that block run again in the next one.</li>
       <li>How far ahead a side has to be is in the contract alone. The page reads it from <code>board</code>, with all else that it shows.</li>
     </ul>
   </section>
   <section id="end">
     <h2>The end of a round</h2>
-    <p>A <a href="/docs/timers/">timer</a> looks twice a second, and ends the round when it's over. So it ends once, and also if nobody has the page open. If the timer is five seconds late, a press after the round's end starts it again, and until then Stellar can lack a round. While nobody plays there is none.</p>
+    <p>A <a href="/docs/timers/">timer</a> looks twice a second, and ends the round when it's over. So it ends once, and also if nobody has the page open. If the timer is five seconds late, a press after the round's end starts it again, and until then Stellar can lack a round. While nobody plays there's no timer.</p>
     <pre data-src="apps/board/contract/src/lib.rs"><code>let is_over = clock.ends.as_ref().is_some_and(|ends| now() >= **ends) || is_won(&amp;presses);</code></pre>
   </section>
   <section id="save">
@@ -38,7 +38,7 @@ lends: { key: "board", close: (home) => home.close(), rollback: (home) => home.r
   <section id="limits">
     <h2>Limits</h2>
     <ul>
-      <li>Keys are free, so one person can press as many. If something of value hangs on the result, count people in some other way.</li>
+      <li>Keys are free, so one person can press with many. If something of value hangs on the result, count people in some other way.</li>
       <li>Stellar refuses a commit that takes a round away. It can't check who won, so your users trust the operator with that.</li>
       <li>A round that isn't over yet when the board goes home is lost, and so is one that a press decides in that very block.</li>
       <li>A round's time runs on while the session is away, so whoever was ahead then wins it, though nobody could press.</li>

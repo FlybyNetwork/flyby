@@ -113,7 +113,8 @@ export function dress(path: string, html: string) {
   const body = fill(html);
   const title = /<title>(.*?)<\/title>/.exec(body)![1]!;
   const about = /<meta name="description" content="([^"]*)"/.exec(body)![1]!;
-  const article = body.slice(body.indexOf("<article>"), body.indexOf("</article>"));
+  // A narrow line would break an option at its hyphens.
+  const article = body.slice(body.indexOf("<article>"), body.indexOf("</article>")).replace(/<code>(--[\w-]+)<\/code>/g, '<code class="option">$1</code>');
   const link = ({ path, name }: { path: string; name: string }, label: string) =>
     `<a href="${path}"><small>${label}</small> ${name}</a>`;
   const [before, after] = [PAGES[at - 1], PAGES[at + 1]];

@@ -49,7 +49,7 @@ Asked to build something with Flyby? Read [skill.md](https://flyby.network/skill
 
 ## Optional
 
-- [Showcase](https://flyby.network/apps/): eleven apps, and what each one uses
+- [Apps](https://flyby.network/apps/): eleven apps, and what each one uses
 - [Use cases](https://flyby.network/use/), and when Stellar alone or your own server is better
 - [Security](https://flyby.network/security/): the main points on one page
 - [Known limits](https://flyby.network/security/limits/): what an operator could do, and what's unfinished, in full

@@ -33,10 +33,17 @@ pause.onclick = () => {
 
 const price = document.getElementById("price")!;
 
+/** Without a session it says what else is true. */
+const noPrice = () => {
+  price.className = "";
+  price.textContent = "Your contract can read Bitcoin's price and XLM's.";
+};
+
 /** The price from the session's feed, while it is on the screen. */
 async function watchPrice(quiet: Flyby) {
   const feed = quiet.status.feeds[0];
-  if (!feed) return;
+  if (!feed) return noPrice();
+  price.className = "live";
   const ask = { client: quiet.client, address: engineAddress(feed.engine) };
   const said = new Intl.NumberFormat("en", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   let visible = false;
@@ -81,11 +88,11 @@ const start = () =>
     (flyby) => {
       watchPrice(flyby).catch((e) => {
         console.warn("No price:", e);
-        price.textContent = "";
+        noPrice();
       });
     },
     () => {
-      price.textContent = "";
+      noPrice();
       setTimeout(start, 3000);
     },
   );
