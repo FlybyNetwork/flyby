@@ -54,9 +54,10 @@ test("the hub is never told to take a token in that the session doesn't know, bu
 
 test("away from the session's folder a limit for a token that the hub knows nothing of isn't refused, but said to be unchecked", async (t) => {
   const [hub, token] = [1, 2].map((n) => StrKey.encodeContract(Buffer.alloc(32, n)));
-  let pool = { cap: 0n, deposited: 0n };
+  let pool = { cap: 0n, deposited: 0n }, isDown = false;
   const stellar = createServer(async (request, answer) => {
     const { id, method } = JSON.parse(await text(request));
+    if (isDown) return answer.writeHead(503).end();
     const { spec } = openHub(NETWORKS.local, hub!);
     const type = spec.getFunc("pool").outputs[0]!;
     const xdr = spec.nativeToScVal({ paid: 0n, ...pool }, type).toXdr("base64");
@@ -80,6 +81,10 @@ test("away from the session's folder a limit for a token that the hub knows noth
     assert.doesNotMatch(known, /can't be checked/);
     assert.match(known, goesOn);
   }
+  isDown = true;
+  const unread = await cap(5);
+  assert.match(unread, /^Couldn't ask the hub whether the session has the token \w+\. Whatever is deposited/m);
+  assert.match(unread, goesOn);
 });
 
 test("other keys that were announced on the hub are known until they're called off, too late or in place", async () => {

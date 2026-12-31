@@ -77,6 +77,8 @@ const CROWDED = new sdk.NotTaken("Too many calls from your network. Wait a few s
 let taken: Set<bigint> | undefined = new Set();
 /** What a look at Stellar waits for. */
 let slow: Promise<void> | undefined;
+/** The records that Stellar was asked for. */
+const asked: string[] = [];
 /** The record that Stellar tells of after all others. */
 let last = "";
 /** Set to have a page that is done wait for ever, so that it doesn't write into the next one. */
@@ -94,6 +96,7 @@ modules.module("@flyby/sdk", { namedExports: {
   openHub: () => ({ record: async ({ app, key }: { app: string; key: Uint8Array }) => {
     assert.equal(app, "HOME");
     const at = (scValToNative(xdr.ScVal.fromXdr(key)) as unknown[]).join(" ");
+    asked.push(at);
     if (at === last) await new Promise((done) => wait(done, 5));
     const held = slow, was = lent.get((scValToNative(xdr.ScVal.fromXdr(key)) as unknown[]).join(" "));
     if (held) return held.then(() => ({ result: was }));
@@ -516,9 +519,15 @@ test("a record that a server of Stellar's doesn't know of yet is looked for agai
   [had, lent] = [{ [me]: 1 }, new Map()];
   logIn(me);
   const loan = lentBy("budget", () => who as never, contracts, budgets(contracts));
-  assert.equal((await loan.loan()).away, false);
+  for (let looks = 0; looks < 5; looks++) assert.equal((await loan.loan()).away, false);
   lent.set(`${me} 0`, { operator: 3, delegation: 1n });
   assert.equal((await loan.loan()).away, true);
+  // Only the newest can be one that it doesn't know of yet. The others would be a call each at every look.
+  [had, lent] = [{ [me]: 3 }, new Map()];
+  for (let looks = 0; looks < 2; looks++) await loan.loan();
+  asked.length = 0;
+  await loan.loan();
+  assert.deepEqual(asked, [`${me} 2`]);
 });
 
 test("the page keeps the keys that it plays with when it starts over for a new session", async () => {

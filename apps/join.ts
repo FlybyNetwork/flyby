@@ -9,7 +9,8 @@ export type Contracts = Pick<Flyby["status"], "network" | "hub" | "operator" | "
 
 /** After so many tries in a row without an answer from a session it counts as away. */
 const TRIES = 3;
-/** So many answers of another session, about a minute of them, and the page's own won't come back there. A new one takes less to be set up. */
+/** So many answers of another session while the page waits, about a minute in all, and its own won't come back there. A new one takes less to
+ * be set up. A try in between that fails doesn't start the count again, as the page's own hasn't answered either. */
 const OTHERS = 20;
 const isOther = (e: unknown) => /not the session that was expected|Another session/.test(String(e));
 
