@@ -47,7 +47,9 @@ Others have built on Flyby too:
 
 - [TUG](https://flyby-tug.vercel.app) by emarc99: a tug-of-war where everyone who opens the page pulls on the same rope ([code](https://github.com/emarc99/flyby-tug))
 - [Tug of War](https://flyby-tug-of-war.vercel.app) by NotAditya01: a tug-of-war against other players or the computer ([code](https://github.com/NotAditya01/flyby-tug-of-war))
-- [Pulse](https://pulse-flyby.pages.dev) by henrysammarfo: a reaction board that everyone shares ([code](https://github.com/henrysammarfo/pulse))
+- [Pulse](https://pulse-flyby.pages.dev) by henrysammarfo: a reaction board that everyone shares ([code](https://github.com/henrysammarfo/pulse)). On 30 December it went
+  [back to Stellar](https://testnet.stellarindex.io/transactions/9a688acfb0ea96f36abe69901221d7db7a98dea67f1ec4f6e59a6a26efe7ad0b) and five seconds later
+  [on to the session again](https://testnet.stellarindex.io/transactions/4a964a9bb0aff4c49192b6d67611d829611222fdba5497a340e7c8295836db97), with the same counts
 - [Plinko](https://flyby-plinko.vercel.app) by craddy89: Plinko for one player, with test points ([code](https://github.com/craddy89/flyby-plinko))
 - [The Last Egg](https://the-last-egg-flyby.vercel.app/) by idareyousmile: everyone taps one shared egg, and Flyby's random numbers decide which tap breaks it ([code](https://github.com/idareyousmile/The-Last-Egg))
 - [Agent Arena](https://zip-vs-bastion.vercel.app) by mxn-11: a fighting game between two computer fighters, where the contract on the session works out every move and every hit ([code](https://github.com/mxn-11/agent-arena))
