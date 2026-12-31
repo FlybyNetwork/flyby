@@ -91,7 +91,7 @@ export function trustText({ threshold, members, isOnHub, time }: Council, block:
   if (!others) return `${its}The operator runs ${many(ours, ours)} itself. That finds mistakes and stops a break-in on one machine, but not the operator.`;
   if (ours >= need) return `${its}By their own word, the operator runs ${many(ours, members.length)}, which is enough without ${others === 1 ? "the other. It can't stop a wrong result, but it'd" : "the others. They can't stop a wrong result, but they'd"} say so here.`;
   const least = need - ours;
-  return `${its}By their own word, the operator runs ${ours ? many(ours, members.length) : "none of them"}, so nothing is paid or committed unless ${least === 1 ? "at least one other" : `at least ${least} others`} got the same result.`;
+  return `${its}By their own word, the operator runs ${ours ? many(ours, members.length) : "none of them"}, so ${least === 1 ? "at least one other has" : `at least ${least} others have`} to sign too.`;
 }
 
 const ago = (seconds: number) => {

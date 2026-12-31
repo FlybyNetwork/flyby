@@ -91,7 +91,8 @@ After a change to `contract/`, run `npm run contracts -- exchange`.
 ## Limits
 
 - **The operator** orders the calls, so it could act before you or hold your order back. Stellar holds the tokens, and a withdrawal needs the
-  operator's signature. Nearly every offer is from market makers that we or friends run.
+  operator's signature. On our public session three of the four members of its [council](https://flyby.network/docs/council/) have to sign too.
+  Two of the four are ours. Nearly every offer is from market makers that we or friends run.
 - **If the operator goes silent**, users [get their money from Stellar themselves](https://flyby.network/security/#money), about a day after
   asking, with the file that "Your money" saves. The money in their offers counts too. The last few minutes' trades don't.
 - **The record** is the operator's word. Small trades between two accounts can set its prices and volume. Nothing on Stellar uses it yet, and each

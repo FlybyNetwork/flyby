@@ -62,7 +62,8 @@
   </section>
   <section id="who">
     <h2>Who has to agree</h2>
-    <p>If the operator runs three members itself, two more that others run are enough: then nothing is settled unless one of the two agrees. With four of them, two have to agree. On our public session we plan to give the outside seats to people whom the Stellar community knows and trusts.</p>
+    <p>If the operator runs three members itself and others run two more, one of the two has to sign. If others run four, two of them have to.</p>
+    <p>On our public session in Europe three of the four members have to sign. Two of the four are ours, and two are run by friends of ours, outside our team. Our two would still be enough to show each friend a different history and have both signed. A fifth member from outside would close that. We plan to give the outside seats to people whom the Stellar community knows and trusts.</p>
 <details>
 <summary>How many it takes</summary>
     <p>The operator can run members too. How much that leaves to trust depends on how many others there are. With three members of the operator's own:</p>
@@ -77,6 +78,7 @@
       </tbody>
     </table>
     <p>A running session gets from one row to the next by <a href="#change">adding a member</a>. With two others or more, commits and withdrawals wait if all of them are off.</p>
+    <p>From two others on, the operator's three are still enough to show them different histories and have both signed.</p>
 </details>
   </section>
   <section id="what-a-member-checks">
@@ -117,7 +119,7 @@
         <tr><td>6</td><td>4</td><td>2</td><td>5</td></tr>
       </tbody>
     </table>
-    <p>The hub takes no fewer. <code>--threshold</code>, which counts the operator too, can ask for more. To get two different histories signed, an operator needs two dishonest members, or the only one there is.</p>
+    <p>The hub takes no fewer. <code>--threshold</code>, which counts the operator too, can ask for more. To get two different histories signed, an operator needs two dishonest members if their number is even, and three if it's odd, or the only one there is.</p>
     <ul>
       <li>A member watches one session for good, and so does its key. For a new session, start it with an empty folder, and it makes a new key. It doesn't start without <code>seen.db</code>, which holds what the key signed, or with one from another session. A key from elsewhere is only taken in place of one that the hub had and that the operator has <a href="/docs/operator/#new-keys">replaced</a>. Otherwise it could sign for the same deposit twice. For the same reason, never announce a key that signed in another folder, such as an old one that was found again.</li>
       <li>If a member emptied its folder and kept its <code>key.json</code> before 29 December 2026, nobody knows any more what that key signed. Have the operator replace it.</li>

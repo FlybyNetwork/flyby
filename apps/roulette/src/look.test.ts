@@ -39,6 +39,8 @@ test("what an older record doesn't have is not made up", async () => {
     return elements["look-facts"]!.children.map(({ children }) => children[0]!.textContent).filter((name) => /bank|Owed|Who/.test(name));
   };
   assert.deepEqual(await names(), ["The bank", "Owed to players", "Who says so"]);
+  const says = elements["look-facts"]!.children.find(({ children }) => children[0]!.textContent === "Who says so")!;
+  assert.equal(says.children[1]!.textContent, "The operator. Stellar keeps these amounts and checks only signatures.");
   kept = { ...kept, bank: undefined, owed: undefined };
   assert.deepEqual(await names(), ["Who says so"]);
 });

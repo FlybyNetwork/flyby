@@ -47,6 +47,7 @@ A ledger can take until the next round's bets are open. The ball then runs on, a
   come back. It can't use another ledger: the contract takes only one that closed from one to six seconds after the operator's part,
   and Stellar's are at least five seconds apart.
 - It could also write a wrong result to Stellar or pay dollars out wrongly. Stellar checks only that spins and rounds don't go back.
+  On our public session three of the four members of its [council](https://flyby.network/docs/council/) have to sign too. Two of the four are ours.
 - Nobody can hold a spot for nothing: in the last three seconds before bets close no chip can be taken back.
 - What is put in the bank stays there. Nobody can take it out, not even whoever put it in, and not when the session ends.
 - The key to a player's dollars is kept by their browser. If its data is cleared before they withdraw, they are lost.

@@ -15,10 +15,10 @@ Flyby lets a Stellar contract change many times a second. On Stellar itself a ch
 
 It's an unaudited prototype on testnet, and [one operator has to be trusted](#trust). To try it, [open one of the apps](https://flyby.network/apps/) on our public session.
 
-**A council comes next.** Its members run every block again on their own servers, and refuse to sign if theirs comes out differently. Once it's on,
-a commit or a payout needs signatures of its members as well as the operator's. In our test the operator signed a theft of every deposit. The four members
-refused, and [so did Stellar](evidence/council.txt). Four members are joining our public session in Europe now, [two of them run by friends of ours,
-outside our team](https://flyby.network/status/#councils). Until they sign with us, we sign alone. We plan to give
+**A council checks the operator.** Its members run every block again on their own servers, and refuse to sign if theirs comes out differently. On our
+public session in Europe a commit or a payout needs our signature and those of three of its four members. Two of them are ours, and
+[two are run by friends of ours, outside our team](https://flyby.network/status/#councils). In our test, with four members of our own, the operator signed a
+theft of every deposit. They refused, and [so did Stellar](evidence/council.txt). We plan to give
 the outside seats to people whom the Stellar community knows and trusts. [Run a member](https://flyby.network/docs/council/#run) with one command.
 
 ## Who it's for
@@ -157,13 +157,14 @@ Our public session's contracts, [as it names them now](live/contracts.ts):
 
 ## Trust
 
-- One operator runs a session. On the public one that's us. Without a [council](https://flyby.network/docs/council/), or with enough of our own members
-  on it, we can settle alone. The [status page](https://flyby.network/status/#councils) says who sits on it now, and which members are our own.
+- One operator runs a session. On our public ones that's us. In Europe a commit or a payout also needs three of the four members of the
+  [council](https://flyby.network/docs/council/), and two of the four are ours. In the US there is no council. The
+  [status page](https://flyby.network/status/#councils) says who sits on it now, and which members are our own.
 - Stellar checks signatures, not the work. A bad operator could commit a wrong state or pay deposits out wrongly, but never more of a
   token than was deposited with it. An app's contract on Stellar can [refuse what breaks its rules](https://flyby.network/docs/stellar/#check).
   A false result that breaks none, such as another winner, passes. Without a council, who won is the operator's word.
 - If the operator signs alone, whoever steals its key can take every deposit, unless there's [a limit for each day](https://flyby.network/docs/operator/#owner).
-  Our public session has none, [as a stranger could use it up](https://flyby.network/security/limits/#pause).
+  Our public sessions have none, [as a stranger could use it up](https://flyby.network/security/limits/#pause).
 - If it goes silent, players who saved the key file from the app can take out their tokens [about a day after asking](https://flyby.network/leave/),
   as of the results that it posts every five minutes. Our apps' contracts can take their records back about an hour after asking, as of the last commit. [Sealed
   bids](https://flyby.network/docs/templates/auction/#limits) can only once the operator is closed. [We tried it](evidence/README.md#the-way-out).
@@ -173,7 +174,10 @@ Our public session's contracts, [as it names them now](live/contracts.ts):
 
 ### Unfinished
 
-- The public session's council doesn't sign yet. Two of the four members that are joining are our own, and our session in the US has no council.
+- Two of the four members on the council of our public session in Europe are our own.
+  [What that leaves to trust](https://flyby.network/docs/council/#who). Our session in the US has no council.
+- If any two of the four are off, commits, payouts and results wait. If they stay off, [anyone can close the session for good](https://flyby.network/security/#money)
+  about a day after somebody asked for a sign of life.
 - The operator learns the quick random values first, and could [use that](https://flyby.network/security/limits/#operator). Nobody knows a
   [sealed one](https://flyby.network/docs/random/sealed/) early.
 - Bets are settled by the session's prices. On Stellar, Up or down and Tapline only refuse a record whose prices are far from the [price guard's](https://flyby.network/docs/prices/#guard).

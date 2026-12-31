@@ -33,6 +33,7 @@ The [guide](../../site/docs/templates/predict/index.html) explains the contract,
 
 - **The operator** brings the price, orders the calls, signs every withdrawal and owns the bank that bets against players. With real money that
   would be a conflict of interest. Many bets are decided by a few cents, so a small change to the price can change who wins.
+  If the session has a [council](https://flyby.network/docs/council/), enough of its members have to sign too.
 - **The end price** is the newest one when the timer comes. Anyone can end a bet once it is due, so the newest price counts for 100 ms
   only: with longer, a player could choose the moment. After that the middle of that second's lowest and highest price counts. If there
   was no price for 5 seconds, the stake goes back.

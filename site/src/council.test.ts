@@ -47,11 +47,11 @@ test("the members' words are compared with the session's clock, and a visitor he
 test("it says whom one has to trust with nobody, one, and four members", () => {
   assert.equal(text(council(1)), "The operator signs alone, and nobody checks it.");
   assert.match(text(council(2, ours)), /^1 member checks every block, and 1 has to sign with the operator\. The operator runs it itself\./);
-  assert.match(text(council(2, theirs)), /nothing is paid or committed unless at least one other got the same result/);
+  assert.match(text(council(2, theirs)), /runs none of them, so at least one other has to sign too\.$/);
   assert.match(text(council(4, ours, ours, ours, ours)), /^4 members check every block, and 3 have to sign.* runs all of them itself.* but not the operator\.$/);
   assert.match(text(council(4, ours, ours, ours, theirs)), /runs 3 of them, which is enough without the other\. It can't stop a wrong result/);
-  assert.match(text(council(5, ours, ours, ours, theirs, theirs)), /runs 3 of them, so .* at least one other/);
-  assert.match(text(council(4, theirs, theirs, theirs, theirs)), /runs none of them, so .* at least 3 others/);
+  assert.match(text(council(5, ours, ours, ours, theirs, theirs)), /runs 3 of them, so at least one other has to sign too\.$/);
+  assert.match(text(council(4, theirs, theirs, theirs, theirs)), /runs none of them, so at least 3 others have to sign too\.$/);
   const [first, ...rest] = council(4, ours, ours, ours, theirs).members;
   const some = { threshold: 4, joining: [], isOnHub: true, members: [{ ...first!, on: false }, ...rest] };
   assert.match(text(some), /^3 of the council's 4 members have to sign with the operator\. 3 of them are at work now\. By their own word, the operator runs 3/);

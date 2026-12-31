@@ -326,7 +326,7 @@ const count = (await onStellar.count({ user })).result.unwrap(); // throws what 
 - A commit may be skipped once there's a newer one. Send whole state, not differences.
 - An action runs once or not at all, and never before its record's commit. It's dropped if Stellar can't run it, your
   contract refuses it, or a later one ran first. Don't keep the only copy of a fact in one.
-- `rollback` covers records, not tokens. Deposits need the operator's signature to leave.
+- `rollback` covers records, not tokens. Deposits need the operator's signature to leave. If the session has a council, enough of its members have to sign too.
 - Users have to trust the operator, as there are no fraud proofs. Say so on your page.
 - Call it a Flyby session on your page. The public one runs Thruput's engine with our patches, on our server. Don't show 10 ms as a live figure, but how long the visitor's own last call took, and don't promise that calls sent together land in one block. The block comes with each event and read, so don't ask `/status` for it on a timer.
 - Say “saved” only once your own contract on Stellar has it. Read it there until its total has reached what the player had on screen. If the value can also go down, count the saves or rounds in the record and wait until it has reached that number. A newer save can replace one that waits, so don't wait for exactly yours. A read like the counter's `record` on Stellar gives the last committed state, and the final one after a release. To wait, use `until` from `@flyby/sdk`: `await until(3000, async () => …)` asks every three seconds until you return true, and throws after 90 seconds. Say then that it isn't confirmed yet. Leave the buttons on all the while, as the session goes on at once.
