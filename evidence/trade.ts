@@ -88,16 +88,16 @@ console.log("3. What each has more or less than before:");
 const tally = await tallied();
 console.log(`4. The book's count on the session: ${talliedBefore.trades} trades before, ${tally.trades} after, the last at $${dollars(tally.last)}`);
 const from = Date.now();
-let saved = await onStellar();
-while (!saved || saved.trades < tally.trades) {
-  if (Date.now() - from > 600_000) throw new Error("Stellar's record doesn't have the trade after 10 minutes");
+let record = await readKept(flyby, market.home);
+while (!record.commit || !record.market || record.market.trades < tally.trades) {
+  if (Date.now() - from > 600_000) throw new Error("Stellar's record doesn't have the trade after 10 minutes, or its transaction can't be found");
   await sleep(5000);
-  saved = await onStellar();
+  record = await readKept(flyby, market.home, record);
 }
-const { commit } = await readKept(flyby, market.home);
+const { commit, market: saved } = record;
 console.log(`5. Its record on Stellar, ${Math.round((Date.now() - from) / 1000)} s later: ${savedBefore?.trades ?? 0} trades before, ${saved.trades} after, the last at $${text(saved.last)}, ${text(saved.volume)} XLM since the save before
    The market holds ${text(saved.base_held)} XLM and owes ${text(saved.base_owed)} to open offers, and ${text(saved.quote_held)} and ${text(saved.quote_owed)} TESTUSD
-   https://testnet.steexp.com/tx/${commit?.tx}`);
+   https://testnet.steexp.com/tx/${commit.tx}`);
 
 const sum = price * BigInt(XLM * LOTS_PER_XLM), amount = BigInt(XLM * LOTS_PER_XLM * LOT);
 const wrong = Object.entries({

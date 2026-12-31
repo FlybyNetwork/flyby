@@ -562,11 +562,14 @@ test("exchange: friends' market makers are named as that, from when the list has
 
 test("exchange: what Stellar has is shown with its ledger and its age, which grows while Stellar doesn't answer", async (t) => {
   begin();
+  // Only there does the page know somebody who shows Stellar's transactions.
+  made.flyby.status.network = { ...made.flyby.status.network, passphrase: sdk.NETWORKS.testnet.passphrase };
   const now = t.mock.method(Date, "now", () => 1_000_000);
-  const market = { at: 950n, trades: 3n, last_at: 940n, last: 1_143_000n, base_held: 0n, base_owed: 0n, quote_held: 0n, quote_owed: 0n } as never;
+  const market = { at: 950n, trades: 3n, last_at: 940n, last: 1_143_000n, base_held: 0n, base_owed: 0n, quote_held: 0n, quote_owed: 0n } as NonNullable<stellar.Kept["market"]>;
   const asked: unknown[] = [];
   const first = { market, commit: { tx: "aa", ledger: 90, at: new Date() }, ledger: 99, at: 998_000 };
-  const answers = [undefined, first, { ...first, ledger: 103, at: 999_000 }, { ...first, ledger: 107, at: 999_000 }];
+  const next = { ...first, market: { ...market, at: 1010n }, commit: undefined, ledger: 110, at: 1_029_000 };
+  const answers = [undefined, first, { ...first, ledger: 103, at: 999_000 }, { ...first, ledger: 107, at: 999_000 }, undefined, next, { ...next, commit: { tx: "bb", ledger: 109, at: new Date() } }];
   record = async (_flyby, _home, shown) => {
     asked.push(shown);
     const [now] = answers.splice(0, 1);
@@ -576,7 +579,7 @@ test("exchange: what Stellar has is shown with its ledger and its age, which gro
   t.after(() => void (record = async () => { throw new Error("busy"); }));
   looks.length = 0;
   await open("exchange", 26);
-  const drawn: { textContent: string }[][] = [];
+  const drawn: { textContent: string; href?: string }[][] = [];
   Object.assign(element("saved"), { replaceChildren: (...items: (string | { textContent: string })[]) => {
     drawn.push(items.map((one) => (typeof one === "string" ? { textContent: one } : one)));
     element("saved").childNodes = drawn.at(-1);
@@ -597,6 +600,14 @@ test("exchange: what Stellar has is shown with its ledger and its age, which gro
   now.mock.mockImplementation(() => 1_030_000);
   for (const tick of ticks) tick();
   assert.deepEqual([parts()[1], parts()[5]], ["80 s ago", "31 s ago at ledger 107."]);
+
+  // The next save has no link until its own transaction is known.
+  const link = () => [parts()[1], drawn.at(-1)![1]!.href?.replace(/.*\//, "")];
+  assert.deepEqual(link(), ["80 s ago", "aa"]);
+  await look();
+  assert.deepEqual(link(), ["20 s ago", undefined]);
+  await look();
+  assert.deepEqual(link(), ["20 s ago", "bb"]);
 });
 
 test("exchange: a press does what its button said, also when somebody signs in or out in another tab meanwhile", async (t) => {
