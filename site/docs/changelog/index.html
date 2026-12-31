@@ -3,6 +3,35 @@
 <article>
 <h1>Changelog</h1>
 <p class="lede">Newest first. A <a href="/docs/project/#versions">version</a> has all that is below it, and its files are <a href="https://github.com/FlybyNetwork/flyby/releases">on GitHub</a>. After an update, rebuild your contracts and deploy them again.</p>
+<section id="v0-1-1">
+<h2>0.1.1</h2>
+<p>No contract of ours changed, so apps that are on a session go on as they are. If you run a session, update its gateway and start it again.</p>
+<ul>
+<li><a href="/docs/quickstart/#your-own-project"><code>npm run setup</code></a> fetches our build of the session's compiler. Where that doesn't run, or with <code>npm run setup -- --compile</code>, it builds Thruput's own, as before.</li>
+<li><a href="/docs/quickstart/#with-an-agent">A coding agent</a> can now set up the computer by itself too.</li>
+<li><code>npm run new</code> takes the new app away again if its install fails or is stopped, so the next try can use the same name.</li>
+<li>On Windows, <code>npx</code> says how to go on inside Ubuntu.</li>
+<li>In Tapline players choose how far the odds may fall after their tap: 30, 40 or 50%, or “Auto”, as before.</li>
+<li>In Budget, Stream and Sealed bids a form can't be changed while a press of its button is at work. In Budget and Stream a press goes to the budget or stream on the page, also if another tab opened a later one.</li>
+<li>In Exchange a market order's worst price stays within the 0.2% that the page states. Rounding could take it slightly past that.</li>
+<li>If a browser can't keep the player's key, because its storage is full or blocked, every app but Holdfast says so and goes on once it can. Their open pages also start over when there's a next version of the app, even if the first look for one failed.</li>
+<li>In Holdfast the arena's edge and the water no longer put you back half a second later.</li>
+<li>If a price can't be read, the gateway and our apps' programs try again for five seconds. Exchange's market maker still knows the day's losses after a restart.</li>
+<li>Hourly limits, waits and renewals hold when the computer's clock is set right. After a crash, a session's start takes a record away only if that record's block was never finished.</li>
+<li>The status page and the explorer count an app only if it names the session they show.</li>
+<li>Each page's <code>licenses.txt</code> now names the licence of xBull's connector, the AGPL 3.0, and links its source.</li>
+</ul>
+<p>What affects your code:</p>
+<ul>
+<li>Requests to the <a href="/docs/reference/http/#faucet">faucet</a> for more than 6 tokens now get at most half of what one address may have at once, and half as much over each day. <code>flyby.faucet(address)</code> without a number asks for 20, so it counts as one of those: if your page calls it that way for its players, about half as many get in from one address as before. Pass 6 for each player: <code>flyby.faucet(address, undefined, 6)</code>.</li>
+<li><code>flyby.allowKey</code> no longer fails at once if the session doesn't list its newest block yet. It asks again for two seconds. To get this, build your page again with the new SDK.</li>
+<li><code>initialize</code> in <code>deploy.ts</code> also gets <code>keys</code>, the address of <a href="/docs/keys/#own-account">the contract that knows which Stellar account a key acts for</a>.</li>
+<li><code>npm run dev</code> and <code>deploy.ts</code> ask the faucet only for what a setup lacks. If the gift for your contract is refused, the setup says so and goes on.</li>
+<li><code>node deploy.ts --go-on</code> asks again which session has the app after it waited for another setup, and fails if that isn't this one.</li>
+<li><code>GET /status</code> has <code>keepHours</code> if the session <a href="/docs/operator/#old-blocks">lets old blocks go</a>. It then leaves <code>hoursLeft</code> out, as the disk gets that room back.</li>
+<li><a href="/docs/operator/#room"><code>live/room.sh</code></a> tells no days for a session with <code>--keep-hours</code>. It goes by what is free there, and says <code>now</code> under 30&nbsp;GB. For a gateway from before 0.1.1, put <code>KEEP_HOURS=24</code>, or as many hours as it keeps, in front.</li>
+</ul>
+</section>
 <section id="v0-1-0">
 <h2>0.1.0</h2>
 <p>The first version with a number. It's a testnet prototype that nobody has audited.</p>
