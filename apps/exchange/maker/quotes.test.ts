@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
-import { close, DEFAULTS, edgeAt, type Funds, quotes, result, scarce, STOCK, worth } from "./quotes.ts";
-import { LOT } from "../src/market.ts";
+import { close, DEFAULTS, edgeAt, type Funds, level, type Offer, quotes, result, scarce, STOCK, worth } from "./quotes.ts";
+import { LEAST, LOT } from "../src/market.ts";
 
 const PRICE = 11_360;
 const even: Funds = { base: 1_000_000, quote: 1_000_000 * PRICE };
@@ -96,6 +96,66 @@ test("trading one way brings a refill before that side of the book goes empty", 
   }
   const full = { base: Number(STOCK.base) / LOT, quote: Number(STOCK.quote) };
   assert.deepEqual(scarce(PRICE, full, DEFAULTS, STOCK), { base: false, quote: false });
+});
+
+/** What the contract holds for them: dollars for the bids, lots for the asks. */
+const locked = (offers: Offer[]) => [true, false].map((buy) => offers.reduce((sum, o) => (o.buy === buy ? sum + (buy ? o.price : 1) * o.lots : sum), 0));
+
+/** The same numbers each time. */
+const randoms = (seed = 7) => () => (seed = (seed * 48_271) % 2_147_483_647) / 2_147_483_647;
+
+test("while nobody trades, moved offers hold what the last ones did, within every limit", () => {
+  const stock = { base: Number(STOCK.base) / LOT, quote: Number(STOCK.quote) };
+  // Even, as it starts, at the most it may hold of one, next to nothing, and offers of about the least the book takes.
+  for (const at of [0.0005, 0.0015]) for (const [funds, start, least] of [[even, PRICE, 0.9], [stock, PRICE, 0.9], [stock, 25_000, 0.9], [stock, 40_000, 0.9], [{ base: 5_000_000, quote: 5_000_000 * 100_000 }, 100_000, 0.9], [{ base: 1_600_000, quote: 420_000 * PRICE }, PRICE, 0], [{ base: 420_000, quote: 1_600_000 * 25_000 }, 25_000, 0], [{ base: 9000, quote: 9000 * PRICE }, PRICE, 0], [{ base: 6500, quote: 6500 * PRICE }, PRICE, 0]] as [Funds, number, number][]) {
+    const random = randoms();
+    let price = start, open = quotes(price, 0, funds, DEFAULTS), same = 0;
+    for (let i = 0; i < 1000; i++) {
+      price *= 1 + (random() - 0.5) * 0.0008;
+      const wanted = quotes(price, price * at * random(), funds, DEFAULTS), next = level(wanted, open, price, funds, DEFAULTS);
+      assert.deepEqual(next.map((o) => [o.buy, o.price]), wanted.map((o) => [o.buy, o.price]), "no price changes");
+      const [before, after, plain] = [open, next, wanted].map(locked) as [number[], number[], number[]];
+      for (const side of [0, 1]) assert.ok(after[side] === before[side] || after[side] === plain[side]);
+      assert.ok(after[0]! <= funds.quote && after[1]! <= funds.base, "it has what it offers");
+      assert.ok(next.every((o, i) => Math.abs(o.lots - wanted[i]!.lots) <= wanted[i]!.lots / 50));
+      assert.ok(next.every((o) => o.lots >= LEAST), "the book takes them all");
+      const all = worth(funds, price);
+      const [bought, sold] = [true, false].map((buy) => next.reduce((sum, o) => (o.buy === buy ? sum + o.lots : sum), 0)) as [number, number];
+      assert.ok(bought * price <= funds.quote * DEFAULTS.use * (1 + 1e-9) && sold <= funds.base * DEFAULTS.use, "no more than the part it may offer");
+      if (bought) assert.ok((funds.base + bought) * price <= all * DEFAULTS.most * (1 + 1e-9));
+      const income = next.reduce((sum, o) => (o.buy ? sum : sum + o.price * o.lots), 0);
+      if (sold) assert.ok(funds.quote + income <= all * DEFAULTS.most * (1 + 1e-9));
+      if (String(after) === String(before)) same++;
+      open = next;
+    }
+    // When the price moves faster, its offers move further out, and fewer amounts fit.
+    assert.ok(same >= 1000 * (least - (at > 0.001 ? 0.1 : 0)), `${same} of 1000 at ${start}, ${at}`);
+  }
+});
+
+test("with two levels hardly any bids keep their sum, and with three at $1 about four moves in five do", () => {
+  const kept = (levels: number) => {
+    const random = randoms(), settings = { ...DEFAULTS, levels }, funds = { base: 5_000_000, quote: 5_000_000 * LOT };
+    let price = LOT, open = quotes(price, 0, funds, settings), same = 0;
+    for (let i = 0; i < 1000; i++) {
+      price *= 1 + (random() - 0.5) * 0.0008;
+      const next = level(quotes(price, price * 0.0005 * random(), funds, settings), open, price, funds, settings);
+      if (locked(next)[0] === locked(open)[0]) same++;
+      open = next;
+    }
+    return same;
+  };
+  assert.ok(kept(1) < 20 && kept(2) < 20);
+  assert.ok(kept(3) > 750 && kept(3) < 900, `${kept(3)} of 1000`);
+});
+
+test("offers that hold much less than they should are made as wanted, and so is a side that is empty", () => {
+  const wanted = quotes(PRICE, 0, even, DEFAULTS);
+  const cut = (part: number) => wanted.map((o) => ({ ...o, lots: Math.floor(o.lots * part) }));
+  assert.deepEqual(level(wanted, cut(0.8), PRICE, even, DEFAULTS), wanted);
+  assert.deepEqual(level(wanted, [], PRICE, even, DEFAULTS), wanted);
+  assert.deepEqual(level([], wanted, PRICE, even, DEFAULTS), []);
+  assert.deepEqual(level(wanted, wanted.filter((o) => o.buy), PRICE, even, DEFAULTS), wanted);
 });
 
 test("no price and no funds mean no offers", () => {

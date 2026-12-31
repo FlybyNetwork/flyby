@@ -111,6 +111,7 @@
             <li>It offers eight prices on each side, with larger amounts further from the middle. When the price moves fast, it moves them all further out.</li>
             <li>Its offers end after ten seconds unless it makes them again.</li>
             <li>It stops for the day once its trades have lost 5% of its funds, at the price it sees. When that price jumps by 2%, it takes its offers away for a minute.</li>
+            <li>It trades with test money only: XLM from Stellar's test faucet and TESTUSD from ours. When either runs low it fetches more, and the 5% are then of all it has after that.</li>
             <li>The trading page shows how much of the book and the trades is its own.</li>
           </ul>
           <p>The same program can quote on this book for you, with test money it fetches itself. In a copy of Flyby's repository, after <code>npm install</code>:</p>

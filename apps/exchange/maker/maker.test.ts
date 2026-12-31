@@ -20,6 +20,8 @@ let puts = 0;
 let full = false;
 /** What happens each time the maker looks at its offers. */
 let looked = () => {};
+/** What happens just before its next offers are in the book. */
+let landing = () => {};
 const locks = (o: Order) => (o.buy ? ([DOLLAR, o.price * o.lots] as const) : ([XLM, o.lots * BigInt(LOT)] as const));
 
 /** Bids of others. An offer at their price or below takes them whole. */
@@ -46,6 +48,7 @@ const price = () => ({ price: priced, at: BigInt(pricedAt()) * 1_000_000n, fast:
 const sdk = await import("@flyby/sdk");
 mock.module("@flyby/sdk", {
   namedExports: { ...sdk, lasting: async () => {}, run: async (_: unknown, orders: Omit<Order, "id">[]) => {
+    if (orders.length) landing();
     const receipt = Object.assign(replace(orders), { blockHeight: height });
     if (!orders.length && !isStill) height++;
     return { receipt };
@@ -528,6 +531,45 @@ function afresh() {
   trades = [];
   delete (saved as { day?: unknown }).day;
 }
+
+test("new offers hold what the last ones did, until somebody trades with it", async (t) => {
+  afresh();
+  t.after(() => (priced = 40_000_000n));
+  await start(t);
+  const sums = () => [true, false].map((buy) => side(buy).reduce((sum, o) => sum + locks(o)[1], 0n));
+  /** A little higher, until all its offers are at that. */
+  const move = async () => {
+    const [before, last] = [puts, open];
+    priced += 40_000n;
+    await until("offers at the new price", () => puts > before && open.length === 16 && open[0]!.price > last[0]!.price);
+  };
+  await until("offers", () => open.length === 16);
+  const first = sums();
+  await move();
+  assert.deepEqual(sums(), first);
+  // Too few lots to make new offers for them alone.
+  const best = side(false)[0]!;
+  best.lots -= 100n;
+  balances[DOLLAR]! += 100n * best.price;
+  const left = sums();
+  await move();
+  assert.notEqual(sums()[1], left[1]);
+  assert.notEqual(sums()[1], first[1]);
+  const after = sums();
+  await move();
+  assert.deepEqual(sums(), after);
+  // Somebody trades while its next offers are on the way, which hold the same once more. Those after them don't.
+  landing = () => {
+    landing = () => {};
+    const ask = side(false)[0]!;
+    ask.lots -= 100n;
+    balances[DOLLAR]! += 100n * ask.price;
+  };
+  await move();
+  assert.deepEqual(sums(), after);
+  await move();
+  assert.notEqual(sums()[1], after[1]);
+});
 
 test("it says when others leave its offers no room, and quotes again when there is some", async (t) => {
   afresh();

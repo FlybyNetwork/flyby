@@ -57,11 +57,18 @@ export const worth = ({ base, quote }: Funds, price: number) => base * price + q
 export const edgeAt = (price: number, move: number, { edge, caution }: Settings) =>
   Math.max(edge, (caution * move) / price);
 
+/** The most that a side may offer, at the price now. */
+function budget(buy: boolean, price: number, funds: Funds, { use, most }: Settings) {
+  const total = worth(funds, price);
+  const held = (funds.base * price) / total;
+  const have = buy ? 1 - held : held;
+  return Math.min(have * use, most - (1 - have)) * total;
+}
+
 /** Offers around the fair price, moved against whichever token it has too much of. */
 export function quotes(price: number, move: number, funds: Funds, settings: Settings): Offer[] {
   const total = worth(funds, price);
   if (!(price > 0) || !(total > 0)) return [];
-  const { use, most } = settings;
   const shape = SHAPE.slice(0, settings.levels);
   const parts = shape.reduce((sum, [, size]) => sum + size, 0);
   const edge = edgeAt(price, move, settings);
@@ -69,8 +76,8 @@ export function quotes(price: number, move: number, funds: Funds, settings: Sett
   const centre = price * (1 - (2 * held - 1) * edge);
   const offers: Offer[] = [];
   for (const buy of [true, false]) {
-    const have = buy ? 1 - held : held;
-    const budget = Math.min(have * use, most - (1 - have)) * total;
+    // A little less, so that `level` has room when the price moves.
+    const all = budget(buy, price, funds, settings) * 0.995;
     let last = buy ? Number.POSITIVE_INFINITY : 0;
     for (const [far, size] of shape) {
       // Rounded away from the centre, and never two offers at one price.
@@ -78,11 +85,56 @@ export function quotes(price: number, move: number, funds: Funds, settings: Sett
         ? Math.min(Math.floor(centre * (1 - edge * far)), last - 1)
         : Math.max(Math.ceil(centre * (1 + edge * far)), last + 1);
       last = at;
-      const lots = Math.floor((budget * size) / parts / Math.max(at, price));
+      const lots = Math.floor((all * size) / parts / Math.max(at, price));
       if (at >= 1 && lots >= LEAST) offers.push({ buy, price: at, lots });
     }
   }
   return offers;
+}
+
+/** What the contract holds for a side: the dollars of the bids, the lots of the asks. */
+const locked = (side: Offer[]) => side.reduce((sum, o) => sum + (o.buy ? o.price : 1) * o.lots, 0);
+
+/** The wanted offers with slightly other amounts, so that each side comes to just what its offers in the book hold. The contract then
+ * moves no tokens, and of the calls that wait the engine takes the one that is done first. A side that can't, or would offer more
+ * than it may, stays as wanted. */
+export function level(wanted: Offer[], open: Offer[], price: number, funds: Funds, settings: Settings): Offer[] {
+  return [true, false].flatMap((buy) => {
+    const side = wanted.filter((o) => o.buy === buy);
+    const goal = locked(open.filter((o) => o.buy === buy));
+    const near = side.map((o) => ({ ...o, lots: Math.floor(o.lots * (goal / locked(side))) }));
+    const most = budget(buy, price, funds, settings);
+    for (const add of shares(near, goal - locked(near))) {
+      const next = near.map((o, i) => ({ ...o, lots: o.lots + (add[side.length - 1 - i] ?? 0) }));
+      const isFit = locked(next) === goal && next.every((o, i) => o.lots >= LEAST && Math.abs(o.lots - side[i]!.lots) <= side[i]!.lots / 50);
+      if (isFit && next.reduce((sum, o) => sum + o.lots * Math.max(o.price, price), 0) <= most) return next;
+    }
+    return side;
+  });
+}
+
+/** 0, 1, -1, 2, -2 and so on, up to 100. */
+const STEPS = Array.from({ length: 201 }, (_, n) => (n % 2 ? (n + 1) / 2 : 0 - n / 2));
+
+/** Ways to come to `due` more: the lots to add to each offer of a side, the largest first. */
+function* shares(side: Offer[], due: number): Generator<number[]> {
+  const [first, second, ...others] = side.toReversed();
+  if (!first?.buy) return yield [due];
+  if (!second) return;
+  const gap = second.price - first.price;
+  for (const more of STEPS.slice(0, 5)) {
+    // Prices with a common divisor don't come to every sum, so the third offer can be any of the others.
+    for (const [i, third] of others.entries()) {
+      for (const c of STEPS) {
+        const rest = due - c * third.price;
+        // So many lots for the first two together. Each that is the second's and not the first's adds the gap between their prices.
+        const both = Math.round(rest / first.price) + more;
+        const b = (rest - both * first.price) / gap;
+        // Far more than `level` takes isn't worth a look.
+        if (Number.isInteger(b) && Math.abs(b) <= second.lots / 25 && Math.abs(both - b) <= first.lots / 25) yield Object.assign(Array(side.length).fill(0), { 0: both - b, 1: b, [i + 2]: c });
+      }
+    }
+  }
 }
 
 /** Whether what is in the book is still close enough to what should be. Offers far out may be off by more, or a small change

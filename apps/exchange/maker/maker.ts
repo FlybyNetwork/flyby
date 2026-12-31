@@ -14,7 +14,7 @@ import { answers } from "../src/book.ts";
 import { Exchange, exchange } from "../src/exchange.ts";
 import { FEED, fromFeed, LEAST, LOT } from "../src/market.ts";
 import { makeHome, startSaver, stellarOf, WASM } from "./saver.ts";
-import { close, edgeAt, type Funds, type Offer, quotes, result, scarce, type Settings, type Trade, worth } from "./quotes.ts";
+import { close, edgeAt, type Funds, level, type Offer, quotes, result, scarce, type Settings, type Trade, worth } from "./quotes.ts";
 
 const CODE = new URL("../../../contracts/engine/exchange.rv32a", import.meta.url);
 /** A price older than this is not one to trade at. */
@@ -180,6 +180,11 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
     if (saved.day) saved.day.whole = undefined;
     if (isEmptyNoted) store();
   }
+
+  /** What it placed last, and all it had then. Once either is another, somebody traded with it, maybe while its call was on the way, or the
+   * book had no room for all of its offers. */
+  let placed = "";
+  const amounts = (list: Offer[], funds: Funds) => JSON.stringify([list.map(({ buy, price, lots }) => [buy, price, lots]), Math.round(funds.base * LOT), funds.quote]);
 
   /** Says how many of the new offers found no room. */
   async function put(wanted: Offer[], until = 0) {
@@ -422,7 +427,12 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
     const second = Number(latest.at / 1_000_000_000n);
     const last = open.every((o) => o.until - second > LASTS / 2);
     const same = last && close(open, wanted, price, edgeAt(price, move, settings));
-    const out = same ? 0 : await put(wanted, second + LASTS);
+    let out = 0;
+    if (!same) {
+      const next = amounts(open, funds) === placed ? level(wanted, open, price, funds, settings) : wanted;
+      out = await put(next, second + LASTS);
+      placed = amounts(next, funds);
+    }
     if (out) now("no room in the book", { offers: out });
     else now("quoting", { price });
   }

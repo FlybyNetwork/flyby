@@ -17,7 +17,7 @@ const cases = (path: string): Case[] => text(path).split("\n== ").slice(1).filte
     ms: Number(/the disk took ([\d.]+) ms/.exec(one)?.[1]),
   }));
 });
-const [rates, long, shares] = ["rate", "long", "share"].map((name) => cases(`evidence/book-${name}.txt`)) as [Case[], Case[], Case[]];
+const [rates, long, shares, rules] = ["rate", "long", "share", "rule"].map((name) => cases(`evidence/book-${name}.txt`)) as [Case[], Case[], Case[], Case[]];
 const some = (of: Case[], name: RegExp, where = "") => {
   const found = of.filter((one) => one.where.includes(where) && name.test(one.name));
   assert.ok(found.length > 1, `${name} ${where}`);
@@ -44,6 +44,11 @@ const [one, none, two] = [/with 16 offers and one/, /the same 16 offers/, /with 
 /** The maker with 16 offers that move both tokens, beside the ten: the same case is in all three outputs. */
 const same = [...some(rates, beside), ...some(shares, /with 16 offers and both/)];
 const both = range([...same, ...some(long, beside)].map((it) => it.share || (100 * it.maker) / it.all));
+const rule = (name: RegExp) => {
+  const calls = (where: string) => range(some(rules, name, where).map((it) => it.maker));
+  return { all: range(some(rules, name, "disk").map((it) => it.all)), disk: calls("disk"), memory: calls("memory"), share: range(some(rules, name).map((it) => it.share)) };
+};
+const kept = rule(/with both sums kept/), asWanted = rule(/as it wants/);
 const memory = same.filter((it) => it.where === "memory");
 const line = (path: string, holds: string) => text(path).split("\n").find((it) => it.includes(holds))!;
 const flat = (path: string) => text(path).replace(/\s+/g, " ").replace(/\]\([^)]*\)|\[|<[^>]+>/g, "");
@@ -75,7 +80,8 @@ test("what the list of the evidence says of ten makers is what was recorded", ()
 });
 
 test("each figure about calls that change the book is the recorded one", () => {
-  const mixed = (calls = "") => `With 10 people who each moved an offer without a pause, ${quick.all} ${calls}ran a second, ${onDisk} of them the maker's. When the PC's disk was slower, ${slow.all} ran in all`;
+  const mixed = (calls = "") => `With 10 people who each moved an offer without a pause, ${quick.all} ${calls}ran a second, ${onDisk} of them the maker's, whose every call moved tokens. When the PC's disk was slower, ${slow.all} ran in all`;
+  const ours = `Our market maker's calls usually move no tokens. While the disk got slower, it got ${kept.disk} a second, of ${kept.all} in all`;
   const [, offers] = /^A maker with (\d+) offers/m.exec(text("evidence/book-rate.txt"))!, [, looks] = /pollingIntervalMs = (\d+)/.exec(text("sdk/src/engine.ts"))!;
   const limits = text("evidence/engine-limits.txt"), [, atOnce, aSecond] = /^(\d+) calls at once that write one record: (\d+) a second/m.exec(limits)!, [, ran] = /SDK gives them, (\d+) ran/.exec(limits)!;
   const equal = range([...text("evidence/book-share.txt").matchAll(/equal share is ([\d.]+)%/g)].map(([, n]) => Number(n)));
@@ -83,16 +89,16 @@ test("each figure about calls that change the book is the recorded one", () => {
   const beside10 = [...text("evidence/book-rate.txt").matchAll(/^== run \d, disk,[^]*?^The maker beside 10 people.*\n([^]*?)^== run/gm)].map(([, said]) => [...said!.matchAll(/took (\d+) ms at the median/g)].map(([, n]) => Number(n)));
   const waits = (which: number) => beside10.map((it) => it[which]!);
   const said: [where: string, words: string, sentences: string[]][] = [
-    ["README.md", flat("README.md"), [`one maker alone got ${rate(alone, "disk")} such calls a second on a quick disk. ${mixed()}. On the quick disk a call took ${range(waits(0))} ms at the median, and ${range(waits(1))} ms for the maker.`]],
+    ["README.md", flat("README.md"), [`one maker alone got ${rate(alone, "disk")} such calls a second on a quick disk. ${mixed()}. On the quick disk a call took ${range(waits(0))} ms at the median, and ${range(waits(1))} ms for the maker. ${ours}.`]],
     ["Exchange's README", flat("apps/exchange/README.md"), [
-      `one maker alone got ${rate(alone, "disk")} calls a second on a quick disk, each with all ${offers} offers. ${mixed()}.`, `placed the same offers again got ${none} of 100 calls`,
+      `one maker alone got ${rate(alone, "disk")} calls a second on a quick disk, each with all ${offers} offers. ${mixed()}. ${ours}.`, `placed the same offers again got ${none} of 100 calls`,
     ]],
     ["Limits", flat("site/docs/reference/limits/index.html"), [
-      `one maker alone changed Exchange's book ${rate(alone, "disk")} times a second on a quick disk. ${mixed("calls ")}, as`,
+      `one maker alone changed Exchange's book ${rate(alone, "disk")} times a second on a quick disk. ${mixed("calls ")}, as the engine waits for the disk with each block. ${ours}.`,
       `When ${atOnce} came at once, about ${aSecond} a second ran`, `${ran} of ${atOnce} got a turn`, `gives a call ${Number(blocksIn(300n, GAP_MS)).toLocaleString("en")} blocks`,
     ]],
     ["Exchange's page", flat("site/use/exchange/index.html"), [
-      `one maker alone got ${rate(alone, "disk")} such calls a second on a quick disk. ${mixed()}`,
+      `one maker alone got ${rate(alone, "disk")} such calls a second on a quick disk. ${mixed()}. ${ours}`,
       `a maker with 16 offers got ${none} of 100 calls when it placed the same offers again, which moves no tokens. It got ${both} when its calls moved both tokens.`,
     ]],
     ["evidence, book-rate", line("evidence/README.md", "(book-rate.txt)"), [
@@ -106,6 +112,9 @@ test("each figure about calls that change the book is the recorded one", () => {
     ]],
     ["evidence, book-share", line("evidence/README.md", "(book-share.txt)"), [
       `${none} of 100 calls are a maker's if it places the same 16 offers again`, `it's ${one} if they move one, and ${both} if they move both`, `An equal share is ${equal}.`, `instead of 16 it gets ${two}`,
+    ]],
+    ["evidence, book-rule", line("evidence/README.md", "(book-rule.txt)"), [
+      `it gets ${kept.disk} calls a second beside those ten people, and ${asWanted.disk} without that rule. In memory it's ${kept.memory}, and ${asWanted.memory} without. That is ${kept.share} of 100 calls, and ${asWanted.share} without`,
     ]],
   ];
   for (const [where, words, sentences] of said) for (const sentence of sentences) assert.ok(words.includes(sentence), `${where}: ${sentence}`);

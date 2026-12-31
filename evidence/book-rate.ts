@@ -3,12 +3,14 @@
 // sends a call again that lost its turn, as the SDK's `run` does. The calls go straight to the engine, with no gateway or network between.
 // The maker's offers are made by our market maker's own rule, for a price that goes up and down by 0.04%.
 // The engine waits until its folder has each block, so it matters where that is. TMPDIR names the place, and the output says it.
-// Usage: FLYBY_ENGINE=<folder of the engine> node evidence/book-rate.ts [seconds] [port] [share | makers | long | trimmed | disk]
+// Usage: FLYBY_ENGINE=<folder of the engine> node evidence/book-rate.ts [seconds] [port] [share | makers | rule | long | trimmed | disk]
 // With the word share it measures only which part of the calls the maker gets beside 10 people: with 2 to 16 offers in each call, with
 // 16 whose amounts change so that a call moves both tokens or one, and with the same 16 again, which moves none. Each case comes twice, in
 // this order and back.
 // With the word makers there are ten of them, and each moves its offers four times a second, to the price of that moment: first one offer on each
 // side, then three, the most for which a side of the book has room. One that has no answer yet when its next move is due leaves that one out.
+// With the word rule the maker has a new price in each call, and places what our market maker would: once what it wants for that price, and once
+// with the amounts changed so that both sums stay, which moves no token. Both come twice, in this order and back.
 // With the word long it measures only the maker beside 10 people, and says every 10 s how it goes, and what the engine and the disk did.
 // With trimmed it does the same while old blocks go after three minutes, as a session lets them go after hours or days.
 // With disk there is no engine: it appends 4 KiB to a file, waits until the disk has it, and says every 10 s how long that took.
@@ -32,7 +34,7 @@ import { type ContractAddress, Ed25519Signer, toBase58 } from "@thruputchain/cli
 import { answers } from "../apps/exchange/src/book.ts";
 import { Exchange } from "../apps/exchange/src/exchange.ts";
 import { LEAST, LOT } from "../apps/exchange/src/market.ts";
-import { DEFAULTS, quotes as quoted } from "../apps/exchange/maker/quotes.ts";
+import { DEFAULTS, level, type Offer, quotes as quoted } from "../apps/exchange/maker/quotes.ts";
 import { engineCode } from "../gateway/src/artifacts.ts";
 import { findEngine } from "../gateway/src/install.ts";
 import { startNewest } from "../gateway/src/newest.ts";
@@ -40,8 +42,8 @@ import { startNode } from "../gateway/src/node.ts";
 import { GAP_MS } from "../gateway/src/pace.ts";
 
 const [SECONDS = 20, PORT = 9940] = process.argv.slice(2, 4).map(Number);
-const only = process.argv[4], isShare = only === "share";
-assert(SECONDS > 0 && PORT > 0 && [undefined, "share", "makers", "long", "trimmed", "disk"].includes(only), "Usage: node evidence/book-rate.ts [seconds] [port] [share | makers | long | trimmed | disk]");
+const only = process.argv[4];
+assert(SECONDS > 0 && PORT > 0 && [undefined, "share", "makers", "rule", "long", "trimmed", "disk"].includes(only), "Usage: node evidence/book-rate.ts [seconds] [port] [share | makers | rule | long | trimmed | disk]");
 /** What a lot costs, in the dollar's smallest unit: $0.25 for one XLM. */
 const PRICE = 25_000;
 const OFFERS = 16;
@@ -129,32 +131,38 @@ try {
     return receipt;
   };
   type Offers = ReturnType<typeof offer>[];
-  /** Replaces all of an account's offers in each call, by one ladder and the other in turn. The contract moves tokens
-   * only where a side's sum changes. */
-  const moves = (wallet: Wallet, ladders: [Offers, Offers]): Caller => async (add, isOver) => {
+  /** One ladder and the other in turn. */
+  const inTurn = (...ladders: [Offers, Offers]) => {
+    let by = 1;
+    return () => ladders[(by = 1 - by)]!;
+  };
+  /** Replaces all of an account's offers in each call. The contract moves tokens only where a side's sum changes. */
+  const moves = (wallet: Wallet, next: () => Offers): Caller => async (add, isOver) => {
     const put = (orders: Offers) => run(wallet, place.invocation(book, gas(), { orders, replace: true }), place);
-    let receipt: Awaited<ReturnType<typeof timed>>;
-    for (let by = 0; !isOver(); by = 1 - by) {
-      const ladder = ladders[by]!;
+    let receipt: Awaited<ReturnType<typeof timed>>, ladder: Offers = [];
+    while (!isOver()) {
+      ladder = next();
       receipt = await timed(add, wallet === maker, () => put(ladder));
       const placed = receipt && answers(receipt);
       assert(!placed || (placed.length === ladder.length && placed.every(({ open }, i) => open === ladder[i]!.lots)));
     }
     const { value, stateBlockHeight } = await orders.view({ client, address: book, args: { owner: wallet.account.address } });
     // A view can be from before the call.
-    assert(!receipt || stateBlockHeight < receipt.blockHeight || value.bids.length + value.asks.length === ladders[0].length);
+    assert(!receipt || stateBlockHeight < receipt.blockHeight || value.bids.length + value.asks.length === ladder.length);
     await put([]);
   };
+  const placed = (offers: Offer[]) => offers.map((o) => ({ buy: o.buy, price: BigInt(o.price), lots: BigInt(o.lots), rest: true, until: 0n }));
+  const sums = (offers: Offers) => [true, false].map((buy) => offers.reduce((sum, o) => sum + (o.buy === buy ? (buy ? o.price : 1n) * o.lots : 0n), 0n));
   const quotes = (offers = OFFERS, tokens = 2) => {
-    const ladder = (price: number, base = FUNDS.base) => quoted(price, 0, { ...FUNDS, base }, { ...DEFAULTS, levels: offers / 2 }).map((o) => ({ buy: o.buy, price: BigInt(o.price), lots: BigInt(o.lots), rest: true, until: 0n }));
+    const ladder = (price: number, base = FUNDS.base) => placed(quoted(price, 0, { ...FUNDS, base }, { ...DEFAULTS, levels: offers / 2 }));
     const one = ladder(PRICE), next = ladder(PRICE * 1.0004, FUNDS.base + 1000);
     // To move one token the asks keep their amounts at the new prices. To move none the same offers are placed anew.
     const other = tokens === 2 ? next : tokens === 1 ? next.map((o, i) => (o.buy ? o : { ...o, lots: one[i]!.lots })) : one;
-    const [before, after] = [one, other].map((all) => [true, false].map((buy) => all.reduce((sum, o) => sum + (o.buy === buy ? (buy ? o.price : 1n) * o.lots : 0n), 0n)));
+    const [before, after] = [one, other].map(sums);
     assert(one.length === offers && other.length === offers && before!.filter((sum, i) => sum !== after![i]).length === tokens);
-    return moves(maker, [one, other]);
+    return moves(maker, inTurn(one, other));
   };
-  const person = (wallet: Wallet, i: number) => moves(wallet, [[offer(i % 2 === 0, 20 + i, 500n)], [offer(i % 2 === 0, 30 + i, 501n)]]);
+  const person = (wallet: Wallet, i: number) => moves(wallet, inTurn([offer(i % 2 === 0, 20 + i, 500n)], [offer(i % 2 === 0, 30 + i, 501n)]));
 
   async function measure(what: string, callers: Caller[], offers = OFFERS, all: Sent[] = []) {
     const first = await height(), end = performance.now() + SECONDS * 1000, before = performance.eventLoopUtilization(), was = disk();
@@ -179,7 +187,7 @@ try {
     if (flushes) console.log(`  the disk took ${(flushMs / flushes).toFixed(1)} ms for a flush, and made ${(flushes / made).toFixed(1)} for each block`);
     const own = all.filter((one) => one.isMaker), ownInTime = inTime.filter((one) => one.isMaker).length;
     if (own.length) console.log(`  the maker: ${(ownInTime / SECONDS).toFixed(1)} calls a second, ${a(ownInTime * offers)} offers placed a second; a call took ${took(own)}`);
-    if (!isShare) return;
+    if (only !== "share" && only !== "rule") return;
     const gas = (some: Sent[]) => {
       const used = some.flatMap((one) => one.gas ?? []).sort((a, b) => Number(a - b));
       return Number(used[Math.floor(used.length / 2)]).toLocaleString("en");
@@ -197,10 +205,10 @@ try {
         const at = first + n * EVERY;
         await sleep(Math.max(0, at - performance.now()));
         late.push(performance.now() - at);
-        const price = PRICE * (1 + Math.random() * 0.0004), orders = quoted(price, 0, FUNDS, { ...DEFAULTS, levels }).map((o) => ({ buy: o.buy, price: BigInt(o.price), lots: BigInt(o.lots), rest: true, until: 0n }));
+        const price = PRICE * (1 + Math.random() * 0.0004), orders = placed(quoted(price, 0, FUNDS, { ...DEFAULTS, levels }));
         await run(wallet, place.invocation(book, gas(), { orders, replace: true }), place).then(({ receipt }) => {
-          const placed = answers(receipt);
-          assert(placed.length === levels * 2 && placed.every(({ open }, k) => open === orders[k]!.lots));
+          const got = answers(receipt);
+          assert(got.length === levels * 2 && got.every(({ open }, k) => open === orders[k]!.lots));
           waits.push(performance.now() - at);
         }, (e: Error) => refused.push(`${e.name}: ${e.message}`));
       }
@@ -274,13 +282,27 @@ try {
   while (writes.length < 200) writes.push(await writeMs());
   console.log(`The engine waits after each block until its folder has it. That is ${dir}, ${statfsSync(dir).type === TMPFS ? "in memory" : "on a disk"}, where a write of 4 KiB took ${writes.sort((a, b) => a - b)[100]!.toFixed(2)} ms`);
   const ten = people.slice(0, 10).map(person);
-  if (isShare) {
+  if (only === "share") {
     const cases = [[2, 2], [4, 2], [8, 2], [16, 2], [16, 1], [16, 0]] as const;
     for (const [offers, tokens] of [...cases, ...cases.toReversed()]) {
       await measure(`The maker beside 10 people, ${tokens ? `with ${offers} offers and ${tokens === 2 ? "both tokens" : "one token"} moved in each call` : `placing the same ${offers} offers again, which moves no token`}`, [quotes(offers, tokens), ...ten], offers);
     }
   } else if (only === "makers") {
     for (const levels of [1, 3, 3, 1]) await tenMakers(levels);
+  } else if (only === "rule") {
+    for (const isKept of [false, true, true, false]) {
+      let open: Offer[] = [], calls = 0, same = 0;
+      // Within 0.04%, so that it never trades with the people.
+      const next = () => {
+        const price = PRICE * (1 + Math.random() * 0.0004), wanted = quoted(price, 0, FUNDS, DEFAULTS), last = open;
+        open = isKept && last.length ? level(wanted, last, price, FUNDS, DEFAULTS) : wanted;
+        calls++;
+        if (String(sums(placed(open))) === String(sums(placed(last)))) same++;
+        return placed(open);
+      };
+      await measure(`The maker beside 10 people, at a new price in each call, ${isKept ? "with both sums kept" : "as it wants"}`, [moves(maker, next), ...ten]);
+      console.log(`  ${same} of its ${calls} calls kept both sums`);
+    }
   } else if (only) {
     // The session itself, which would first put these blocks elsewhere, isn't here.
     const newest = only === "trimmed" && startNewest({

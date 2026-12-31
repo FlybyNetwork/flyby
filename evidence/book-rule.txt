@@ -1,0 +1,89 @@
+What our market maker's rule for its amounts does for its share of the calls, by evidence/book-rate.ts, 31 December 2026.
+
+A PC with an AMD Ryzen 7 9850X3D, Linux under WSL2: a container of node:24-trixie with 4 of its 16 threads, on 2 cores, and 8 GB of memory.
+Node is 24.24.0, and nothing else of ours was running. The contract is contracts/engine/exchange.rv32a, SHA-256
+67925ce885c9ccac7418da02e242a8dc47729ac9016d18dc46fb4f6a7f7226ee. The engine is our own build of Thruput's with our patches, flyby.3,
+and not Thruput's release. The calls go straight to the engine, and everyone waits for the answer before the next call.
+
+Exchange holds the dollars of an account's bids, price times amount, and the coins of its asks. A call that doesn't trade moves a token only
+if one of these two sums changes. Our maker now chooses the amounts of its new offers so that both sums stay, where that changes no amount by
+more than 2%. Here it has a new price for each call, which goes up and down by 0.04%, and replaces all 16 of its offers. Beside it 10 people
+each move one offer, without a pause. In the cases "as it wants" it places the amounts that it would without the rule. Nobody trades.
+
+Two runs of `node evidence/book-rate.ts 75 9940 rule` at commit fcde7a939, the first with the engine's folder on the PC's disk, the second in
+memory. Each case comes twice, in one order and back. The disk got slower during the first run: a flush took 1.9 ms in the first case, 2.3 in
+the second and 3.3 in the last two, and all calls together went from 72 a second to 61, and to 44 and 45. It does that by itself: see
+book-long.txt. So compare the maker's part of the calls there, more than their number. In memory all calls together stayed as many.
+
+What follows are the two logs. Left out is only Node's version.
+
+== book-rule-1, disk, starts 2026-12-31T04:57:38Z,  04:57:38 up  5:05,  0 users,  load average: 0.54, 0.98, 0.83
+/dev/sdd       1007G  235G  721G  25% /home/user/flyby-work/runs/book-rule
+shm             4.0G     0  4.0G   0% /dev/shm
+2026-12-31T04:57:43.769Z, AMD Ryzen 7 9850X3D 8-Core Processor, load 0.8 1.0 0.8
+thruput 0.49.1 (commit e68283df) flyby.3 with hog-devnode 0.1.38-rc.2
+thruput SHA-256 13069a0fe09e4b0df1c8d9030a0713d317f6887f70ff8333d85614cc68831dcc
+hog-devnode SHA-256 f32014aec28e54623ac984e903d9407bdbf1d66c7fa59c55e388e28a145248a1
+The engine waits after each block until its folder has it. That is /home/user/flyby-work/runs/book-rule/tmp/flyby-book-slMMKo, on a disk, where a write of 4 KiB took 4.51 ms
+The maker beside 10 people, at a new price in each call, as it wants: 72 calls a second, with this script itself busy 71% of the time
+  72 blocks a second, 5381 of 5382 with a call, at most 1 in one
+  a call took 91 ms at the median, and 489 ms at most for 95 of 100; 0 of 5392 had no answer. 11 ended after the 75 s, and count only here
+  the disk took 1.9 ms for a flush, and made 6.0 for each block
+  the maker: 2.5 calls a second, 41 offers placed a second; a call took 237 ms at the median, and 1263 ms at most for 95 of 100; 0 of 191 had no answer
+  the maker had 3.5% of the calls, where an equal share is 9.1%. A call used 293,599 gas at the median, and one of the people's 181,703
+  1 of its 191 calls kept both sums
+The maker beside 10 people, at a new price in each call, with both sums kept: 61 calls a second, with this script itself busy 69% of the time
+  61 blocks a second, 4557 of 4557 with a call, at most 1 in one
+  a call took 70 ms at the median, and 685 ms at most for 95 of 100; 0 of 4568 had no answer. 11 ended after the 75 s, and count only here
+  the disk took 2.3 ms for a flush, and made 6.0 for each block
+  the maker: 18.2 calls a second, 291 offers placed a second; a call took 37 ms at the median, and 145 ms at most for 95 of 100; 0 of 1365 had no answer
+  the maker had 29.9% of the calls, where an equal share is 9.1%. A call used 158,182 gas at the median, and one of the people's 197,959
+  1363 of its 1365 calls kept both sums
+The maker beside 10 people, at a new price in each call, with both sums kept: 44 calls a second, with this script itself busy 66% of the time
+  44 blocks a second, 3336 of 3336 with a call, at most 1 in one
+  a call took 71 ms at the median, and 1026 ms at most for 95 of 100; 0 of 3347 had no answer. 11 ended after the 75 s, and count only here
+  the disk took 3.3 ms for a flush, and made 6.0 for each block
+  the maker: 15.7 calls a second, 251 offers placed a second; a call took 45 ms at the median, and 114 ms at most for 95 of 100; 0 of 1177 had no answer
+  the maker had 35.3% of the calls, where an equal share is 9.1%. A call used 158,190 gas at the median, and one of the people's 181,591
+  1176 of its 1177 calls kept both sums
+The maker beside 10 people, at a new price in each call, as it wants: 45 calls a second, with this script itself busy 66% of the time
+  45 blocks a second, 3359 of 3359 with a call, at most 1 in one
+  a call took 128 ms at the median, and 843 ms at most for 95 of 100; 0 of 3370 had no answer. 11 ended after the 75 s, and count only here
+  the disk took 3.3 ms for a flush, and made 6.0 for each block
+  the maker: 1.8 calls a second, 29 offers placed a second; a call took 240 ms at the median, and 2186 ms at most for 95 of 100; 0 of 139 had no answer
+  the maker had 4.1% of the calls, where an equal share is 9.1%. A call used 293,604 gas at the median, and one of the people's 198,234
+  1 of its 139 calls kept both sums
+== book-rule-1 ended 2026-12-31T05:02:47Z, exit 0,  05:02:47 up  5:10,  0 users,  load average: 3.88, 3.19, 1.88
+== book-rule-memory, memory, starts 2026-12-31T05:03:12Z,  05:03:12 up  5:11,  0 users,  load average: 2.55, 2.94, 1.83
+/dev/sdd       1007G  235G  721G  25% /home/user/flyby-work/runs/book-rule
+shm             4.0G     0  4.0G   0% /dev/shm
+2026-12-31T05:03:15.404Z, AMD Ryzen 7 9850X3D 8-Core Processor, load 2.4 2.9 1.8
+thruput 0.49.1 (commit e68283df) flyby.3 with hog-devnode 0.1.38-rc.2
+thruput SHA-256 13069a0fe09e4b0df1c8d9030a0713d317f6887f70ff8333d85614cc68831dcc
+hog-devnode SHA-256 f32014aec28e54623ac984e903d9407bdbf1d66c7fa59c55e388e28a145248a1
+The engine waits after each block until its folder has it. That is /dev/shm/flyby-book-ne1DwW, in memory, where a write of 4 KiB took 0.14 ms
+The maker beside 10 people, at a new price in each call, as it wants: 373 calls a second, with this script itself busy 85% of the time
+  373 blocks a second, 27957 of 27957 with a call, at most 1 in one
+  a call took 12 ms at the median, and 106 ms at most for 95 of 100; 0 of 27968 had no answer. 11 ended after the 75 s, and count only here
+  the maker: 13.1 calls a second, 209 offers placed a second; a call took 40 ms at the median, and 288 ms at most for 95 of 100; 0 of 980 had no answer
+  the maker had 3.5% of the calls, where an equal share is 9.1%. A call used 293,599 gas at the median, and one of the people's 181,240
+  9 of its 980 calls kept both sums
+The maker beside 10 people, at a new price in each call, with both sums kept: 374 calls a second, with this script itself busy 86% of the time
+  375 blocks a second, 28087 of 28088 with a call, at most 1 in one
+  a call took 11 ms at the median, and 113 ms at most for 95 of 100; 0 of 28098 had no answer. 11 ended after the 75 s, and count only here
+  the maker: 87.7 calls a second, 1402 offers placed a second; a call took 10 ms at the median, and 18 ms at most for 95 of 100; 0 of 6575 had no answer
+  the maker had 23.4% of the calls, where an equal share is 9.1%. A call used 158,010 gas at the median, and one of the people's 195,880
+  6573 of its 6575 calls kept both sums
+The maker beside 10 people, at a new price in each call, with both sums kept: 374 calls a second, with this script itself busy 86% of the time
+  374 blocks a second, 28087 of 28087 with a call, at most 1 in one
+  a call took 11 ms at the median, and 114 ms at most for 95 of 100; 0 of 28098 had no answer. 11 ended after the 75 s, and count only here
+  the maker: 86.5 calls a second, 1384 offers placed a second; a call took 10 ms at the median, and 18 ms at most for 95 of 100; 0 of 6490 had no answer
+  the maker had 23.1% of the calls, where an equal share is 9.1%. A call used 158,006 gas at the median, and one of the people's 195,929
+  6489 of its 6490 calls kept both sums
+The maker beside 10 people, at a new price in each call, as it wants: 376 calls a second, with this script itself busy 86% of the time
+  376 blocks a second, 28216 of 28216 with a call, at most 1 in one
+  a call took 12 ms at the median, and 107 ms at most for 95 of 100; 0 of 28227 had no answer. 11 ended after the 75 s, and count only here
+  the maker: 14.2 calls a second, 227 offers placed a second; a call took 32 ms at the median, and 259 ms at most for 95 of 100; 0 of 1065 had no answer
+  the maker had 3.8% of the calls, where an equal share is 9.1%. A call used 293,424 gas at the median, and one of the people's 183,649
+  6 of its 1065 calls kept both sums
+== book-rule-memory ended 2026-12-31T05:08:16Z, exit 0,  05:08:16 up  5:16,  0 users,  load average: 3.80, 3.65, 2.46
