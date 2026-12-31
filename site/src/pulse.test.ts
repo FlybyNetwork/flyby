@@ -32,7 +32,8 @@ test("a page that was refused, not answered or hidden says nothing of the way it
     }
   };
   const measured = "The way to our server and back takes 40 ms.";
-  onSession(() => {}, 1000);
+  let pace: number | undefined;
+  onSession((session) => (pace = session?.perSecond), 1000);
   await passed();
   await ask(3);
   assert.equal(way.text(100), measured);
@@ -52,6 +53,11 @@ test("a page that was refused, not answered or hidden says nothing of the way it
   assert.equal(await seen(), before, "Pause stops the number too");
   still.isPaused = false;
   assert.equal(await seen(), before + 1);
+  await ask(12);
+  assert.ok(pace);
+  answer = () => Response.json({ block: (block += 50_000), operator: 2 });
+  await ask(1);
+  assert.equal(pace, undefined, "another operator's height says nothing of the pace");
   answer = well;
   await ask(3);
 

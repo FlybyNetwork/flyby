@@ -37,6 +37,7 @@ test("an app is to be asked again until each of its files names this session, an
   assert.deepEqual(await homes(apps, { hub: at("H"), operator: 2 }, (_, app) => found.push(app)), { left: { budget: "https://budget", roulette: "https://roulette", tapline: "https://tapline" }, isBehind: true });
   assert.deepEqual(found.sort(), ["dice", "roulette", "tapline", "tapline"]);
   files["https://tapline/market-xlm.json"] = files["https://dice/app.json"]!;
+  t.mock.method(globalThis, "fetch", async (url: string) => (files[url] ? Response.json(files[url]) : new Response("null")));
   assert.deepEqual(await homes({ dice: "https://dice", tapline: "https://tapline", budget: "https://budget" }, { hub: at("H"), operator: 2 }, () => {}), { left: { budget: "https://budget" }, isBehind: false });
 });
 

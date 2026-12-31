@@ -68,6 +68,8 @@ function drawMoney() {
 }
 
 let status: Status | undefined;
+/** The last session that answered. One that misses an answer and comes back is no other. */
+let answered: Status | undefined;
 /** Of when the session's sum of what waits is, and since when it is this session and somebody looks. */
 let [heard, since] = [0, 0];
 /** What the checks need is known once the session was asked. */
@@ -80,6 +82,16 @@ onSession((s, crowded) => {
   if (isOther) since = Date.now();
   // What an app was on the session before says nothing of it on this one.
   if (isOther) for (const name of Object.keys(APPS)) show(name, undefined, "Asking");
+  if (s && isOther && answered) {
+    for (const name of ["blocks", "btc", "xlm", "council"]) show(name, undefined, "Asking");
+    if (!isSession(answered, s.status)) {
+      moved.clear();
+      const seats = document.getElementById(`council-${own}`);
+      if (seats) seats.textContent = "";
+    }
+    for (const ask of [btc, xlm, ownCouncil]) void ask();
+  }
+  answered = s?.status ?? answered;
   drawMoney();
   begin();
   if (!s) {
@@ -127,15 +139,20 @@ onLedger((l, stands) => {
   show("stellar", Boolean(l), l ? `Ledger ${l.sequence.toLocaleString("en")}` : "The Stellar node isn't answering, or has no new ledgers");
 });
 
+/** Whether the page has heard of another session since, or that it doesn't answer. */
+const isGone = (one: Status) => !isSession(one, status ?? {});
+
 let client: Awaited<ReturnType<typeof connect>> | undefined;
 const moved = new Map<string, { at: bigint; seen: number }>();
 async function price(name: string, feed: string) {
-  if (!status) return;
+  const here = status;
+  if (!here) return;
   try {
     // Reading a price should not keep a resting session awake.
     client ??= await connect(`${GATEWAY}/rpc?background`, { timeoutMs: ANSWER_MS });
-    const address = engineAddress(status.feeds.find((f) => f.name === feed)!.engine);
+    const address = engineAddress(here.feeds.find((f) => f.name === feed)!.engine);
     const { value } = await FlybyFeed.v0_1.quote.view({ client, address, args: undefined });
+    if (isGone(here)) return;
     const now = performance.now();
     const last = moved.get(name);
     if (value && last && value.at !== last.at) {
@@ -148,12 +165,14 @@ async function price(name: string, feed: string) {
       await new Promise((done) => setTimeout(done, 1500));
       return price(name, feed);
     }
-    const missing = status.feeds.find((f) => f.name === feed)?.missing;
+    const missing = here.feeds.find((f) => f.name === feed)?.missing;
     if (now - last.seen > STUCK_MS) show(name, false, `It has stopped${missing ? `. ${missing.why}` : ""}`);
   } catch (e) {
-    if (status && !isCrowded(e)) show(name, false, "It can't be read");
+    if (!isGone(here) && !isCrowded(e)) show(name, false, "It can't be read");
   }
 }
+
+const btc = () => price("btc", "BTC/USD"), xlm = () => price("xlm", "XLM/USD");
 
 /** The session whose last reading had too little. */
 let short: Status | undefined;
@@ -183,24 +202,32 @@ interface Region { title: string; gateway: string }
 /** Every session of ours has its own council. Without a list of them there is only this one. */
 const regions: Region[] = JSON.parse(import.meta.env.VITE_HOLDFAST_REGIONS || "[]");
 const others = regions.filter(({ gateway }) => gateway !== GATEWAY);
+const own = regions.find(({ gateway }) => gateway === GATEWAY)?.title ?? "";
 const councils = document.getElementById("councils")!;
 
-async function council() {
+async function ownCouncil() {
   const here = status;
-  const own = regions.find(({ gateway }) => gateway === GATEWAY)?.title ?? "";
+  if (!here) return draw(own);
+  try {
+    const its = await readCouncil(GATEWAY, here);
+    if (isGone(here)) return;
+    if (!its.members.length) show("council", null, NOBODY);
+    else {
+      const [on, need] = [its.members.filter((m) => works(m, here.block, its.time)).length, its.threshold - 1];
+      const lost = its.members.find((m) => m.report?.state === "stopped" || m.report?.state === "stuck");
+      its.isOnHub === false ? show("council", false, "The hub on Stellar has other keys, see below") : show("council", on >= need && !lost, `${on} of ${its.members.length} members at work, ${need} needed${lost ? ". One signs nothing more, see below" : ""}`);
+    }
+    draw(own, here.block, its);
+  } catch {
+    if (isGone(here)) return;
+    draw(own, here.block);
+    show("council", false, "It can't be read");
+  }
+}
+
+async function council() {
   await Promise.all([
-    !here ? draw(own) : readCouncil(GATEWAY, here).then((its) => {
-      if (!its.members.length) show("council", null, NOBODY);
-      else {
-        const [on, need] = [its.members.filter((m) => works(m, here.block, its.time)).length, its.threshold - 1];
-        const lost = its.members.find((m) => m.report?.state === "stopped" || m.report?.state === "stuck");
-        its.isOnHub === false ? show("council", false, "The hub on Stellar has other keys, see below") : show("council", on >= need && !lost, `${on} of ${its.members.length} members at work, ${need} needed${lost ? ". One signs nothing more, see below" : ""}`);
-      }
-      draw(own, here.block, its);
-    }).catch(() => {
-      draw(own, here.block);
-      if (status) show("council", false, "It can't be read");
-    }),
+    ownCouncil(),
     ...others.map(async ({ title, gateway }) => {
       const answer = await fetch(`${gateway}/status`, { signal: AbortSignal.timeout(ANSWER_MS) });
       const there: Status = await answer.json();
@@ -255,7 +282,7 @@ async function often(check: () => Promise<void>) {
 }
 // Only our own site is built with regions.
 document.getElementById("elsewhere")!.hidden = !import.meta.env.VITE_HOLDFAST_REGIONS;
-const checks = [() => price("btc", "BTC/USD"), () => price("xlm", "XLM/USD"), money, council, ...Object.keys(APPS).map((name) => () => app(name))];
+const checks = [btc, xlm, money, council, ...Object.keys(APPS).map((name) => () => app(name))];
 void watchChange(document.getElementById("keys")!, onSession);
 for (const check of checks) void begun.then(() => often(check));
 setInterval(drawMoney, 1000);
