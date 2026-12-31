@@ -4,6 +4,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { Plugin } from "vite";
 import { whyNotName } from "../gateway/src/name-rules.ts";
+import { lead } from "../site/src/absent.ts";
 import { FOOTER } from "../site/src/frame.ts";
 import { CELL, named as filled } from "./cell.ts";
 import { OWN } from "./own.ts";
@@ -151,6 +152,54 @@ test("every page of every app leads to Flyby, and to the next app until all were
   assert.deepEqual(sorted(seen), apps);
   assert.match(footed(text("apps/dice/index.html"), "VITE_DICE", { VITE_TAPLINE: "https://tapline.test" }), /<a href="https:\/\/tapline\.test">Next app: Tapline</);
   assert.doesNotMatch(footed(text("apps/dice/index.html"), "VITE_ADDRESS"), /Next app/);
+});
+
+test("with only some apps started, each leads to those and names the rest", () => {
+  const all = APPS.map(([name]) => name), without = (...runs: string[]) => ({ VITE_LEFT_OUT: all.filter((name) => !runs.includes(name)).join() });
+  const page = (name: string) => text(`apps/${name}/index.html`), next = (name: string, ...runs: string[]) => /Next app: ([^<]+)</.exec(footed(page(name), `VITE_${name.toUpperCase()}`, without(...runs)))?.[1];
+  assert.deepEqual([next("tapline", "tapline", "budget"), next("budget", "tapline", "budget"), next("tapline", "tapline")], ["Budget", "Tapline", undefined]);
+  assert.match(footed(page("tapline"), "VITE_TAPLINE", without("tapline")), /class="flyby"><a href="http:\/\/localhost:5172">Built on Flyby<\/a><\/span>/);
+  const [, list] = /<div id="apps-list"[^>]*>(.*)<\/div>/.exec(switched(page("tapline"), "VITE_TAPLINE", without("tapline", "budget")))!;
+  assert.deepEqual([...list!.matchAll(/<(a|p)[^>]*><b>([^<]+)<\/b>/g)].map(([, tag, title]) => [tag, title]), [["p", "Tapline"], ["a", "Budget"], ["p", "Not started"], ["a", "Flyby"]]);
+  assert.ok(list!.includes(`<span>${APPS.filter(([name]) => !["tapline", "budget"].includes(name)).map(([, title]) => title).join(", ")}</span>`));
+});
+
+test("an app that runs without the site leads to the public one", async () => {
+  const { plugins } = await preview("VITE_TAPLINE")({ mode: "test", command: "serve" });
+  const { transformIndexHtml } = (plugins as Plugin[]).find(({ name }) => name === "addresses")!;
+  const sites = () => sorted([...(transformIndexHtml as (html: string) => string)(text("apps/tapline/about/index.html")).matchAll(/http:\/\/localhost:5172|https:\/\/flyby\.network/g)].map(([site]) => site));
+  assert.deepEqual(sites(), ["http://localhost:5172"]);
+  process.env.VITE_LEFT_OUT = "site,dice";
+  try {
+    assert.deepEqual(sites(), ["https://flyby.network"]);
+  } finally {
+    delete process.env.VITE_LEFT_OUT;
+  }
+});
+
+test("the site's links lead to the apps that run, and those to the others say that they weren't started", () => {
+  /** A link as a page has it: a name, a card with the name in bold, a picture alone, or words of a sentence. */
+  const link = (app: string, textContent: string, { strong = "", isFoot = false, isInText = false } = {}) => {
+    const has = (textContent: string) => ({ textContent, append(more: string) { this.textContent += more; } });
+    const bold = strong ? has(strong) : null;
+    return { ...has(textContent), dataset: { app }, style: { cssText: "" }, bold, querySelector: () => bold, closest: () => (isFoot ? {} : null), matches: () => !isInText } as unknown as HTMLAnchorElement & { bold: { textContent: string } | null };
+  };
+  const shown = (apps: Record<string, string>) => {
+    const links = [link("dice", "The live game", { isInText: true }), link("dice", "Open Dice"), link("budget", "Try Budget"), link("dice", "Dice Bank your pot", { strong: "Dice" }), link("dice", " \n "), link("dice", "Dice", { isFoot: true }), link("budget", "Budget", { isFoot: true })];
+    const lede = { textContent: "All of these are live." };
+    lead({ querySelectorAll: () => links, querySelector: () => lede } as unknown as Document, apps);
+    return { lede: lede.textContent, links: links.map((a) => [a.href, a.ariaDisabled, a.bold?.textContent ?? a.textContent]) };
+  };
+  assert.deepEqual(shown({ budget: "https://budget" }), {
+    lede: "Open one and try it with test money. This start left out Dice. A plain npm start has them all.",
+    links: [["https://dice.flyby.network", undefined, "The live game"], [undefined, "true", "Open Dice (not started)"], ["https://budget", undefined, "Try Budget"], [undefined, "true", "Dice (not started)"], [undefined, "true", " \n "], [undefined, "true", "Dice (not started)"], ["https://budget", undefined, "Budget"]],
+  });
+  assert.match(shown({}).lede, /left out Dice and Budget\. /);
+  // As on a server, where all run.
+  assert.deepEqual(shown({ budget: "https://budget", dice: "https://dice" }), {
+    lede: "All of these are live.",
+    links: [["https://dice", undefined, "The live game"], ["https://dice", undefined, "Open Dice"], ["https://budget", undefined, "Try Budget"], ["https://dice", undefined, "Dice"], ["https://dice", undefined, " \n "], ["https://dice", undefined, "Dice"], ["https://budget", undefined, "Budget"]],
+  });
 });
 
 test("every page of every app has our mark on its tab and in its foot, and a developer's own app neither", async () => {

@@ -263,7 +263,7 @@ test("a project takes another app, and keeps nothing of one that failed", () => 
   assert.deepEqual(files.sort(), readdirSync(join(project, "apps/garden"), { recursive: true, encoding: "utf8" }).sort());
   for (const file of files.filter((file) => /\.\w+$/.test(file))) assert.doesNotMatch(readFileSync(join(project, "apps/orchard", file), "utf8"), /garden|yourapp/, file);
   appendFileSync(join(project, "engine/Cargo.lock"), '\n[[package]]\nname = "rand"\nversion = "0.9.0"\nsource = "registry"\n');
-  for (const [words, why] of [[["orchard"], /There is an app called orchard/], [["hub"], /name of something/], [["rand"], /a crate called rand/], [[], /Give it a name/], [["field", "--from", "dice"], /only a name/]] as const) {
+  for (const [words, why] of [[["orchard"], /There is an app called orchard/], [["hub"], /name of something/], [["rand"], /a crate called rand/], [[], /Give it a name/], [["field", "--from", "dice"], /only a name: .*\/docs\/templates\/\n$/]] as const) {
     const [status, said] = add(...words);
     assert.equal(status, 1);
     assert.match(String(said), why);
@@ -570,7 +570,7 @@ test("nothing is made in a folder where its contracts couldn't build, nor from a
   symlinkSync("nowhere", join(empty, "garden"));
   assert.equal(make(empty, "garden"), "You can't make a folder here. Go to one that is yours\n");
   unlinkSync(join(empty, "garden"));
-  for (const words of [["is-odd"], ["--from", "dice"], ["flyby-sdk.tgz"], ["https://example.com/other.tgz"], ["https://flyby.network/flyby-sdk.tgz", "is-odd"]]) assert.match(make(empty, "garden", ...words), /^It takes only a name: npx /, words.join(" "));
+  for (const words of [["is-odd"], ["--from", "dice"], ["flyby-sdk.tgz"], ["https://example.com/other.tgz"], ["https://flyby.network/flyby-sdk.tgz", "is-odd"]]) assert.match(make(empty, "garden", ...words), /^It takes only a name: npx .* git clone https:\/\/github\.com\/FlybyNetwork\/flyby and read https:\/\/flyby\.network\/docs\/templates\/\n$/, words.join(" "));
   assert.deepEqual(readdirSync(empty), []);
 });
 

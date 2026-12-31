@@ -7,6 +7,7 @@ import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, re
 import { join, relative, resolve } from "node:path";
 import { FILE, IGNORED, NAME, outlast, SDK, whyNotCalled } from "./project.ts";
 
+const TEMPLATES = "To start from a template instead, run git clone https://github.com/FlybyNetwork/flyby and read https://flyby.network/docs/templates/";
 const CLIENTS = "node_modules/@flyby/sdk/dist/bindings/stellar";
 
 // Older ones can't run a project's TypeScript, nor all that follows here.
@@ -24,7 +25,7 @@ else await create(what, ...rest);
 async function create(name: string, sdk = SDK, ...more: string[]) {
   if (process.platform === "win32") fail("On Windows this runs inside Ubuntu. If you don't have that, run wsl --install in PowerShell as administrator, and restart if it says so. Then open Ubuntu and go on there: https://flyby.network/docs/quickstart/#what-you-need");
   // npm would take any other word for a package of somebody's.
-  if (more.length || !/^https?:\/\//.test(sdk) || !sdk.endsWith(`/${FILE}`)) fail(`It takes only a name: npx --allow-remote=root ${SDK} garden`);
+  if (more.length || !/^https?:\/\//.test(sdk) || !sdk.endsWith(`/${FILE}`)) fail(`It takes only a name: npx --allow-remote=root ${SDK} garden. ${TEMPLATES}`);
   const why = whyNotCalled(name, template)
     || (existsSync(name) && `There is a ${name} here already`)
     // Cargo reads the first three as patterns, and : parts the folders in PATH.
@@ -95,7 +96,7 @@ Made ${name}. Building its contracts needs Rust with \`rustup target add wasm32v
 async function add(name = "", ...more: string[]) {
   process.chdir(PROJECT);
   const why = whyNotCalled(name, template)
-    || (more.length && "It takes only a name: npm run new -- orchard")
+    || (more.length && `It takes only a name: npm run new -- orchard. ${TEMPLATES}`)
     || (!existsSync("engine/Cargo.lock") && "This works only in a project made with npx")
     || (existsSync(join("apps", name)) && `There is an app called ${name} here already`)
     || (new RegExp(`^name = "${name}"\nversion = .+\nsource`, "m").test(readFileSync("engine/Cargo.lock", "utf8")) && `Your contracts use a crate called ${name}. Choose another name`);

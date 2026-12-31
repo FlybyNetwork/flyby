@@ -10,7 +10,7 @@ test("the status page compares each app with the session it hears, and its title
   registerHooks({
     load(url, context, next) {
       const file = next(url, context);
-      return url.endsWith("/status.ts") ? { ...file, source: `import.meta.env = {}; ${Buffer.from(file.source as Uint8Array)}` } : file;
+      return url.endsWith("/status.ts") ? { ...file, source: `import.meta.env = { VITE_LEFT_OUT: "holdfast,exchange" }; ${Buffer.from(file.source as Uint8Array)}` } : file;
     },
   });
   const page = readFileSync(new URL("../status/index.html", import.meta.url), "utf8");
@@ -92,6 +92,8 @@ test("the status page compares each app with the session it hears, and its title
   await settled();
   assert.deepEqual(goods(), [false, undefined, undefined, undefined, undefined, undefined]);
   assert.equal(title.textContent, "session has a problem");
+  const leftOut = ["holdfast", "exchange"].map((name) => [parts.find((part) => part.name === name)!.good, rows.find((row) => row.dataset.check === name)!.querySelector("dd").textContent]);
+  assert.deepEqual(leftOut, [[null, "This start left it out"], [null, "This start left it out"]], "no session and no answer makes a fault of an app that wasn't started");
 
   const others = () => ["blocks", "btc", "xlm", "council"].map((name) => parts.find((part) => part.name === name)!.good);
   const later = async (...all: number[]) => {
