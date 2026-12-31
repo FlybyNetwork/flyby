@@ -34,6 +34,7 @@ and [anybody can run one beside it](apps/exchange/README.md#join-the-book).
 - **Quicker offers:** from a home an offer took [65 to 69 ms](evidence/offers.txt), and 3.2 seconds in Stellar's own order book, at the median.
 - **One call a block:** each block takes one call that changes the book, and in our runs on a PC's disk
   [44 to 72 of them ran a second](apps/exchange/README.md#many-at-once) in all.
+- **On Stellar:** the contract there gets a summary of the market, about once a minute. The single offers and trades stay on the session.
 - **An ordinary exchange** has more traders and coins, and is ready for real money. [What each does better](https://flyby.network/use/exchange/#ordinary)
 
 In [Budget](https://budget.flyby.network) programs buy data, one payment after another, and a contract refuses each one that goes over the limits
@@ -47,9 +48,8 @@ Others have built on Flyby too:
 
 - [TUG](https://flyby-tug.vercel.app) by emarc99: a tug-of-war where everyone who opens the page pulls on the same rope ([code](https://github.com/emarc99/flyby-tug))
 - [Tug of War](https://flyby-tug-of-war.vercel.app) by NotAditya01: a tug-of-war against other players or the computer ([code](https://github.com/NotAditya01/flyby-tug-of-war))
-- [Pulse](https://pulse-flyby.pages.dev) by henrysammarfo: a reaction board that everyone shares ([code](https://github.com/henrysammarfo/pulse)). On 30 December it went
-  [back to Stellar](https://testnet.stellarindex.io/transactions/9a688acfb0ea96f36abe69901221d7db7a98dea67f1ec4f6e59a6a26efe7ad0b) and five seconds later
-  [on to the session again](https://testnet.stellarindex.io/transactions/4a964a9bb0aff4c49192b6d67611d829611222fdba5497a340e7c8295836db97), with the same counts
+- [Pulse](https://pulse-flyby.pages.dev) by henrysammarfo: a reaction board that everyone shares ([code](https://github.com/henrysammarfo/pulse)). Its own contract on
+  Stellar [refuses a state](https://github.com/henrysammarfo/pulse/blob/bef88f3c4fbf6c1d955d6be124bf159133b86753/apps/flybypulse/stellar/src/lib.rs#L84-L89) in which [any of the four counts](https://github.com/henrysammarfo/pulse/blob/bef88f3c4fbf6c1d955d6be124bf159133b86753/apps/flybypulse/stellar/src/record.rs#L36-L38) went down
 - [Plinko](https://flyby-plinko.vercel.app) by craddy89: Plinko for one player, with test points ([code](https://github.com/craddy89/flyby-plinko))
 - [The Last Egg](https://the-last-egg-flyby.vercel.app/) by idareyousmile: everyone taps one shared egg, and Flyby's random numbers decide which tap breaks it ([code](https://github.com/idareyousmile/The-Last-Egg))
 - [Agent Arena](https://zip-vs-bastion.vercel.app) by mxn-11: a fighting game between two computer fighters, where the contract on the session works out every move and every hit ([code](https://github.com/mxn-11/agent-arena))
@@ -106,7 +106,7 @@ The [quickstart](https://flyby.network/docs/quickstart/) has the tools you need,
 
 ## On testnet
 
-A counter's trip on 30 December 2026, and a commit that another counter refused. The same hashes open in any explorer of Stellar's testnet.
+A counter's trip on 30 December 2026, and a commit that another counter refused, on a hub made for that. The same hashes open in any explorer of Stellar's testnet.
 [Every app has such a transaction](evidence/README.md#transactions).
 
 | Transaction | What it shows |
@@ -115,7 +115,9 @@ A counter's trip on 30 December 2026, and a commit that another counter refused.
 | [d60a498f…](https://testnet.stellarindex.io/transactions/d60a498f061f738e61b26e66216a9ab5074f46f291a4fd6c52bc5c9bab24e735) | It's committed, and a Stellar contract is called in that transaction |
 | [d7ca08f6…](https://testnet.stellarindex.io/transactions/d7ca08f658c4a7a5067a229e7fd9b8ec1481aa4760b8d25ca346cb312afb7085) | Its contract asks for its release |
 | [d348dc2e…](https://testnet.stellarindex.io/transactions/d348dc2ee7b2daab2cbe5d8066754be7d460fb65037c464e3b5f94f69504c6e2) | It's released, one ledger later |
-| [c5528147…](https://testnet.stellarindex.io/transactions/c55281470ef2ae79495824594b088f1b42da730715587b4ea9ce8bb7da709f60) | The operator signed a commit of 3 after one of 5. The transaction failed, as the counter's contract [refuses a count that goes down](evidence/rules.txt) |
+| [58ddcb2e…](https://testnet.stellarindex.io/transactions/58ddcb2ef99d30a6bbb1aa1a561a45e306662c68a9f88a96c7a89371f4ff76cb) | The other counter: a commit of 5 is accepted |
+| [c5528147…](https://testnet.stellarindex.io/transactions/c55281470ef2ae79495824594b088f1b42da730715587b4ea9ce8bb7da709f60) | Expected refusal: the operator signed a commit of 3 after it. The transaction failed, as the counter's contract [refuses a count that goes down](evidence/rules.txt) |
+| [6ec6a924…](https://testnet.stellarindex.io/transactions/6ec6a924aface05822a7dbfbfd1b3520c87910adfb86e9d43ed74ca70df43094) | A state of 8 is accepted, and the record is released |
 
 Our public session's contracts, [as it names them now](live/contracts.ts):
 
