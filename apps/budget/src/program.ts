@@ -135,8 +135,8 @@ export class Program {
     /** Those that got money and were not looked at yet. */
     const fresh = new Set(known);
     const all = new Map<bigint, Running>();
-    /** Those with too little left, until they get more or their end was told. */
-    const dry = new Set<bigint>();
+    /** Those that it doesn't spend now, as too little was left, until they get more or their end was told. */
+    const dry = new Set(known);
     let isReady = false;
     for (let [looked, readied] = [-Infinity, -Infinity]; isOn();) {
       if (!until(looked + LONGEST_MS, now())) {
@@ -160,8 +160,6 @@ export class Program {
           for (const [id, budget] of await Promise.all(next.map(async (id) => [id, await look(this.#flyby, this.#app, id)] as const))) {
             fresh.delete(id);
             const own = budget && partOf(budget, this.address);
-            if (known.includes(id) && (!budget || budget.over)) told.done(id, "NotHere");
-            else if (known.includes(id) && own?.per_minute === 0n) told.done(id, "Stopped");
             // The contract says whether its time is up, as the clock here may be wrong.
             if (!own || budget.over || budget.left < amount || own.per_minute < amount || isElsewhere(toBase58(own.to))) continue;
             all.set(id, running(id, amount, own));
@@ -170,12 +168,13 @@ export class Program {
           }
           // One that waits is not paid from, so nothing else tells that it is over, or that its owner stopped this program.
           for (const { id, to } of all.values()) if (isElsewhere(to)) all.delete(id);
-          const waiting = [...[...all.keys()].filter((id) => !may(id)), ...dry].slice(0, LOOKS);
+          const waiting = [...[...all.keys()].filter((id) => !may(id)).slice(0, LOOKS), ...[...dry].slice(0, LOOKS)];
           await Promise.all(waiting.map(async (id) => {
             const budget = await look(this.#flyby, this.#app, id), runs = budget?.over === false;
-            if (runs && partOf(budget, this.address)?.per_minute) return;
-            for (const those of [all, dry]) those.delete(id);
-            told.done(id, runs ? "Stopped" : "NotHere");
+            // Those that were not looked at yet come first the next time.
+            if (runs && partOf(budget, this.address)?.per_minute) return void (dry.delete(id) && dry.add(id));
+            // Once, as the answer to an earlier look can come late.
+            if (all.delete(id) || dry.delete(id)) told.done(id, runs ? "Stopped" : "NotHere");
           }));
         } catch (e) {
           told.trouble(oldestKept(e) === undefined ? e : new Error("A budget that got its money before this session's oldest block can't be found any more. Open a new one if yours is missing"));
