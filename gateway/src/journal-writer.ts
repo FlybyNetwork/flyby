@@ -3,6 +3,7 @@
 import { fdatasyncSync, openSync, realpathSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { parentPort, workerData } from "node:worker_threads";
+import { COUNT_ON } from "./written.ts";
 
 /** Without a signature, the call's own is dropped. */
 export type Row = { hash: Uint8Array; signature?: Uint8Array };
@@ -24,6 +25,7 @@ export function opened(file: string, flush = ownFlush(file)) {
   db.exec(`PRAGMA synchronous = ${flush ? "NORMAL" : "FULL"}; PRAGMA busy_timeout = 10000; PRAGMA wal_autocheckpoint = 100`);
   const insert = db.prepare("INSERT OR IGNORE INTO signature VALUES (?, ?)");
   const remove = db.prepare("DELETE FROM signature WHERE call = ?");
+  const count = db.prepare(COUNT_ON);
   /** After a flush that failed nobody knows how much of the log is on the disk, and what follows a gap in it is lost.
    * Nor does anyone know how the last program with this file ended. */
   let unsure = !!flush;
@@ -36,6 +38,7 @@ export function opened(file: string, flush = ownFlush(file)) {
       }
       db.exec("BEGIN IMMEDIATE");
       for (const { hash, signature } of rows) signature ? insert.run(hash, signature) : remove.run(hash);
+      count.run();
       db.exec("COMMIT");
       unsure = !!flush;
       flush?.();

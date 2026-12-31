@@ -14,6 +14,7 @@ import type { Row } from "./journal-writer.ts";
 import { type Answer, post } from "./post.ts";
 import { isSigned } from "./signature.ts";
 import { isFailed, isTorn, whole } from "./whole.ts";
+import { countFrom } from "./written.ts";
 import { AuthClaimType, CryptographicScheme, type Invocation, sha256Hash } from "@thruputchain/protocol";
 
 /** What the engine says of a block, and the calls in it, signed, as `0x…`. */
@@ -96,9 +97,12 @@ export class Journal {
   #network?: string;
   /** The newest block that it could give when somebody last asked for some. */
   newest = 0;
+  /** How often it was written, as far as that is on the disk for certain. */
+  written: number;
 
-  /** `onBroken` hears of it once no signature can be kept any more, and so no call be sent, until the program starts again. */
-  constructor(file: string, node: string, onBroken?: (why: unknown) => void) {
+  /** `onBroken` hears of it once no signature can be kept any more, and so no call be sent, until the program starts again. `named` is what
+   * the session's file has as `written`, which a journal that the operator made anew is far below. */
+  constructor(file: string, node: string, onBroken?: (why: unknown) => void, named?: number) {
     this.#node = node;
     this.#db = new DatabaseSync(file);
     this.#db.exec(`
@@ -108,6 +112,7 @@ export class Journal {
         call BLOB NOT NULL, signature BLOB NOT NULL, PRIMARY KEY (call, signature)
       ) WITHOUT ROWID;
     `);
+    this.written = countFrom(this.#db, named);
     this.#there = this.#db.prepare("SELECT 1 FROM signature WHERE call = ? AND signature = ?");
     this.#writer = new Worker(new URL("journal-writer.ts", import.meta.url), { workerData: file });
     // A call whose signature is not kept must not be sent, now or later.
@@ -118,6 +123,7 @@ export class Journal {
     };
     this.#writer.on("message", (why: string) => {
       const error = why && new Error(`A signature could not be kept: ${why}`);
+      if (!error) this.written++;
       for (const { done, failed } of this.#writing.splice(0)) error ? failed(error) : done();
       // A disk that is full can have room again, and a start would not make any.
       this.#failsSince = error && !NO_ROOM.test(why) ? this.#failsSince ?? performance.now() : undefined;

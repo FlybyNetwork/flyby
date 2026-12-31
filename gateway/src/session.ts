@@ -45,7 +45,7 @@ import { FIRST_KEY, holdFolder, KEEPS_ALL, newestState, startNode } from "./node
 import { startNewest } from "./newest.ts";
 import { AnotherCopy, askNumbers, Numbers, numbersIn, numbersOf } from "./numbers.ts";
 import { Packs } from "./packs.ts";
-import { hasTable, Payments } from "./payments.ts";
+import { hasTable, Payments, timesWritten } from "./payments.ts";
 import { openBooks } from "./results.ts";
 import { checkCaps, DOLLAR } from "./options.ts";
 import { startSaver } from "./saver.ts";
@@ -160,6 +160,8 @@ export interface Saved {
   closing?: boolean;
   /** A block that the engine had made for good when this was written, as far as it had been read or later. */
   last?: { height: bigint; hash: Uint8Array };
+  /** How often a withdrawal had been added to the payments by then, and the journal been written, and were on the disk. With less they are older copies. */
+  written?: { payments: number; journal: number };
   /** Whether the hub took none of them any more after that. A limit there is then a later one of its owner's. */
   shut?: boolean;
   /** Whether the owner's account sends the next commit. An earlier version knows no other, and only so finds out that a copy it made is old. */
@@ -196,13 +198,13 @@ export async function startSession(options: SessionOptions) {
   try {
     if (options.keepHours && !node.forgets) throw new Error(KEEPS_ALL);
     await options.onEngine?.();
-    const journal = new Journal(join(dir, JOURNAL), node.url, (why) => options.onExit?.(`It can keep no more signatures, so no call can be sent: ${why}`));
+    const file = join(dir, "session.json");
+    const isKnown = existsSync(file);
+    const journal = new Journal(join(dir, JOURNAL), node.url, (why) => options.onExit?.(`It can keep no more signatures, so no call can be sent: ${why}`), isKnown ? (load(file) as Saved).written?.journal : undefined);
     const client = await connect(node.url, { fetch: journal.fetch });
     const wallet = openWallet(client, keys.engine, node.onDemand ? GAP_MS : options.blockMs || 10);
     if (node.hasFirstKey) await takeFirst(client, wallet.account.address);
-    const file = join(dir, "session.json");
     const numbersFile = numbersIn(dir).own;
-    const isKnown = existsSync(file);
     if (!isKnown) save(file, await setUp(options, keys, wallet, numbersFile));
     const saved: Saved = load(file);
     const tip = await checkChain(client, saved, dir);
@@ -345,8 +347,9 @@ export async function startSession(options: SessionOptions) {
         // As far as the text was read or further, and with a block after it, so no kill can undo it.
         const height = saved.progress.block - 1n;
         const hash = height > 0n ? await hashOf(client, height) : undefined;
+        const now: Partial<Saved> = { ...(hash && { last: { height, hash } }), written: { payments: payments.written, journal: journal.written } };
         // Of two by one name the later counts.
-        await replaceAside(file, hash ? `${text.slice(0, -1)},"last":${toText({ height, hash })}}` : text);
+        await replaceAside(file, `${text.slice(0, -1)},${toText(now).slice(1)}`);
       },
       onError: options.onError,
     });
@@ -868,6 +871,15 @@ export function checkRecords(dir: string, accounts: string[]) {
   ];
   if (missing.length) {
     throw new Error(`${missing.join(" and ")} is missing or not complete. Without it a cash-out could be forgotten or paid twice, or the session's blocks never be checked again, so it doesn't start. Look for it where the folder was before, and bring back the whole folder as it was when the session last stopped, not an older copy. Delete nothing here. See https://flyby.network/docs/operator/#missing-files`);
+  }
+  const [payments, journal] = [paymentsFile(dir, saved), join(dir, JOURNAL)];
+  // A journal without a signature is one that the operator made anew, as the old one is lost.
+  const older = [
+    ...(timesWritten(payments) < (saved.written?.payments ?? 0) ? [[payments, "a cash-out that somebody still waits for could be forgotten"]] : []),
+    ...(timesWritten(journal) < (saved.written?.journal ?? 0) && hasTable(journal, "signature", true) ? [[journal, "signatures would be missing that the session's blocks are checked with, unless you made it anew yourself while an earlier version ran: then take \"written\" out of session.json"]] : []),
+  ];
+  if (older.length) {
+    throw new Error(`${older.map(([name, why]) => `${name} is older than ${file}, so ${why}`).join(", and ")}. So the session doesn't start. Bring back the whole folder as it was when the session last stopped, and never a single file. Delete nothing here. See https://flyby.network/docs/operator/#missing-files`);
   }
 }
 

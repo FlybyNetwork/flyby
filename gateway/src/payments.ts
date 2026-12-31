@@ -4,6 +4,7 @@ import { type ContractAddress } from "@thruputchain/client";
 import type { Clock } from "./clock.ts";
 import { isWithin, DAY_MS, use } from "./share.ts";
 import { BALANCE, type CashOut, DEAUTHORIZED, FULL_OR_FROZEN, NO_TRUSTLINE, TOO_LITTLE, UNSURE } from "./stellar.ts";
+import { COUNT_ON, countFrom } from "./written.ts";
 
 type Row = { token: string; player: Uint8Array; recipient: string; total: string; amount: string; refusals: number; tries: number; due: number; since: number; why: number; asked: string; next: number; payer: Uint8Array; shown: number };
 
@@ -22,13 +23,19 @@ const read = (r: Row): CashOut => ({
 /** What an unsure refusal may be for. */
 const UNSURES = new Set([BALANCE, DEAUTHORIZED, FULL_OR_FROZEN]);
 
-/** Whether a database has this table. One that is missing or empty would be made anew without a word. */
-export function hasTable(file: string, table: string) {
-  if (!existsSync(file)) return false;
+/** Whether a database has this table, and with `filled` a row in it. One that is missing or empty would be made anew without a word. */
+export const hasTable = (file: string, table: string, filled = false) =>
+  !!look(file, (db) => db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table) && (!filled || db.prepare(`SELECT 1 FROM ${table} LIMIT 1`).get()));
+
+/** How often it was written, or 0 if an earlier version made it. */
+export const timesWritten = (file: string) => (hasTable(file, "written") ? look(file, (db) => Number(db.prepare("SELECT number FROM written").get()!.number))! : 0);
+
+function look<T>(file: string, ask: (db: DatabaseSync) => T) {
+  if (!existsSync(file)) return;
   let db: DatabaseSync | undefined;
   try {
     db = new DatabaseSync(file);
-    return !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table);
+    return ask(db);
   } catch (e) {
     throw new Error(`${file} is there but can't be read (${e instanceof Error ? e.message : e}). It may still be whole, so give nothing up: let this user read and write the folder, look whether the disk is full or read-only, and start again`, { cause: e });
   } finally {
@@ -48,6 +55,9 @@ export class Payments {
   #turn = 0;
   /** The lane of the last one that went for its lane. */
   #lane: number;
+
+  /** How often somebody was added, as it is on the disk. */
+  written: number;
 
   /** Who waits longest, and since when that is known by the clock that nobody sets. */
   #first?: { id: string; at: number };
@@ -113,6 +123,7 @@ export class Payments {
       CREATE TABLE IF NOT EXISTS share (player BLOB, recipient TEXT, until REAL NOT NULL, PRIMARY KEY (player, recipient)) WITHOUT ROWID;
       DELETE FROM share WHERE until < ${clock.time()};
     `);
+    this.written = countFrom(this.#db);
     this.#lane = Number(this.#db.prepare("SELECT MIN(lane) AS lane FROM payment WHERE refusals = 0").get()!.lane ?? 0);
     const before = Number(this.#db.prepare("PRAGMA user_version").get()!.user_version);
     const now = clock.time();
@@ -178,7 +189,8 @@ export class Payments {
         more.run(...sums, waits ? old.asked : `${out.total}`, waits ? old.next || due : 0, this.#clock.now(), ...which(out));
         if (isSpaced && !due) this.#db.prepare(`UPDATE payment SET since = ?, due = 0, refusals = 0, tries = 0, why = 0 ${WHICH}`).run(since, ...which(out));
       }
-      this.#db.exec("COMMIT");
+      this.#db.exec(`${COUNT_ON}; COMMIT`);
+      this.written++;
     } catch (e) {
       if (this.#db.isTransaction) this.#db.exec("ROLLBACK");
       throw e;
