@@ -909,7 +909,6 @@ test("whatever a member finds wrong is held against the session only if its own 
   const paths = {
     events: { says: /its calls make something else/, set: lies({ eventsHash: other }) },
     state: { says: /another state than it says/, set: lies({ storageHash: other }) },
-    "no hash at all": { says: /another state than it says/, set: lies({ storageHash: "0OIl" }) },
     "signed on Stellar": { says: /than the one that was signed on Stellar/, set: (from: number, db: DatabaseSync) => void db.prepare("INSERT OR REPLACE INTO note VALUES ('states', ?)").run(JSON.stringify([[from, "00".repeat(32)]])) },
     "a wrong state": { says: /another state/, set: () => {}, asked: { tokens: [], state: zeros } },
     "a wrong count": { says: /says something else of what .* won/, set: () => {}, asked: { tokens: [{ token: xlm().stellar, players: [{ player: randomBytes(32), result: TOKEN }] }] } },
@@ -991,29 +990,53 @@ test("whatever a member finds wrong is held against the session only if its own 
     assert.match(member.why!, says, name);
     assert(!log.slice(before).some((e: any) => e.name === "judge" && e.kind === "disagrees"), name);
   }
-  // One block that says a wrong state each time it's given is found each time, also among others that it runs at once.
-  for (const [name, lie, isBlamed, sql] of [
-    ["in a new folder", 57, true, "INSERT OR REPLACE INTO note VALUES ('spoiled', 'yes')"],
-    ["new to an old folder", top + 5, true, "SELECT 1"],
-    ["one that an old folder had", top - 5, false, `${behind}; UPDATE note SET value = '${top - 20}' WHERE name = 'height'; ${late}${top - 20}`],
-  ] as const) {
+  // One block that is wrong each time it's given is found each time. An older folder is good from the first new block that is right in all.
+  const lying: [field: string, lie: object, says: string][] = [
+    ["time", { time: "1" }, "can't be run: it says that it was made"],
+    ["form", { storageHash: "0OIl" }, "can't be run: one of its hashes is none"],
+    ["calls", { txsHash: other }, "comes out differently: the calls that the session gives with it"],
+    ["events", { eventsHash: other }, "comes out differently: its calls make something else"],
+    ["state", { storageHash: other }, "comes out with another state than it says"],
+  ];
+  for (const [field, lie, says] of lying) for (const [where, block] of [["first of a new folder", 2], ["fifth of a new folder", 6], ["first new one of an old folder", top + 1], ["fifth new one of an old folder", top + 5], ["one that an old folder had", top - 5]] as const) {
+    const name = `${field}, ${where}`, isHad = block === top - 5;
+    // An engine's first block is of the year 1970, so no time is before it.
+    if (field === "time" && block === 2) continue;
+    // Whatever our engine isn't even given can't be its folder's fault.
+    const isBlamed = field === "time" || field === "form" || !(isHad || block === top + 1);
     back("judge-good");
     rmSync(join(dir, "differs.json"), { force: true });
     const db = new DatabaseSync(join(dir, "seen.db"));
-    db.exec(sql);
+    if (block < 10) db.exec("INSERT OR REPLACE INTO note VALUES ('spoiled', 'yes'), ('height', '1'); DELETE FROM past");
+    if (isHad) db.exec(`${behind}; UPDATE note SET value = '${top - 20}' WHERE name = 'height'; ${late}${top - 20}`);
     db.close();
-    for (const again of [false, true]) {
+    for (const isAgain of isBlamed ? [false] : [false, true]) {
       const before = log.length;
-      // The first time it's the last one there is.
-      tamper = (blocks) => blocks.filter((b) => again || lie !== 57 || b.height <= lie).map((b) => (b.height === lie ? { ...b, storageHash: other } : b));
+      tamper = (blocks) => blocks.map((b) => (b.height === block ? { ...b, ...lie } : b));
       const member = await watch("judge", 9668, { session: `${shown}lies/` });
-      await until(`${name}, ${again ? "again" : "at first"}`, () => member.why).finally(() => member.stop());
+      await until(`${name}, ${isAgain ? "again" : "at first"}`, () => member.why).finally(() => member.stop());
       tamper = (blocks) => blocks;
-      assert.match(member.why!, new RegExp(`Block ${lie} comes out with another state than it says`), name);
-      assert.equal(LOST.test(member.why!), !again && !isBlamed, name);
-      assert.equal(log.slice(before).some((e: any) => e.name === "judge" && e.kind === "disagrees"), again || isBlamed, name);
-      assert.equal(JSON.parse(readFileSync(join(dir, "differs.json"), "utf8")).isPast, !again && !isBlamed, name);
+      const isTold = isAgain || isBlamed;
+      assert(member.why!.includes(isHad && !isTold ? `Block ${block} came out differently before we were stopped` : `Block ${block} ${says}`), `${name}: ${member.why}`);
+      assert.equal(LOST.test(member.why!), !isHad && !isTold, name);
+      assert.equal(log.slice(before).some((e: any) => e.name === "judge" && e.kind === "disagrees"), isTold, name);
+      if (isTold) assert.equal(JSON.parse(readFileSync(join(dir, "differs.json"), "utf8")).isPast, false, name);
     }
+  }
+  // The first block says whether states can be compared at all. Another state there is another engine's, and no hash is a wrong answer.
+  for (const [hash, says] of [["0OIl", /Block 1 can't be run: one of its hashes is none/], [other, undefined]] as const) {
+    back("judge-good");
+    const db = new DatabaseSync(join(dir, "seen.db")), before = log.length;
+    db.exec("INSERT OR REPLACE INTO note VALUES ('spoiled', 'yes')");
+    db.close();
+    tamper = (blocks) => blocks.map((b) => (b.height === 1 ? { ...b, storageHash: hash } : b));
+    const member = await watch("judge", 9668, { session: `${shown}lies/` });
+    let its = member.report();
+    await until(`block 1 with ${hash}`, () => (its = member.report()).why || its.block > top).finally(() => member.stop());
+    tamper = (blocks) => blocks;
+    if (says) assert.match(its.why!, says);
+    else assert.match(its.except!, /began with another first block, so its states can't be compared/);
+    assert.equal(log.slice(before).some((e: any) => e.name === "judge" && e.kind === "disagrees"), !!says);
   }
   // Blocks in a wrong order or form have to come right too, but it goes by none of their numbers.
   const orders: [name: string, first: number, lie: (blocks: any[]) => any[], says: RegExp][] = [
@@ -1041,6 +1064,7 @@ test("whatever a member finds wrong is held against the session only if its own 
     assert(log.slice(before).some((e: any) => e.name === "judge" && e.kind === "disagrees"), name);
     const { last } = JSON.parse(readFileSync(file, "utf8"));
     assert(last.block >= first && last.block <= first + 100, `${name}: until ${last.block}`);
+    assert.equal(last.given?.height, name.startsWith("a ") || name === "back in time" ? first : undefined, `${name}: the block is kept`);
     shownTo = first - 1;
     const again = await watch("judge", 9668, { session: `${shown}moved/` });
     try {

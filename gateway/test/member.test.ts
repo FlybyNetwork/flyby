@@ -192,8 +192,15 @@ test("a call our own engine had no room for is not held against the operator", a
   await assert.rejects(runAgain(client as never, url(), [{ ...block, time: "2" }], 2), isUnfit(/Our engine has block 2 with another time/));
   // One that had room again a moment later makes the same block.
   busy = 2;
-  assert.deepEqual(await runAgain({ getBlockByHeight: async () => ({ ...block, blockTimepoint: "1" }) } as never, url(), [{ ...block, calls: ["0x01", "0x02", "0x03"] }], 1), ["c"]);
+  let right = 0;
+  const its = { ...block, calls: ["0x01", "0x02", "0x03"] }, alike = { getBlockByHeight: async () => ({ ...block, blockTimepoint: "1" }) } as never;
+  await runAgain(alike, url(), [its], 1, undefined, () => void right++);
   assert.deepEqual(taken.splice(0), ["0x03", "0x01", "0x02", "dev_produceBlock"]);
+  // The states are compared only if that is asked for, and one that it had already isn't among those that are right.
+  await runAgain(alike, url(), [its], 2, undefined, () => void right++);
+  assert.equal(right, 1);
+  await runAgain(alike, url(), [{ ...its, storageHash: "d" }], 2);
+  await assert.rejects(runAgain(alike, url(), [{ ...its, storageHash: "d" }], 2, undefined, () => {}), isUnfit(/Block 2 came out differently before we were stopped/));
   // Nor is a block that it failed to make, whose calls are then in the next one.
   [kind, isStuck, busy] = ["backendTimeout", true, 0];
   for (const calls of [["0x01"], []]) {
@@ -216,7 +223,8 @@ test("a call our own engine had no room for is not held against the operator", a
 });
 
 test("blocks that skip one or go back in time are named", () => {
-  const block = (height: number, ms: number) => ({ height, time: `${ms}000000`, txsHash: "", eventsHash: "", storageHash: "", calls: [] });
+  const block = (height: number, ms: number) => ({ height, time: `${ms}000000`, txsHash: HASH, eventsHash: HASH, storageHash: HASH, calls: [] });
+  const HASH = "1".repeat(32);
   checkOrder([block(5, 100), block(6, 100), block(7, 101)], 4, 100_000_000n);
   assert.throws(() => checkOrder([block(5, 100), block(7, 101)], 4), /Block 6 is missing/);
   assert.throws(() => checkOrder([block(5, 100), block(6, 98)], 4), /Block 6 can't be run: .* 2 ms before/);
@@ -225,6 +233,9 @@ test("blocks that skip one or go back in time are named", () => {
   const most = String(2n ** 64n - 1n);
   checkOrder([{ ...block(5, 100), calls: ["0x", "0x09af"] }, { ...block(6, 100), time: most }], 4);
   for (const time of ["0100000000", "00", String(2n ** 64n)]) assert.throws(() => checkOrder([{ ...block(5, 100), time }], 4), { message: `Block 5 can't be run: no engine writes a time as ${time}`, doubt: "garbled" });
+  for (const field of ["txsHash", "eventsHash", "storageHash"]) for (const hash of ["", "0OIl", "1".repeat(31), "1".repeat(33), `${HASH} `]) {
+    assert.throws(() => checkOrder([{ ...block(5, 100), [field]: hash }], 4), { message: "Block 5 can't be run: one of its hashes is none", doubt: "garbled" });
+  }
   for (const call of ["", "zz", "00", "0x0", "0xAB", "0Xab", "0xzz", " 0x00", "0x00\n", "0x00 0", "\ud800"]) {
     assert.throws(() => checkOrder([{ ...block(5, 100), calls: ["0x00", call] }], 4), { message: "Block 5 can't be run: no engine reads one of its calls", doubt: "garbled" });
   }

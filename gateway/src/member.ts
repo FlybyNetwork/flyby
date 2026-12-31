@@ -13,7 +13,7 @@ import { DatabaseSync } from "node:sqlite";
 import { pipeline } from "node:stream/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Keypair, type rpc, StrKey } from "@stellar/stellar-sdk";
-import { type ContractAddress, hashContract, isThruputError, rv32Contract, toBase58 } from "@thruputchain/client";
+import { type ContractAddress, fromBase58, hashContract, isThruputError, rv32Contract, toBase58 } from "@thruputchain/client";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_port.ts";
 import { flyby_engine as random_engine } from "@flyby/sdk/bindings/flyby_random.ts";
 import { thruput_erc20_if } from "@flyby/sdk/bindings/flyby_token.ts";
@@ -465,7 +465,7 @@ export async function startMember(options: MemberOptions) {
     // After a new start the engine may run again what is known already.
     block: following ? Math.min(seen.height, at?.block ?? 1) : seen.height,
     from: seen.from > 1 ? seen.from : undefined,
-    signs: seen.signer === signer.publicKey() && !isDropped, time: Date.now(), signed, except: plain(seen.refusals()), ...seen.unsigned,
+    signs: seen.signer === signer.publicKey() && !isDropped, time: Date.now(), signed, except: plain([seen.refusals(), seen.isAlike === false && `The session's engine ${UNLIKE}`].filter(Boolean).join(". ") || undefined), ...seen.unsigned,
   });
   /** Its session doesn't know it, or does again, which may come of a change of the council. */
   async function lookForKey() {
@@ -928,18 +928,12 @@ export async function startMember(options: MemberOptions) {
         // In small steps, so that what they hold is signed soon.
         for (let i = 0; i < blocks.length; i += STEP) {
           const some = blocks.slice(i, i + STEP);
-          const states = await runAgain(client, node!.url, some, tip, options.isWitness ? async (height) => {
+          await runAgain(client, node!.url, some, tip, options.isWitness ? async (height) => {
             doubted = `Block ${height} came out differently, and the session has not given it again since`;
             const [again] = await after(height - 1);
             doubted = undefined;
             return again;
-          } : undefined);
-          if (!options.isWitness) {
-            const other = some.find(({ storageHash }, i) => states[i] !== storageHash);
-            // One that it had already says only what the state was then.
-            if (some.some((block) => block.height > tip && block.height < (other?.height ?? Infinity))) isOld = false;
-            if (other && seen.isAlike) throw new OtherRun(`Block ${other.height} comes out with another state than it says`, "engine", other);
-          }
+          } : undefined, !options.isWitness && seen.isAlike ? () => void (isOld = false) : undefined);
           height = some.at(-1)!.height;
           await take().catch((e) => {
             // What it took of these before that came out right too, so it's still signed.
@@ -1086,7 +1080,7 @@ export async function startMember(options: MemberOptions) {
       if (!blocks.length) throw new Error(`The session does not give block ${block} yet`);
       return blocks;
     });
-    if (first!.height !== block) throw new Disagreement(`The session gave block ${first!.height} for block ${block}`, "garbled");
+    checkOrder([first!], block - 1);
     return { time: millis(first!.time), state: first!.storageHash };
   };
 
@@ -1256,13 +1250,14 @@ export async function startMember(options: MemberOptions) {
 /** `time` is when the block at `height` was made, in nanoseconds as in the blocks. */
 export function checkOrder(blocks: Block[], height: number, time = 0n) {
   for (const block of blocks) {
-    const { height: is, time: made, calls } = block;
+    const { height: is, time: made } = block, wrong = (why: string) => new Disagreement(`Block ${height} can't be run: ${why}`, "garbled", block);
     if (is !== ++height) throw new Disagreement(`Block ${height} is missing, and the session gives block ${is} instead`, "garbled");
     // Our engine would not even read it, which looks like trouble of its own.
-    if (String(BigInt.asUintN(64, BigInt(made))) !== made) throw new Disagreement(`Block ${height} can't be run: no engine writes a time as ${made}`, "garbled", block);
-    if (!calls.every(isCall)) throw new Disagreement(`Block ${height} can't be run: no engine reads one of its calls`, "garbled", block);
+    if (String(BigInt.asUintN(64, BigInt(made))) !== made) throw wrong(`no engine writes a time as ${made}`);
+    if (!block.calls.every(isCall)) throw wrong("no engine reads one of its calls");
+    if (![block.txsHash, block.eventsHash, block.storageHash].every(isHash)) throw wrong("one of its hashes is none");
     // Our engine would not make it, and say nothing.
-    if (BigInt(made) < time) throw new Disagreement(`Block ${height} can't be run: it says that it was made ${Math.ceil(Number(time - BigInt(made)) / 1e6)} ms before the block it follows`, "garbled");
+    if (BigInt(made) < time) throw wrong(`it says that it was made ${Math.ceil(Number(time - BigInt(made)) / 1e6)} ms before the block it follows`);
     time = BigInt(made);
   }
 }
@@ -1271,13 +1266,21 @@ export function checkOrder(blocks: Block[], height: number, time = 0n) {
 export const MOST_CALL = 10 * 1024 * 1024 - 92;
 /** Whether an engine reads it as a call at all: whole bytes in small letters. */
 const isCall = (call: string) => call.length <= MOST_CALL && call.length % 2 === 0 && call.startsWith("0x") && !/[^0-9a-f]/.test(call.slice(2));
+const isHash = (text: string) => {
+  try {
+    return fromBase58(text, 32).length === 32;
+  } catch {
+    return false;
+  }
+};
 
 /** Why an engine does not take a call that says something about the call. All else is our engine's own trouble. */
 const LASTING = new Set(["invalidParams", "transactionInvalid", "transactionRejected"]);
 
-/** Runs the calls of the blocks past `tip`, and compares what came of all of them. Gives the hash of the state after each, which is the session's
- * only if both began alike. With `again`, which asks for a block once more, one that comes differently then is not held against the operator. */
-export async function runAgain(client: Client, url: string, blocks: Block[], tip = 0, again?: (height: number) => Promise<Block | undefined>) {
+/** Runs the calls of the blocks past `tip`, and compares what came of all of them, one block after the other. With `again`, which asks for a block
+ * once more, one that comes differently then is not held against the operator. With `onRight` the states are compared too, which can only be the same
+ * if both engines began alike. It hears of each block past `tip` that is right in all. */
+export async function runAgain(client: Client, url: string, blocks: Block[], tip = 0, again?: (height: number) => Promise<Block | undefined>, onRight?: () => void) {
   /** Those that our engine will never take make the block come out differently, which is seen below. */
   const refused = new Map<number, string>();
   let before: [string, object][] = [];
@@ -1304,14 +1307,15 @@ export async function runAgain(client: Client, url: string, blocks: Block[], tip
     before.push(["dev_produceBlock", { blockTimepoint: block.time }]);
   }
   await next();
-  const states: string[] = [];
   for (const block of blocks) {
     const head = await made(client, block.height);
     // A block that our engine left out gives its height to the next one, and an empty one has the same hashes at any time.
     if (head.time !== BigInt(block.time)) throw new Unfit(`Our engine has block ${block.height} with another time than we gave it`);
-    if (head.txsHash !== block.txsHash || head.eventsHash !== block.eventsHash) {
+    const isSame = head.txsHash === block.txsHash && head.eventsHash === block.eventsHash;
+    if (!isSame || (onRight && head.state !== block.storageHash)) {
       // It was stopped before it compared this one, and may have lost something as it was.
       if (block.height <= tip) throw new Unfit(`Block ${block.height} came out differently before we were stopped`);
+      if (isSame) throw new OtherRun(`Block ${block.height} comes out with another state than it says`, "engine", block);
       const why = refused.has(block.height) ? ` (${refused.get(block.height)})` : "";
       if (head.txsHash !== block.txsHash) throw new OtherRun(`Block ${block.height} comes out differently: the calls that the session gives with it are not the ones in its own hash${why}`, "garbled", block);
       const same = ({ time, txsHash, eventsHash, calls }: Partial<Block> = {}) => digest([time, txsHash, eventsHash, calls]);
@@ -1320,9 +1324,8 @@ export async function runAgain(client: Client, url: string, blocks: Block[], tip
       }
       throw new OtherRun(`Block ${block.height} comes out differently: its calls make something else than it says${why}`, "engine", block);
     }
-    states.push(head.state);
+    if (block.height > tip) onRight?.();
   }
-  return states;
 }
 
 /** A block just made is not always there to be read at once. */
@@ -1827,9 +1830,10 @@ export class Seen {
     return this.#note("state");
   }
 
-  /** Our engine's first block has the same state as the session's, so all later ones have to as well. */
-  get isAlike() {
-    return this.#note("alike") === "yes";
+  /** Our engine's first block has the same state as the session's, so all later ones have to as well. A folder of an older version doesn't say. */
+  get isAlike(): boolean | undefined {
+    const is = this.#note("alike");
+    return is === undefined ? undefined : is === "yes";
   }
 
   set isAlike(is: boolean) {

@@ -595,7 +595,7 @@ test("a member calls a time or a call wrong for its form only if no engine reads
   };
   const takes = (its: object) => {
     try {
-      checkOrder([{ height: 1, time: "1", txsHash: "", eventsHash: "", storageHash: "", calls: [], ...its }], 0);
+      checkOrder([{ height: 1, time: "1", txsHash: "1".repeat(32), eventsHash: "1".repeat(32), storageHash: "1".repeat(32), calls: [], ...its }], 0);
       return true;
     } catch {
       return false;
