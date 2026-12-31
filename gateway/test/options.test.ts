@@ -50,14 +50,13 @@ test("an option that is given twice is refused, as the last would count without 
   assert.match(said("--closing", "--closing"), /--closing is given twice/);
 });
 
-test("the other commands refuse an option that is given twice, and a port or a number that is none", () => {
+test("the commands for the operator, a council's change and a copy refuse an option that is given twice", () => {
   const says = (command: string, ...options: string[]) => spawnSync("node", [join(import.meta.dirname, `../src/${command}-main.ts`), ...options], { encoding: "utf8", timeout: 60_000 });
   for (const [command, why, ...options] of [
     // The last alone would ask for fewer signatures.
     ["change", /--threshold is given twice/, "propose", "--threshold=4", "--threshold=2"], ["change", /Give --threshold a whole number/, "propose", "--dir", dir, "--threshold=x"],
     ["operator", /--operator is given twice/, "cap", "XLM=0", "--operator=1", "--operator=2"],
-    ["witness", /--session is given twice/, "--session=http://a", "--session=http://b"],
-    ["member", /--port is given twice/, "--port=8790", "--port=8791"],
+    ["backup", /--dir is given twice/, "restore", join(dir, "copy"), "--dir=a", "--dir=b"],
   ] as const) {
     const { status, stdout, stderr } = says(command, ...options);
     assert.match(stdout + stderr, why);

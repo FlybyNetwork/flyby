@@ -1,9 +1,9 @@
 // What `npm run member` does beside the member itself, without an engine or a Stellar network.
 
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -79,6 +79,27 @@ test("a member stops on a full disk, waits for room however long, and goes on", 
   await until("full");
   child.kill("SIGTERM");
   assert.deepEqual(await ended, [0, null]);
+});
+
+test("a member takes the line of live/member.sh, whose own options come first and give way to those of whoever runs it", { timeout: 60_000 }, async (t) => {
+  const dir = folder(t);
+  const session = createServer((_, response) => void response.writeHead(503).end()).listen(0, "127.0.0.1");
+  await once(session, "listening");
+  t.after(() => (session.close(), session.closeAllConnections()));
+  const own = JSON.parse(/^ENTRYPOINT (\[.*\])$/m.exec(readFileSync(join(root, "live/member.Dockerfile"), "utf8"))![1]!) as string[];
+  const [, line] = /^docker run -d .* "\$IMAGE" (.*) > \/dev\/null$/m.exec(readFileSync(join(root, "live/member.sh"), "utf8"))!;
+  // What follows sh -s -- there. Nothing answers at the address in SESSION.
+  const more = ["--by", "A friend", "--keep-hours=", "--session", `http://127.0.0.1:${(session.address() as AddressInfo).port}`, "--network", "local", "--dir", join(dir, "member"), "--port", "0"];
+  const given = execFileSync("sh", ["-c", `printf '%s\\n' ${line}`, "sh", ...more], { encoding: "utf8", env: { ...process.env, SESSION: "http://127.0.0.1:9" } }).trimEnd().split("\n");
+  assert.deepEqual(given, ["--session", "http://127.0.0.1:9", "--keep-hours", "24", ...more]);
+  for (const [name, version] of [["thruput", `${THRUPUT} (test) flyby.99`], ["hog-devnode", CORE]]) writeFileSync(join(dir, name!), `#!/bin/sh\necho "${name} ${version}"\n`, { mode: 0o755 });
+  const child = spawn(process.execPath, [...own.slice(1), ...given], { cwd: root, stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, FLYBY_ENGINE: dir } });
+  t.after(() => child.kill("SIGKILL"));
+  let errors = "";
+  child.stderr.on("data", (some) => (errors += some));
+  const asked = await Promise.race([once(session, "request").then(() => true), once(child, "exit").then(() => false)]);
+  assert(asked, errors);
+  assert(existsSync(join(dir, "member/key.json")));
 });
 
 /** Only by its version Thruput's release, so that no engine that this computer has is found. */
