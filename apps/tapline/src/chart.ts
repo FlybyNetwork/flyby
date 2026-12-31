@@ -189,8 +189,38 @@ export function follow(view: View, price: number, height: number, passed: number
   }
 }
 
-/** No line is drawn over more milliseconds than this without a price. At rest they are a second apart. */
-const HOLE = 3000;
+/** Milliseconds for which a price of a second that is over may still be on its way. */
+const LATE = 250;
+
+type Point = Scene["prices"][number];
+
+/** The line through these prices until `now`, in pieces, as the contract counts them second by second. The price in force as a second
+ * starts belongs to it too, if one comes in it. A second in which none came has no line. */
+export function piecesOf(prices: Point[], now: number) {
+  const last = prices.at(-1)!;
+  /** The end of the second after that price. */
+  const end = (Math.floor(last.at / 1000) + 2) * 1000 - 1;
+  const pieces: Point[][] = [];
+  let before: Point | undefined;
+  for (const point of now < end + LATE ? [...prices, { at: Math.max(last.at, Math.min(now, end)), price: last.price }] : prices) {
+    const second = Math.floor(point.at / 1000);
+    const passed = before && second - Math.floor(before.at / 1000);
+    if (passed !== 0) {
+      if (before) pieces.at(-1)!.push({ at: Math.floor(before.at / 1000) * 1000 + 999, price: before.price });
+      if (passed === 1) pieces.at(-1)!.push({ at: second * 1000, price: before!.price });
+      else pieces.push([]);
+    }
+    pieces.at(-1)!.push(before = point);
+  }
+  if (now >= end + LATE) pieces.at(-1)!.push({ at: end - 1000, price: last.price });
+  return pieces;
+}
+
+/** This price, or the nearest that the piece has in the column at `ms`: a smoothed line must not touch what the prices didn't. */
+function inColumn(piece: Point[], ms: number, price: number) {
+  const its = piece.filter(({ at }) => columnAt(at) === columnAt(ms)).map((point) => point.price);
+  return its.length ? Math.min(Math.max(...its), Math.max(Math.min(...its), price)) : piece.at(-1)!.price;
+}
 
 /** Milliseconds in which the tip of the line goes most of the way over a tick of the price. */
 const EASE = 250;
@@ -509,7 +539,8 @@ export class Chart {
     this.row = Math.min(...Array.from({ length: Math.max(1, columnAt(now) + COLUMNS + 1 - opens) }, (_, i) => this.high(opens + i)));
     const isThere = passed > 250 || !this.cells.size || Math.abs(this.step / this.row - 1) < 0.002;
     this.step = isThere ? this.row : this.row + (this.step - this.row) * Math.exp(-passed / ZOOM);
-    this.tip = passed > 250 || this.calm.matches ? last.price : eased(this.tip, last.price, this.step, passed);
+    const pieces = piecesOf(prices, now);
+    this.tip = passed > 250 || this.calm.matches ? last.price : inColumn(pieces.at(-1)!, now, eased(this.tip, last.price, this.step, passed));
     follow(this.view, this.tip, this.rows * this.step, passed / 1000);
     const { label, tagged } = this.priced(this.tip);
     const { width, height, small, squares } = this.size;
@@ -542,14 +573,11 @@ export class Chart {
     trail.addColorStop(0.7, colours.ink);
     pen.strokeStyle = trail;
     pen.beginPath();
-    let before = prices[0]!.at;
-    for (const { at, price } of prices) {
+    for (const piece of pieces) for (const [i, { at, price }] of piece.entries()) {
       // The newest come from the tip to where they were.
       const part = within((now - at) / (2 * EASE));
-      pen[at - before > HOLE ? "moveTo" : "lineTo"](when(at), this.y(this.tip + (price - this.tip) * part));
-      before = at;
+      pen[i ? "lineTo" : "moveTo"](when(at), this.y(part < 1 ? inColumn(piece, at, this.tip + (price - this.tip) * part) : price));
     }
-    if (now - before <= HOLE) pen.lineTo(tip.x, tip.y);
     pen.stroke();
     pen.fillStyle = colours.ink;
     pen.beginPath();
