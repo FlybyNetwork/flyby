@@ -594,6 +594,25 @@ test("signing out leaves the keys with the account, and the next page has new on
   assert.equal(localStorage.getItem(`app-keys-${address}`), keys);
 });
 
+test("a page opened by its number names the address at which passkeys work, with the port it is at", async (t) => {
+  const own = globalThis.location;
+  t.after(() => Object.assign(globalThis, { location: own }));
+  for (const [hostname, port, says] of [
+    ["127.0.0.1", "5180", "Open http://localhost:5180 instead: a passkey belongs to a name"],
+    ["127.0.0.1", "5183", "Open http://localhost:5183 instead: a passkey belongs to a name"],
+    ["[::1]", "", "Open http://localhost instead: a passkey belongs to a name"],
+    // Another machine's, which localhost isn't.
+    ["192.0.2.20", "5180", "Open this page by its name instead of its number: a passkey belongs to a name"],
+  ] as const) {
+    Object.assign(globalThis, { location: { ...own, protocol: "http:", hostname, port } });
+    const { button } = await open();
+    button.press();
+    await turns();
+    assert.equal(dialog()!.all.filter(({ textContent }) => textContent === says).length, 2, `${hostname} ${port}`);
+    leave();
+  }
+});
+
 test("each visit writes anew who is signed in, and has a passkey's account made behind", async () => {
   const shared = { ...globalThis.location, hostname: "app.flyby.network" };
   const own = globalThis.location;
