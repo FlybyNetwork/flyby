@@ -217,7 +217,7 @@ function* cases(from: number, to: number) {
   }
 }
 
-test("with any settings it takes, no new offer asks less than the fair price or bids more", () => {
+test("with any settings it takes and usual moves of up to 5%, no new offer asks less than the fair price or bids more", () => {
   const ends = { edge: [1e-6, 0.05], caution: [1e-6, 10], levels: [1, 8], use: [1e-3, 1], most: [0.6, 1], loss: [1e-6, 1] };
   let all: Record<string, number>[] = [{}];
   for (const [name, values] of Object.entries(ends)) all = all.flatMap((own) => values.map((value) => ({ ...own, [name]: value })));
