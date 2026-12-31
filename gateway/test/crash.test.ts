@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Keypair } from "@stellar/stellar-sdk";
-import type { ContractAddress } from "@thruputchain/client";
+import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { Counter as EngineCounter } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import { ERC20, FlybyToken } from "@flyby/sdk/bindings/flyby_token.ts";
@@ -37,7 +37,7 @@ import {
 } from "@flyby/sdk";
 import { engineCode } from "../src/artifacts.ts";
 import type { Block } from "../src/journal.ts";
-import { startMember, whole } from "../src/member.ts";
+import { Seen, startMember, whole } from "../src/member.ts";
 import { XLM_LOW } from "../src/session.ts";
 import { uploadCode } from "../src/stellar.ts";
 import { type Compared, ENDS, verdict } from "../src/verdict.ts";
@@ -314,6 +314,28 @@ test("old blocks that went can still be checked, from the first one or from a st
       await member.stop();
     }
   }
+  // Its folder may have lost something, so it is made again at the same state. Only if that differs too the session is blamed, and it doesn't begin for ever.
+  const seen = new Seen(join(folder, "seen.db")), { height } = seen, { fetch: ask } = globalThis;
+  seen.close();
+  const otherHash = toBase58(randomBytes(32) as Uint8Array as Parameters<typeof toBase58>[0]);
+  const altered = t.mock.method(globalThis, "fetch", async (...what: Parameters<typeof fetch>) => {
+    const answer = await ask(...what);
+    if (!/\/blocks\?/.test(String(what[0])) || !answer.ok) return answer;
+    const blocks: Block[] = await answer.json();
+    return new Response(JSON.stringify(blocks.map((b) => (b.height > height ? { ...b, storageHash: otherHash } : b))), { headers: { "newest-block": answer.headers.get("newest-block") ?? "" } });
+  });
+  for (const isOld of [true, false]) {
+    let isBlamed = false;
+    const member = await startMember({
+      session: `${URL}/`, dir: folder, host: "127.0.0.1", port: 9642, recent: true, stellar: net,
+      report: (event: { kind?: string }) => (isBlamed ||= event.kind === "disagrees"), onExit: (why) => t.diagnostic(why),
+    });
+    await until("the difference", async () => !!member.why, 120).finally(() => member.stop());
+    assert.match(member.why!, /another state/);
+    assert.equal(/may have lost something/.test(member.why!), isOld);
+    assert.equal(isBlamed, !isOld);
+  }
+  altered.mock.restore();
 });
 
 test("a kill in the middle of a refill leaves the faucet all that it brought", async () => {

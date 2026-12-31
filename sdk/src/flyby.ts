@@ -33,7 +33,8 @@ export interface CouncilReport {
   signed?: { what: "commit" | "cash-out" | "results"; time: number };
   /** The last time it was asked to sign something that its own engine did not get. */
   refused?: { why: string; time: number };
-  /** Questions that it could not tell of yet, as its own engine hadn't come that far. */
+  /** Questions that it could not tell of yet: its own engine hadn't come that far, or was started again and has yet to run a new block
+   * that comes out right, before it calls results or a state wrong. */
   open?: number;
   /** Questions that it didn't sign and that it can't decide on for some other reason, or had no room for. */
   left?: number;

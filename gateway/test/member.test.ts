@@ -20,6 +20,7 @@ import { checkForRecent } from "../src/node.ts";
 import { bundleMessage, cashOutMessage } from "../src/stellar.ts";
 import { fromText, save } from "../src/text.ts";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_port.ts";
+import { watchLog } from "./disk.ts";
 
 const COUNT = 250;
 const place = (n: number) => `${1n << 32n}-${n}`;
@@ -179,21 +180,32 @@ test("a call our own engine had no room for is not held against the operator", a
   }).listen(0, "127.0.0.1");
   await once(engine, "listening");
   t.after(() => void engine.close());
-  const client = { getBlockByHeight: async () => ({ txsHash: "other", eventsHash: "other" }) };
+  const client = { getBlockByHeight: async () => ({ blockTimepoint: "1", txsHash: "other", eventsHash: "other", storageHash: "other" }) };
   const block = { height: 2, time: "1", txsHash: "a", eventsHash: "b", storageHash: "c", calls: ["0x00"] };
   let again: (() => Promise<typeof block | undefined>) | undefined;
   const url = () => `http://127.0.0.1:${(engine.address() as AddressInfo).port}`;
   const run = () => runAgain(client as never, url(), [block], 1, again);
   for (kind of ["overloaded", "backendTimeout", "backendUnavailable", "something new"]) await assert.rejects(run, /Our engine did not take a call by block 2/);
   assert.deepEqual(taken, [], "the block isn't made without its calls");
+  // One that it had made before this start, or made at another time than it was told, says nothing about the operator.
+  const isUnfit = (why: RegExp) => (e: Error) => why.test(e.message) && e.constructor.name === "Unfit" && !("doubt" in e);
+  await assert.rejects(runAgain(client as never, url(), [block], 2), isUnfit(/Block 2 came out differently before we were stopped/));
+  await assert.rejects(runAgain(client as never, url(), [{ ...block, time: "2" }], 2), isUnfit(/Our engine has block 2 with another time/));
   // One that had room again a moment later makes the same block.
   busy = 2;
-  await runAgain({ getBlockByHeight: async () => block } as never, url(), [{ ...block, calls: ["0x01", "0x02", "0x03"] }], 1);
+  let right = 0;
+  const its = { ...block, calls: ["0x01", "0x02", "0x03"] }, alike = { getBlockByHeight: async () => ({ ...block, blockTimepoint: "1" }) } as never;
+  await runAgain(alike, url(), [its], 1, undefined, () => void right++);
   assert.deepEqual(taken.splice(0), ["0x03", "0x01", "0x02", "dev_produceBlock"]);
+  // The states are compared only if that is asked for, and one that it had already isn't among those that are right.
+  await runAgain(alike, url(), [its], 2, undefined, () => void right++);
+  assert.equal(right, 1);
+  await runAgain(alike, url(), [{ ...its, storageHash: "d" }], 2);
+  await assert.rejects(runAgain(alike, url(), [{ ...its, storageHash: "d" }], 2, undefined, () => {}), isUnfit(/Block 2 came out differently before we were stopped/));
   // Nor is a block that it failed to make, whose calls are then in the next one.
   [kind, isStuck, busy] = ["backendTimeout", true, 0];
   for (const calls of [["0x01"], []]) {
-    await assert.rejects(runAgain(client as never, url(), [block, { ...block, height: 3, calls }], 1), (e: Error) => /did not make a block/.test(e.message) && e.constructor.name === "Unfit");
+    await assert.rejects(runAgain(client as never, url(), [block, { ...block, height: 3, calls }], 1), (e: Error) => /did not make a block/.test(e.message) && e.constructor.name === "Broken");
   }
   [isStuck, busy] = [false, Infinity];
   busy = Infinity;
@@ -212,11 +224,22 @@ test("a call our own engine had no room for is not held against the operator", a
 });
 
 test("blocks that skip one or go back in time are named", () => {
-  const block = (height: number, ms: number) => ({ height, time: `${ms}000000`, txsHash: "", eventsHash: "", storageHash: "", calls: [] });
-  checkOrder([block(5, 100), block(6, 100), block(7, 101)], 4, 100);
+  const block = (height: number, ms: number) => ({ height, time: `${ms}000000`, txsHash: HASH, eventsHash: HASH, storageHash: HASH, calls: [] });
+  const HASH = "1".repeat(32);
+  checkOrder([block(5, 100), block(6, 100), block(7, 101)], 4, 100_000_000n);
   assert.throws(() => checkOrder([block(5, 100), block(7, 101)], 4), /Block 6 is missing/);
   assert.throws(() => checkOrder([block(5, 100), block(6, 98)], 4), /Block 6 can't be run: .* 2 ms before/);
-  assert.throws(() => checkOrder([block(5, 100)], 4, 101), /Block 5 can't be run/);
+  assert.throws(() => checkOrder([block(5, 100)], 4, 100_000_100n), /Block 5 can't be run: .* 1 ms before/);
+  // What an engine would not read says something about the session, and nothing about ours.
+  const most = String(2n ** 64n - 1n);
+  checkOrder([{ ...block(5, 100), calls: ["0x", "0x09af"] }, { ...block(6, 100), time: most }], 4);
+  for (const time of ["0100000000", "00", String(2n ** 64n)]) assert.throws(() => checkOrder([{ ...block(5, 100), time }], 4), { message: `Block 5 can't be run: no engine writes a time as ${time}`, doubt: "garbled" });
+  for (const field of ["txsHash", "eventsHash", "storageHash"]) for (const hash of ["", "0OIl", "1".repeat(31), "1".repeat(33), `${HASH} `]) {
+    assert.throws(() => checkOrder([{ ...block(5, 100), [field]: hash }], 4), { message: "Block 5 can't be run: one of its hashes is none", doubt: "garbled" });
+  }
+  for (const call of ["", "zz", "00", "0x0", "0xAB", "0Xab", "0xzz", " 0x00", "0x00\n", "0x00 0", "\ud800"]) {
+    assert.throws(() => checkOrder([{ ...block(5, 100), calls: ["0x00", call] }], 4), { message: "Block 5 can't be run: no engine reads one of its calls", doubt: "garbled" });
+  }
 });
 
 test("a witness rests when Stellar's server says it asks too often, and a member goes on", async (t) => {
@@ -479,7 +502,7 @@ test("a block that was seen cannot come back as another one", (t) => {
   assert.throws(() => seen.past(6), /not known/);
 
   // The engine begins again: the same ones may come, up to where we signed.
-  seen.forget();
+  seen.goFrom(1);
   assert.throws(() => seen.past(5), /not known/);
   assert.equal(seen.keep(blocks.slice(0, 3), ""), seen.past(4));
   for (const change of [{ time: "9" }, { eventsHash: "other" }, { txsHash: "other" }]) {
@@ -522,14 +545,42 @@ test("a member that begins again far behind can be stopped on the way", (t) => {
   seen.add(25_000, { bundles: [], exits: [] });
   assert.equal(seen.past(25_000), past);
 
-  seen.forget();
+  seen.goFrom(1);
   const early = seen.keep(blocks(2, 300), "");
   assert.equal(seen.past(300), early);
   // What came out wrong on the way is no more held against the right one than at the end.
-  seen.forget();
+  seen.goFrom(1);
   assert.throws(() => seen.past(300), /not known/);
-  assert.equal(seen.keep(blocks(2, 25_000), ""), past);
+  // The next start goes on from what this engine got right, though the memory is far ahead, and what came after may have been garbled.
+  assert.equal(seen.compared, 1);
+  const right = seen.keep(blocks(2, 200), "");
+  seen.keep(blocks(201, 300, "garbled"), right);
+  seen.goFrom(200);
+  assert.deepEqual([seen.compared, seen.past(200), seen.past(25_000)], [200, right, past]);
+  assert.equal(seen.keep(blocks(201, 25_000), right), past);
   assert.throws(() => seen.keep(blocks(2, 25_000, "other"), ""), /was another one before/);
+});
+
+test("a folder that an older version went on with goes on from there", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-back-")), file = join(root, "seen.db");
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const blocks = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) =>
+    ({ height: from + i, time: String(from + i), txsHash: "none", eventsHash: "none", storageHash: "", calls: [] }));
+  const seen = new Seen(file);
+  let past = seen.keep(blocks(2, 200), "");
+  seen.add(200, { bundles: [], exits: [] });
+  seen.compared = 200;
+  // That one writes down only how far it is, and keeps the last 10,000 blocks.
+  for (let from = 201; from <= 12_000; from += 100) {
+    past = seen.keep(blocks(from, from + 99), past);
+    seen.add(from + 99, { bundles: [], exits: [] });
+  }
+  seen.close();
+  const again = new Seen(file);
+  t.after(() => again.close());
+  const from = Math.min(12_000, again.compared);
+  again.goFrom(from);
+  assert.deepEqual([from, again.past(from)], [12_000, past]);
 });
 
 test("an action is signed only while the commit it rests on is on Stellar or goes with it", async (t) => {
@@ -1191,4 +1242,73 @@ test("a member signs results only for the hub's next number", async () => {
   setTimeout(() => (number = 5n), 200);
   await check(6n, 60_000);
   assert.equal(asked, 2);
+});
+
+test("a member waits for the disk before it signs, and only then, so a power cut takes nothing that it signed", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-member-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const [file, signer] = [join(root, "seen.db"), Keypair.random()];
+  const seen = new Seen(file), disk = watchLog(t, file);
+  const block = (height: number, txsHash = "a") => ({ height, time: height, txsHash, eventsHash: "b", transactions: [] }) as never;
+  const bundle = (number: number, fill: number) => ({ app: "app", actions: [], commits: [{ delegation: 7n, number: BigInt(number), state: Buffer.alloc(8, fill) }] }) as never;
+  let past = "", height = 1;
+  const run = (to: number) => {
+    const { onDisk } = disk;
+    while (height < to) {
+      past = seen.keep([block(++height)], past);
+      seen.held([]);
+      seen.add(height, { bundles: [bundle(height, 1)], exits: [] });
+      seen.states = [[height + 1, "00"]];
+    }
+    assert.equal(disk.onDisk, onDisk, "running blocks waits for no disk");
+    assert.ok(disk.log().length > onDisk);
+    // On a Mac FULL alone doesn't reach the drive.
+    assert.equal(disk.db.prepare("PRAGMA fullfsync").get()!.fullfsync, 1);
+  };
+  let signs = 0;
+  const { sign } = signer;
+  signer.sign = function (data) {
+    signs++;
+    assert.equal(disk.onDisk, disk.log().length, "the disk has all of it when it signs");
+    return sign.call(this, data);
+  };
+  const message = randomBytes(32), question = { header: "h", body: "a commit" };
+  run(20);
+  assert.ok(signer.verify(message, seen.sign(signer, message)));
+  // Asked too early, and again once it's there. The second one changes nothing in its memory.
+  seen.ask(question);
+  seen.end(question, "open", "Not seen yet");
+  run(30);
+  seen.ask(question);
+  seen.sign(signer, message);
+  run(40);
+  seen.resultsAt = 40;
+  seen.sign(signer, message);
+  seen.sign(signer, message);
+  assert.equal(signs, 4);
+  const signedAt = disk.onDisk;
+  run(60);
+  const [db, log] = [readFileSync(file), disk.log()];
+  t.mock.restoreAll();
+  seen.close();
+
+  const heights = new Set<number>();
+  // Also in the middle of a page, and with what a disk may leave behind it.
+  for (let end = signedAt; end <= log.length; end += 1709) for (const rest of [Buffer.alloc(0), Buffer.alloc(5000, 7)]) {
+    const copy = join(root, `${end}-${rest.length}.db`);
+    writeFileSync(copy, db);
+    writeFileSync(`${copy}-wal`, Buffer.concat([log.subarray(0, end), rest]));
+    const back = new Seen(copy);
+    heights.add(back.height);
+    assert.ok(back.height >= 40, `it knows block ${back.height}, and signed at 40`);
+    assert.equal(back.resultsAt, 40);
+    // All that it knows belongs to one block, so it can go on from there.
+    assert.ok(back.past(back.height));
+    assert.equal(back.supports({ bundle: bundle(back.height, 1) }), true);
+    assert.equal(back.supports({ bundle: bundle(back.height + 1, 1) }), false);
+    assert.throws(() => back.supports({ bundle: bundle(40, 2) }), Contradiction);
+    assert.throws(() => back.keep([block(40, "other")], back.past(39)), /was another one before/);
+    back.close();
+  }
+  assert.ok(heights.size > 10, "cuts at many blocks were tried");
 });
