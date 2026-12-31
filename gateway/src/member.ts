@@ -1317,8 +1317,15 @@ export async function runAgain(client: Client, url: string, blocks: Block[], tip
     before.push(["dev_produceBlock", { blockTimepoint: block.time }]);
   }
   await next();
-  for (const block of blocks) {
-    const head = await made(client, block.height);
+  // All at once, as a question for each block costs more than the answer.
+  const answers = await askAll(url, blocks.map(({ height }) => ["getBlockByHeight", { blockHeight: String(height) }]));
+  const networkHash = toBase58(client.network.networkHash);
+  for (const [i, block] of blocks.entries()) {
+    const { height, time, txsHash, eventsHash, storageHash } = block;
+    const right = { blockHeight: String(height), networkHash, blockTimepoint: time, txsHash, eventsHash, storageHash };
+    const isRight = Object.entries(right).every(([name, value]) => answers[i]?.result?.[name] === value);
+    // Any other answer is asked for by the client, which knows one that is wrong from one that is none.
+    const head = isRight ? { time: BigInt(time), txsHash, eventsHash, state: storageHash } : await made(client, height);
     // A block that our engine left out gives its height to the next one, and an empty one has the same hashes at any time.
     if (head.time !== BigInt(block.time)) throw new Unfit(`Our engine has block ${block.height} with another time than we gave it`);
     const isSame = head.txsHash === block.txsHash && head.eventsHash === block.eventsHash;
