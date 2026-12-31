@@ -188,8 +188,9 @@ export class Bidder extends Account {
       if (refused) back.set(String(refused.fields.bidder), refused.fields.kept);
       return true;
     }, () => sealed.size >= all.length);
-    // Each bid is opened or given back by then. An event that is still on its way is looked for again, one from too far back is not.
-    if (typeof over === "bigint" && until >= over) this.#over.set(auction, found);
+    // Each bid is opened or given back by then. An event that is still on its way is looked for again, one from too far back is not. The last
+    // block on the list can still get more.
+    if (typeof over === "bigint" && until > over) this.#over.set(auction, found);
     return found;
   }
 
