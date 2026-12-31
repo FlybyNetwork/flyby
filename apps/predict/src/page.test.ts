@@ -67,7 +67,9 @@ const toldNow = () => (JSON.parse(localStorage.getItem(`predict-told-${app}-${to
 let money: { say(text: string): void; changed(): void; collect(): Promise<unknown>; inPlay(): string };
 let opened = 0;
 modules.module("../../panel.ts", { namedExports: { startMoney: (given: typeof money) => ((money = given), { open: async () => void opened++ }) } });
-modules.module("../../lately.ts", { namedExports: { lately: async () => [] } });
+/** What the feed kept of the seconds before: one price for each. */
+let kept: { at: number; price: number }[] = [];
+modules.module("../../lately.ts", { namedExports: { lately: async () => kept } });
 modules.module("../../arrival.ts", { namedExports: { countUp: (at: Element, to: bigint) => { at.textContent = String(Number(to) / 1e7); } } });
 let now = 0;
 modules.module("../../clock.ts", { namedExports: { sessionClock: () => ({ now: () => now, heard() {} }) } });
@@ -664,11 +666,42 @@ test("before the sign-in a press plays for points, and nothing is sent", async (
   now += 200;
   take({ price: 48_005 });
   tick();
-  now += 8800;
+  now += 9500;
   take({ price: 48_010 });
-  now += 1200;
+  now += 500;
   tick();
   assert.deepEqual([bets(), has(), latest()], [["won", "lost"], 99.75, ["−5", "+4.75"]]);
+});
+
+test("a practice bet gives the points back if the page missed its price to beat, and the feed's history gives it none", async () => {
+  const { has, take, tick, bets, text } = await visit({ isIn: false });
+  now += 1300;
+  take({ price: 48_010 });
+  now += 100;
+  press(true);
+  now += 100;
+  tick();
+  assert.deepEqual(bets(), ["open"]);
+  // The middle of each second that was missed.
+  kept = [1500, 2500, 3500].map((ms) => ({ at: T0 + ms, price: 48_005 }));
+  now = T0 + 5000;
+  take({ price: 48_007 });
+  await wait(20);
+  kept = [];
+  tick();
+  assert.deepEqual([bets(), has(), text("said")], [["back"], 100, "There was no price, so your 5 came back."]);
+  now = T0 + 11_600;
+  take({ price: 48_007 });
+  tick();
+  assert.deepEqual([bets(), has()], [["back"], 100]);
+});
+
+test("in practice the 21st press is refused as the session refuses it", async () => {
+  const { has, bets, text } = await visit({ isIn: false });
+  (elements.get("stakes")!.children[0] as unknown as { onclick(): void }).onclick();
+  for (let i = 0; i < 21; i++) press(true);
+  assert.deepEqual([bets().length, has()], [20, 80]);
+  assert.equal(text("notice"), "You have as many bets open as there can be. Wait for one to end.");
 });
 
 test("closing the log-in window is no failure", async () => {

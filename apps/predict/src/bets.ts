@@ -5,6 +5,12 @@ export const RUNS_MS = 10_000;
 /** What a win pays for each XLM, and how long after the press the price to beat is read. As there too. */
 export const PAYS = 1.95;
 export const START_MS = 200;
+/** A bet that has none by then gives the stake back. There too. */
+export const START_BY_MS = 1000;
+/** No bet is taken without a price that is newer than this, and none ends at an older one. There too. */
+export const STALE_MS = 700;
+/** The most bets of one player that are open at once. There too. */
+export const MOST_OPEN = 20;
 /** What a win brings on top of the stake. */
 export const gain = (stake: number) => Math.round(stake * (100 * PAYS - 100)) / 100;
 

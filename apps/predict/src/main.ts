@@ -10,7 +10,7 @@ import { Told, xlm } from "../../money.ts";
 import { startMoney } from "../../panel.ts";
 import { NotSignedIn, startSignIn } from "../../signin.ts";
 import { isSure } from "../../why.ts";
-import { away, type Bet, chip, forgotten, gain, lostSight, PAYS, type Price, RUNS_MS, written } from "./bets.ts";
+import { away, type Bet, chip, forgotten, gain, lostSight, PAYS, type Price, RUNS_MS, STALE_MS, written } from "./bets.ts";
 import { Board, isGone } from "./board.ts";
 import { ago, betsOf, readKept, rowsOf } from "./kept.ts";
 import { BetEvent, isFrom, LANDS_MS, Player, SettleEvent, START } from "./player.ts";
@@ -18,8 +18,6 @@ import { Practice } from "./practice.ts";
 import { startSounds } from "./sounds.ts";
 import { type Settled, Table } from "./table.ts";
 
-/** No bet is taken without a price that is newer, as in contract/src/lib.rs. */
-const STALE_MS = 700;
 /** Without a price for this long the page says so, and no bet is said to win. */
 const SILENT_MS = 3000;
 /** So long the line is kept. */
@@ -134,6 +132,7 @@ function began(up: boolean, on = stake) {
 }
 function practise(up: boolean) {
   if (age() > STALE_MS) return notice(isLive() ? REFUSED.NoPrice : `${NO_PRICE}, so nothing was bet.`);
+  if (practice.isFull(clock.now())) return notice(REFUSED.TooMany);
   if (practice.bet(up, stake, prices.at(-1)!, clock.now(), performance.now())) return began(up);
   if (!practice.again(STAKES[0]!)) return notice(`You have ${written(practice.points)} points left for a bet.`);
   notice(`You have ${START} new points.`);
@@ -362,6 +361,8 @@ const { again } = flyby.watch({
         const at = Number(quote.fields.at / 1_000_000n), price = Number(quote.fields.price) / 1e8;
         if (at - (prices.at(-1)?.at ?? 0) > SILENT_MS) {
           prices = [];
+          // The history has one price for each second, and the contract may have started a bet at another.
+          ended(practice.missed(performance.now()));
           before(at).catch((e) => console.warn("Could not read the prices before:", e));
         }
         prices = [...prices.filter((one) => one.at > at - PAST_MS), { at, price }];

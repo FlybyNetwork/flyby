@@ -50,6 +50,8 @@ The [guide](../../site/docs/templates/predict/index.html) explains the contract,
   moment got 0.13% of a stake more than by waiting for the timer. Somebody with two accounts could hold off the end of a bet for up to 0.1
   seconds, with a row of small bets that end just before it, and take a better price. That is worth about 1.7% of a stake on average, and
   2.4% on the best of three days for somebody who also times the press. The bank keeps 2.5%, so it doesn't pay.
+- **Practice** goes by the prices that reach the page. If it misses more than 3 seconds of them, a practice bet that still waits for its
+  price to beat gives the points back. One that has it can end by the middle of a second, and so differently from a real one.
 - **If a timer gets lost**, nothing ends that bet by itself. Anyone can call `settle` for it, and its player's page does so 10
   seconds after the end. If nobody does for a week, the stake goes back.
 - **Timers can be used up.** The session runs only 1,000 of them for one app. Somebody with 50 accounts and about 1,000 XLM in open bets
