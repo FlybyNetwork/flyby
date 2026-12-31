@@ -39,8 +39,9 @@ moves can take effect before the next one, and in a session all of them can, whi
 - **Many at once:** each block of a session takes one call that changes Exchange's order book, and one such call can take back all of an account's
   offers and place up to 16 new ones. On a PC, sending straight to the engine and waiting for each answer, one maker alone got
   [66 such calls a second](evidence/book-rate.txt) on a quick disk. With 10 people who each moved an offer without a pause, 72 ran a second, 1 to 3 of them the
-  maker's. When the PC's disk was slower, [44 ran in all](evidence/book-long.txt).
-  On the quick disk a call took 86 to 93 ms at the median, and 221 to 266 ms for the maker.
+  maker's, whose every call moved tokens. When the PC's disk was slower, [44 ran in all](evidence/book-long.txt).
+  On the quick disk a call took 86 to 93 ms at the median, and 221 to 266 ms for the maker. Our market maker's calls usually move no tokens. While
+  the disk got slower, it got [16 to 18 a second, of 44 to 61 in all](evidence/book-rule.txt).
 - **Room in the book:** Exchange keeps up to 32 offers on each side. When a side is full, the offer that promises the least makes way, which is the
   smallest for its distance from the price. An account with more than 8 offers there loses one of its own. [Its other limits](apps/exchange/README.md)
 - **An ordinary exchange** has more traders and coins, and is ready for real money. [What each does better](https://flyby.network/use/exchange/#ordinary)

@@ -205,10 +205,10 @@ try {
         const at = first + n * EVERY;
         await sleep(Math.max(0, at - performance.now()));
         late.push(performance.now() - at);
-        const price = PRICE * (1 + Math.random() * 0.0004), orders = quoted(price, 0, FUNDS, { ...DEFAULTS, levels }).map((o) => ({ buy: o.buy, price: BigInt(o.price), lots: BigInt(o.lots), rest: true, until: 0n }));
+        const price = PRICE * (1 + Math.random() * 0.0004), orders = placed(quoted(price, 0, FUNDS, { ...DEFAULTS, levels }));
         await run(wallet, place.invocation(book, gas(), { orders, replace: true }), place).then(({ receipt }) => {
-          const placed = answers(receipt);
-          assert(placed.length === levels * 2 && placed.every(({ open }, k) => open === orders[k]!.lots));
+          const got = answers(receipt);
+          assert(got.length === levels * 2 && got.every(({ open }, k) => open === orders[k]!.lots));
           waits.push(performance.now() - at);
         }, (e: Error) => refused.push(`${e.name}: ${e.message}`));
       }

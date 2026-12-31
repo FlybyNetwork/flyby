@@ -39,8 +39,8 @@ npm run maker -w @flyby/exchange -- --dir data/mine --gateway https://session.fl
   asked for test money since, after the last fetch, also one that brought nothing. So a fetch after a loss can raise that limit.
 - It lets the book's contract take its tokens. So give it only the address of a book whose code you trust.
 - Put your own numbers in `settings.json` there. `DEFAULTS` in `maker/quotes.ts` lists them, and how it sets its prices is in the same file. With
-  one or two `levels` its bids never keep the sum that the last ones had, and with only a few hundred XLM they often don't. With three they
-  keep it on about four of five moves at $1. More of its calls move tokens then.
+  one or two `levels` its bids almost never keep the sum that the last ones had when the price moves, and with only a few hundred XLM they often
+  don't. With three they keep it on about four of five moves at $1. More of its calls move tokens then.
 - Ctrl-C takes its offers out of the book, which can go on for up to 20 seconds after npm has ended.
 
 A program that's all your own needs `place`, `cancel` and `depth` from `src/exchange.ts`. `maker/play.ts` is a short example. It makes random trades,
@@ -74,7 +74,9 @@ After a change to `contract/`, run `npm run contracts -- exchange`.
 - **Turns:** when several calls wait for the book, the engine's code gives the block to the one that finishes first. The others have to be sent
   again, which the SDK's `run` does. On a PC, sending straight to the engine and waiting for each answer, one maker alone got
   [66 calls a second](../../evidence/book-rate.txt) on a quick disk, each with all 16 offers. With 10 people who each moved an offer without a pause, 72 ran a
-  second, 1 to 3 of them the maker's. When the PC's disk was slower, [44 ran in all](../../evidence/book-long.txt).
+  second, 1 to 3 of them the maker's, whose every call moved tokens. When the PC's disk was slower,
+  [44 ran in all](../../evidence/book-long.txt). Our market maker's calls usually move no tokens. While the disk got slower, it got
+  [16 to 18 a second, of 44 to 61 in all](../../evidence/book-rule.txt).
 - **Better odds:** a call that moves no tokens is usually done sooner. A maker who placed the same offers again got
   [23 to 31 of 100 calls](../../evidence/book-share.txt). The contract holds the dollars of your bids (price times amount) and the coins of
   your asks. A call that doesn't trade usually moves tokens only if one of these two sums changes.

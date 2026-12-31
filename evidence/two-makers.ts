@@ -33,7 +33,7 @@ const second = spawn(process.execPath, ["--disable-warning=ExperimentalWarning",
   { cwd: new URL("../apps/exchange/", import.meta.url), stdio: ["ignore", "pipe", "inherit"] });
 const ended = once(second, "exit");
 // Each time, or a second Ctrl-C would leave the folder with its keys.
-for (const sign of ["SIGINT", "SIGTERM"]) process.on(sign, () => second.kill("SIGINT"));
+for (const sign of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(sign, () => second.kill("SIGINT"));
 const wallet = flyby.wallet(randomBytes(32)), me = wallet.account.address;
 let isOver = false, sent: Promise<unknown> | undefined;
 /** Puts these offers of the person in the place of their last ones. */
