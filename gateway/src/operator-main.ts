@@ -71,6 +71,22 @@ async function main() {
   const operator = values.operator ? whole(values.operator, "Give --operator its number") : need(saved?.operator, "Give the operator's number with --operator");
   const reader = openHub(net, contractId);
   const token = (symbol: string) => need(saved?.tokens.find((t) => t.symbol === symbol)?.stellar ?? (StrKey.isValidContract(symbol) && symbol), `This session has no ${symbol}`);
+  const amount = () => {
+    const [, symbol, most] = need(/^([A-Z0-9]+)=(\d{1,15})$/.exec(given ?? ""), `Write it as XLM=5000, not ${given}`);
+    return { symbol: symbol!, most: BigInt(most!) };
+  };
+  const isHere = saved?.hub === contractId && saved.operator === operator;
+  // Deposits of any token may be turned away.
+  if (what === "limit" || (what === "cap" && amount().most > 0n)) {
+    const { symbol } = amount(), address = token(symbol);
+    const why = what === "cap" ? ". Whatever is deposited of a token that the session doesn't know stays on the hub until the operator is closed" : "";
+    if (isHere && !saved.tokens.some((t) => t.stellar === address)) throw new Error(`This session has no token ${symbol}${why}`);
+    if (!isHere) {
+      // Only a hint: a session that began with a limit of zero has a token of which the hub knows nothing yet.
+      const { cap, deposited } = (await reader.pool({ operator, token: address })).result;
+      if (!cap && !deposited) console.warn(`Whether the session has the token ${symbol} can't be checked from here, only in its folder${why}`);
+    }
+  }
 
   if (what === "show") {
     const [{ owner }, next, sender, paused, records, { sequence }, standing] = await Promise.all([
@@ -131,10 +147,6 @@ async function main() {
   const send = async <T>(call: (hub: ReturnType<typeof openHub>) => Parameters<Awaited<ReturnType<typeof asOwner>>["send"]>[0]) => {
     const signed = await asOwner(net, contractId, key);
     return (await signed.send(call(signed.hub))) as T;
-  };
-  const amount = () => {
-    const [, symbol, most] = need(/^([A-Z0-9]+)=(\d{1,15})$/.exec(given ?? ""), `Write it as XLM=5000, not ${given}`);
-    return { symbol: symbol!, most: BigInt(most!) };
   };
   switch (what) {
     case "pause": {

@@ -1,12 +1,17 @@
 // The operator's command, as far as it goes without a network.
 
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { text } from "node:stream/consumers";
 import { test } from "node:test";
-import { Keypair } from "@stellar/stellar-sdk";
+import { Keypair, SorobanDataBuilder, StrKey } from "@stellar/stellar-sdk";
+import { NETWORKS, openHub } from "@flyby/sdk";
 import { newSigners } from "../src/stellar.ts";
 
 test("a new owner's key is made once, for its owner's eyes, and never printed", (t) => {
@@ -29,6 +34,49 @@ test("a new owner's key is made once, for its owner's eyes, and never printed", 
   const none = run("pause", "24", "--dir", "nowhere");
   assert.equal(none.status, 1);
   assert.match(none.stderr, /There is no .*nowhere/);
+});
+
+test("the hub is never told to take a token in that the session doesn't know, but may be told to stop", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "flyby-operator-"));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const [hub, xlm, other] = [1, 2, 3].map((n) => StrKey.encodeContract(Buffer.alloc(32, n)));
+  writeFileSync(join(dir, "session.json"), JSON.stringify({ hub, operator: 1, tokens: [{ symbol: "XLM", stellar: xlm }] }));
+  // Nobody answers there, so whatever isn't refused before fails for that.
+  const say = (what: string, given: string) => spawnSync(process.execPath, [new URL("../src/operator-main.ts", import.meta.url).pathname, what, given, "--dir", dir, "--rpc", "http://127.0.0.1:9", "--network", "local"], { encoding: "utf8" }).stderr;
+  for (const wrong of [`${other}=5`, "EUR=5", `${other}=1`]) assert.match(say("cap", wrong), /This session has no /, wrong);
+  for (const right of ["XLM=5", `${xlm}=5`, `${other}=0`]) assert.doesNotMatch(say("cap", right), /This session has no /, right);
+  // The token that was meant would have no limit a day.
+  for (const wrong of [`${other}=5`, `${other}=0`]) assert.match(say("limit", wrong), /This session has no /, wrong);
+  assert.doesNotMatch(say("limit", `${xlm}=0`), /This session has no /);
+});
+
+test("away from the session's folder a limit for a token that the hub knows nothing of isn't refused, but said to be unchecked", async (t) => {
+  const [hub, token] = [1, 2].map((n) => StrKey.encodeContract(Buffer.alloc(32, n)));
+  let pool = { cap: 0n, deposited: 0n };
+  const stellar = createServer(async (request, answer) => {
+    const { id, method } = JSON.parse(await text(request));
+    const { spec } = openHub(NETWORKS.local, hub!);
+    const type = spec.getFunc("pool").outputs[0]!;
+    const xdr = spec.nativeToScVal({ paid: 0n, ...pool }, type).toXdr("base64");
+    answer.end(JSON.stringify({ jsonrpc: "2.0", id, ...(method === "simulateTransaction" ? { result: { latestLedger: 1, minResourceFee: "1", transactionData: new SorobanDataBuilder().build().toXdr("base64"), events: [], results: [{ auth: [], xdr }] } } : { error: { code: 1, message: "no more" } }) }));
+  }).listen(0, "127.0.0.1");
+  await once(stellar, "listening");
+  t.after(() => stellar.close());
+  const cap = async (most: number) => {
+    const command = spawn(process.execPath, [new URL("../src/operator-main.ts", import.meta.url).pathname, "cap", `${token}=${most}`, "--hub", hub!, "--operator", "3", "--dir", join(tmpdir(), "flyby-nowhere"), "--rpc", `http://127.0.0.1:${(stellar.address() as AddressInfo).port}`, "--network", "local"]);
+    return text(command.stderr);
+  };
+  const goesOn = /keys\.json/;
+  const unchecked = await cap(5);
+  assert.match(unchecked, /can't be checked from here/);
+  assert.match(unchecked, goesOn);
+  for (pool of [{ cap: 1n, deposited: 0n }, { cap: 0n, deposited: 1n }]) {
+    const known = await cap(5);
+    assert.doesNotMatch(known, /can't be checked/);
+    assert.match(known, goesOn);
+  }
+  pool = { cap: 0n, deposited: 0n };
+  assert.doesNotMatch(await cap(0), /can't be checked/);
 });
 
 test("other keys that were announced on the hub are known until they're called off, too late or in place", async () => {
