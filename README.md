@@ -60,18 +60,19 @@ These are their own projects, on our public session. We don't check them or run 
 ```sh
 git clone https://github.com/FlybyNetwork/flyby
 cd flyby
-npm start -- --apps site,tapline
+npm start -- --apps site,tapline,exchange
 ```
 
 Then open http://localhost:5172/fly/ and send the counter up.
 
-This starts a session on Stellar testnet, the site and Tapline. `npm start` alone starts all eleven apps. The terminal prints the address of
-every page, and `Ctrl-C` stops them.
+This starts a session on Stellar testnet, the site, Tapline and Exchange. Tapline is at http://localhost:5173, and Exchange at
+http://localhost:5175. `npm start` alone starts all eleven apps. The terminal prints the address of every page, and `Ctrl-C` stops them.
 
 - You need Node 22.18 or newer. `npm start` fetches the engine for Linux on x86-64 and for Macs with an Apple chip. On an
   [older or other system](https://flyby.network/docs/operator/#our-engine) it needs [Rust](https://rustup.rs).
 - Or use only Docker and `docker compose up`. On a Mac with an Intel chip that's the only way.
-- With all apps it takes 8 GB of memory, well over 10 GB of free disk, and right after the start about 6 processor threads.
+- With all apps it takes 8 GB of memory, well over 10 GB of free disk, and right after the start about 6 processor threads. The site, Tapline
+  and Exchange alone used about 2.1 GB of memory on our PC, and up to 4.1 GB with the disk's cache.
 - Don't leave it on for days. It keeps its whole history, [about 2 GB a day](evidence/at-rest.txt) idle and far more in use, and on an ext4 disk the
   engine stops for good after [a day at full speed](https://flyby.network/docs/operator/#disk).
 - It needs no environment variables and no keys. Testnet's faucet pays.

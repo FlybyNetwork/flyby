@@ -9,7 +9,7 @@
 <tr><td><code>npm start -- --network local</code></td><td>The same on a private Stellar network, in Docker</td></tr>
 <tr><td><code>docker compose up</code></td><td>The testnet one in a container, without Rust. It takes Docker's Compose and Buildx plugins, which some systems install separately</td></tr>
 <tr><td><code>npm start -- --release</code></td><td>Thruput's own release of the engine, and not <a href="/docs/operator/#our-engine">the build with our patches</a></td></tr>
-<tr><td><code>npm start -- --apps site,tapline</code></td><td>Only the pages you name, for a smaller machine</td></tr>
+<tr><td><code>npm start -- --apps site,tapline,exchange</code></td><td>Only the pages you name, for a smaller machine</td></tr>
 </tbody></table></div>
 <ul>
 <li>All twelve pages want 8&nbsp;GB of memory. A container with 3&nbsp;GB ran out after ten.</li>
