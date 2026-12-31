@@ -293,7 +293,7 @@ async function prove() {
     links = { ...links, ...found };
     draw();
     if (found.terms && (total === undefined || found.payout) && (!one.over || found.end)) return;
-    await new Promise((done) => setTimeout(done, 5000 * 2 ** Math.max(0, i - 5)));
+    await new Promise((done) => setTimeout(done, Math.min(600_000, 5000 * 2 ** Math.max(0, i - 5))));
     if (proving !== mine) return;
   }
 }
@@ -311,8 +311,11 @@ async function follow() {
     const there = amount > 0n ? amount : 0n;
     if (!arrived.has(id) || arrived.get(id)! < there) {
       arrived.set(id, there);
-      // The link so far is of less money.
-      if (now?.id === id) [links, proving, sent] = [{ ...links, payout: undefined }, undefined, undefined];
+      // The link so far is of less money. The search goes on for the others.
+      if (now?.id === id && sent !== undefined) {
+        [links, sent] = [{ ...links, payout: undefined }, undefined];
+        void prove();
+      }
     }
     draw();
   };

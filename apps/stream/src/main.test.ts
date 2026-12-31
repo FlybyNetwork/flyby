@@ -108,6 +108,8 @@ let isOver = false;
 let stellar = Promise.resolve();
 /** How much of all that was sent Stellar has not paid when it is first asked. */
 let unpaid = 0n;
+/** Holds up the first answer about how much that is. */
+let news: Promise<void> | undefined;
 /** All that was sent to the worker when Stellar is asked. */
 let total = 77n;
 /** Whether Stellar says that more was paid than was signed. */
@@ -129,6 +131,7 @@ mock.module("./payer.ts", { namedExports: {
       assert.equal(to, worker);
       if (isSilent) throw new Error("Stellar is silent");
       if (isLongAgo) return;
+      if (news) await news;
       coming(unpaid);
       const by = total;
       await stellar;
@@ -189,7 +192,15 @@ mock.module("./payer.ts", { namedExports: {
 const ends: (typeof place)[] = [];
 /** What the page looked for: up to which total, and whether of an end. */
 const sought: [bigint | undefined, boolean][] = [];
-mock.module("./links.ts", { namedExports: { linksOf: async (_status: object, _contracts: object, { over }: { over: boolean }, total?: bigint) => (sought.push([total, over]), links) } });
+/** Holds up what it finds. */
+let finds: Promise<void> | undefined;
+mock.module("./links.ts", { namedExports: { linksOf: async (_status: object, _contracts: object, { over }: { over: boolean }, total?: bigint) => {
+  sought.push([total, over]);
+  if (finds) await finds;
+  // Only a payout that is asked for is found, and what isn't found isn't named.
+  const { payout, ...others } = links;
+  return total === undefined || !payout ? others : { ...others, payout };
+} } });
 let look = async () => {};
 let take = (_events: object[]) => {};
 /** How this account signs. */
@@ -866,12 +877,58 @@ test("the link beside what was paid is of that payout, whichever answer comes la
   sought.length = 0;
   for (let i = 0; i < 12; i++) await passes(5000);
   assert.equal(sought.length, 8, "after 5 seconds six times, then after 10 and 20");
+  for (let i = 0; i < 10; i++) await passes(600_000);
+  assert.equal(sought.length, 18, "never less often than every ten minutes");
   links = { terms: "aa", payout: "last" };
-  await passes(300_000);
+  await passes(600_000);
   assert.deepEqual(seen(), ["50", "https://explorer.test/tx/last"]);
   sought.length = 0;
-  await passes(300_000);
+  await passes(600_000);
   assert.equal(sought.length, 0);
+});
+
+test("what's heard of a payout on its way leaves the search for the terms and the end going", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.after(() => {
+    streams.clear();
+    [place, total, unpaid, news, finds, stellar, links] = [undefined, 77n, 0n, undefined, undefined, Promise.resolve(), { terms: "aa", payout: "bb", end: "cc" }];
+  });
+  const shown = () => ["paid", "terms", "payment", "over"].map((id) => id === "paid" ? part(id).textContent : part(id).hidden || part(id).href.split("/").at(-1));
+  const [heard, found, lands] = [Promise.withResolvers<void>(), Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  [place, links, total, unpaid] = [{ id: 950n, session: 951n }, { terms: "aa", end: "cc" }, 9n * TOKEN, 9n * TOKEN];
+  [news, finds, stellar] = [heard.promise, found.promise, lands.promise];
+  streams.set(951n, { ...running(), over: true, left: 0n, paid: 9n * TOKEN });
+  await look();
+  await settled();
+  heard.resolve();
+  await settled();
+  found.resolve();
+  await settled();
+  assert.deepEqual(shown(), ["0", "aa", true, "cc"], "the payout is still on its way");
+  links = { terms: "aa", payout: "bb", end: "cc" };
+  lands.resolve();
+  await settled();
+  assert.deepEqual(shown(), ["9", "aa", "bb", "cc"]);
+
+  // The next payout is heard of while the terms are still missing.
+  [place, links, total, unpaid] = [{ id: 952n, session: 953n }, { payout: "first" }, 9n * TOKEN, 0n];
+  [news, finds, stellar] = [undefined, undefined, Promise.resolve()];
+  streams.set(953n, { ...running(), paid: 9n * TOKEN });
+  await look();
+  await settled();
+  assert.deepEqual(shown(), ["9", true, "first", true]);
+  const next = Promise.withResolvers<void>();
+  [total, unpaid, news, stellar] = [20n * TOKEN, 5n * TOKEN, next.promise, new Promise(() => {})];
+  streams.set(953n, { ...running(), paid: 20n * TOKEN });
+  await look();
+  await settled();
+  next.resolve();
+  await settled();
+  assert.deepEqual(shown(), ["15", true, true, true]);
+  links = { terms: "aa", payout: "first" };
+  t.mock.timers.tick(5000);
+  await settled();
+  assert.deepEqual(shown(), ["15", "aa", true, true], "the first payout's link is of less money");
 });
 
 test("a new account is opened before its stream starts, as less than 1 XLM may be earned and that cannot open it", async (t) => {

@@ -129,7 +129,7 @@ npm run dev -w apps/oracle -- --gateway http://127.0.0.1:8787</code></pre>
 <li>Nobody can change its oracles or its code. If one of them moves, we deploy a new guard at a new address.</li>
 <li>If the call to an independent oracle fails, there's no price, however many agree. A caller can cause that, by nesting its calls too deep, and mustn't get to choose whose prices count. If an oracle breaks for good, the guard stops until we deploy a new one.</li>
 <li>An oracle whose code uses up the call's whole budget makes the call fail, and so does an answer the guard can't read. Ours could be changed to do either.</li>
-<li>A local network has one source, ours, and no guard. The example runs there, with our price in every place.</li>
+<li>A local network has one source, ours, so there's no guard there, and no example.</li>
 </ul>
 </section>
 </article>
