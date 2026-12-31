@@ -82,6 +82,19 @@ test("on a phone the dollars come without a window over the squares", (t) => {
   assert.equal(player.arrival({} as HTMLElement).isAside, false);
 });
 
+test("where no window tells why the dollars don't come, the page is told", async (t) => {
+  t.after(() => Reflect.deleteProperty(globalThis, "matchMedia"));
+  const { flyby } = fresh(), refusal = new NotTaken("This session has nearly run out of room");
+  flyby.faucet = async () => { throw refusal; };
+  const told: unknown[] = [];
+  for (const matches of [true, false]) {
+    Object.assign(globalThis, { matchMedia: () => ({ matches }) });
+    const { bring } = new Player(flyby, address(1)).arrival({} as HTMLElement, undefined, (e) => told.push(e));
+    await assert.rejects(bring(() => {}), refusal);
+    assert.deepEqual(told, [refusal], "the window tells it by itself");
+  }
+});
+
 test("a player who ran out gets more and is told so, and one who lost only the leave is not", async () => {
   const { flyby, balances, done } = fresh();
   const player = new Player(flyby, address(1));
