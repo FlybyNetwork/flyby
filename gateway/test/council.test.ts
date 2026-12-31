@@ -35,6 +35,7 @@ import { Posting } from "../src/posting.ts";
 import { startSession } from "../src/session.ts";
 import { openBooks, stateAfter } from "../src/results.ts";
 import { bundleMessage, cashOutMessage, Refused, resultsMessage, uploadCode } from "../src/stellar.ts";
+import { allOf, readEvents } from "../src/tail.ts";
 import { fromText, toText } from "../src/text.ts";
 import { THRUPUT } from "../src/version.ts";
 import { type Compared, ENDS, verdict } from "../src/verdict.ts";
@@ -645,6 +646,21 @@ test("a member signs neither more than was cashed out nor another state", async 
   const out = { token: xlm().stellar, player: wallet.account.address, to: user, total: 23n * TOKEN, amount: TOKEN };
   const keptBy = (name: string) => unsignedIn(join(root, name)).filter(({ is }) => is === "refused");
   const before = keptBy("one").length;
+  const committed = log.find((e: any) => e.kind === "committed" && e.bundle.commits.length) as any;
+  // Each signature comes after a write that waits for the disk, whichever way it was asked.
+  const written = () => {
+    const db = new DatabaseSync(join(root, "one", "seen.db"), { readOnly: true });
+    const { value } = db.prepare("SELECT value FROM note WHERE name = 'signatures'").get() as { value: string };
+    db.close();
+    return Number(value);
+  };
+  const next = (await session.hub.standing({ operator: session.operator })).result.number + 1n, at = BigInt(members[0]!.report().block);
+  const right = { number: next, tokens: [], block: at, state: Buffer.from(await stateAfter(session.client, at)) };
+  for (const [claim, message] of [[{ results: right }, resultsMessage(session.hub, session.operator, right)], [{ bundle: committed.bundle }, bundleMessage(session.hub, session.operator, committed.bundle)]] as [Claim, Buffer][]) {
+    const was = written();
+    assert.equal((await askCouncil({ threshold: 2, members: [members[0]!] }, operator(), claim, message)).length, 1);
+    assert(written() > was, Object.keys(claim)[0]);
+  }
   // What the session says of its own blocks, or doesn't, hides nothing: only those that the member ran count.
   newest = 1e9;
   // It can be about a block that they haven't run yet, for all that they know.
@@ -662,7 +678,6 @@ test("a member signs neither more than was cashed out nor another state", async 
   await until("the refusal", () => ["one", "two"].every((name) => keptBy(name).length === before + 1));
   newest = undefined;
   assert.match(keptBy("one").at(-1)!.why!, /Not seen up to block \d+: our engine made no such cash-out/);
-  const committed = log.find((e: any) => e.kind === "committed" && e.bundle.commits.length) as any;
   const [commit] = committed.bundle.commits;
   const bundle = { ...committed.bundle, actions: [], commits: [{ ...commit, state: Buffer.alloc(8, 9) }] };
   await assert.rejects(askCouncil(council, operator(), { bundle } as Claim, Buffer.alloc(1)), /says something else of commit/);
@@ -976,6 +991,26 @@ test("whatever a member finds wrong is held against the session only if its own 
     assert.match(member.why!, says, name);
     assert(!log.slice(before).some((e: any) => e.name === "judge" && e.kind === "disagrees"), name);
   }
+  // Nor does that end what it found wrong before, in a later block.
+  back("judge-good");
+  const file = join(dir, "differs.json"), found = { at: Date.now(), block: top + 160, why: "What it found before" };
+  writeFileSync(file, toText({ first: found, last: found }));
+  tamper = (blocks) => blocks.map((b) => (b.height > top ? { ...b, ...wrong } : b));
+  const old = await watch("judge", 9668, { session: `${shown}lies/` });
+  await until("the fault", () => old.why).finally(() => old.stop());
+  tamper = (blocks) => blocks;
+  assert.match(old.why!, LOST);
+  shownTo = top + 140;
+  const again = await watch("judge", 9668, { session: `${shown}moved/` });
+  try {
+    await until("a block between the two", () => again.report().block === shownTo);
+    assert.match(again.report().why!, /What it found before/);
+    shownTo = Infinity;
+    await until("the later one", () => JSON.parse(readFileSync(file, "utf8")).isPast);
+    assert(again.report().block >= found.block);
+  } finally {
+    await again.stop();
+  }
 });
 
 test("a member that missed a deposit signs what came before it, whatever else it is asked while its engine's folder is old", async (t) => {
@@ -995,13 +1030,14 @@ test("a member that missed a deposit signs what came before it, whatever else it
   }).listen(0, "127.0.0.1");
   await once(stellar, "listening");
   t.after(() => void stellar.close());
+  const tip = async () => Number((await session.client.getChainTip()).blockHeight);
   for (const player of [gone, next]) {
     const args = { from: user, operator: session.operator, token: xlm().stellar, player, amount: TOKEN };
     (await (await session.hub.deposit(args, clientOptions(net, alice))).signAndSend()).result.unwrap();
   }
   const { view } = ERC20.v0_1.getBalanceOf, addr = next as Uint8Array as typeof session.port;
   await until("the credit", async () => (await whole(() => view({ client: session.client, address: xlm().engine, args: { addr } }))).value === TOKEN);
-  const tip = async () => Number((await session.client.getChainTip()).blockHeight), credited = await tip();
+  const credited = await tip();
   await until("a full step after it", async () => await tip() > credited + 25);
 
   const dir = join(root, "missed");
@@ -1042,7 +1078,22 @@ test("a member that missed a deposit signs what came before it, whatever else it
   await until("its answer", () => unsignedIn(dir).every(({ is }) => is === "refused")).finally(() => again.stop());
   const after = new Seen(join(dir, "seen.db"));
   assert.equal(after.failed, undefined);
+  // It had taken in some of the blocks that it runs at once, up to the one before the deposit.
+  const { events } = await readEvents(session.client, allOf([session.port]), BigInt(after.compared + 1)), middle = Number(events[0]!.blockHeight) - 1;
+  after.add(middle, { bundles: [], exits: [] });
+  after.compared = middle - 5;
   after.close();
+  const last = await start();
+  try {
+    const { number } = (await session.hub.standing({ operator: session.operator })).result;
+    const right = { number: number + 1n, tokens: [], block: BigInt(middle), state: Buffer.from(await stateAfter(session.client, BigInt(middle))) };
+    const ask = (results: object, message: Uint8Array = Buffer.alloc(1)) => askCouncil({ threshold: 2, members: [last] }, operator(), { results } as Claim, message);
+    assert.equal((await ask(right, resultsMessage(session.hub, session.operator, right))).length, 1);
+    await assert.rejects(ask({ ...right, state: Buffer.alloc(32, 1) }), /another state after block/);
+    assert.equal(unsignedIn(dir).filter(({ is }) => is === "refused").length, 3);
+  } finally {
+    await last.stop();
+  }
 });
 
 test("a member stops for good when a block is not what its calls make", async () => {
@@ -1056,7 +1107,7 @@ test("a member stops for good when a block is not what its calls make", async ()
   await until("the doubt", () => wary.state === "stopped");
   assert.match(wary.why!, /Block 40 comes out differently/);
   await wary.stop();
-  assert.deepEqual([kept().first.given.height, kept().first.given.eventsHash, kept().isPast], [40, real!.storageHash, undefined]);
+  assert.deepEqual([kept().first.given.height, kept().first.given.eventsHash, kept().isPast], [40, real!.storageHash, false]);
   // Started again, it says what it found until it has run past that by itself, and the block stays in its folder.
   tamper = (blocks) => blocks;
   const again = await start();

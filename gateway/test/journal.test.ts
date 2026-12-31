@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { cpSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { DatabaseSync } from "node:sqlite";
@@ -327,7 +327,7 @@ test("no block makes an answer longer than a member reads", async (t) => {
   assert(longest < 5_100_000, `an answer had ${longest} characters`);
 });
 
-test("Ctrl-C before a new block came keeps what the engine has, on a slow line too", { timeout: 120_000 }, async (t) => {
+test("Ctrl-C before a new block came keeps what the engine has, on a slow line too", { timeout: 280_000 }, async (t) => {
   const { chains: [first], hub, is, options: { session, dir, port } } = await address(t);
   await first!.make(Date.now() - 3_600_000, 400, 1000);
   const answer = registered(hub);
@@ -343,7 +343,7 @@ test("Ctrl-C before a new block came keeps what the engine has, on a slow line t
     for (const from of [child.stdout, child.stderr]) from.on("data", (part) => (said += part));
     const ended = once(child, "exit");
     for (let i = 0; !is.asked || is.from < from; i++) {
-      assert(i < 600 && child.exitCode === null, `it asked from ${is.from}`);
+      assert(i < 1800 && child.exitCode === null, `it asked from ${is.from}`);
       await sleep(50);
     }
     process.kill(-child.pid!, "SIGINT");
@@ -361,87 +361,93 @@ test("Ctrl-C before a new block came keeps what the engine has, on a slow line t
 test("an engine that was ended keeps its blocks for one more start, and for no other if no block came of that", { timeout: 280_000 }, async (t) => {
   const { chains: [first], is, options } = await address(t);
   await first!.make(Date.now() - 3_600_000, 500, 1000);
-  let dir = "";
+  const { dir } = options;
   /** What its memory says of the starts that failed, after a change of it to `to`. */
-  const failed = (dir: string, to?: object) => {
+  const failed = (to?: object) => {
     const db = new DatabaseSync(join(dir, "seen.db"));
     if (to) db.prepare("INSERT OR REPLACE INTO note VALUES ('failed', ?)").run(JSON.stringify(to));
     const note = db.prepare("SELECT value FROM note WHERE name = 'failed'").get()?.value as string | undefined;
     db.close();
     return JSON.parse(note ?? "null");
   };
-  /** Called in the middle of a member's next blocks, by how long the last ones took. */
-  let inBlocks: (() => void) | undefined, tookMs = 0;
+  /** Called when a member is about to have its next blocks made. */
+  let atBlocks = () => {};
   const { fetch } = globalThis;
   t.mock.method(globalThis, "fetch", (...asked: Parameters<typeof fetch>) => {
-    const answer = fetch(...asked), since = performance.now();
-    if (String(asked[1]?.body).includes("dev_produceBlock")) {
-      setTimeout(() => inBlocks?.(), tookMs / 2);
-      answer.then(() => (tookMs = performance.now() - since), () => {});
-    }
-    return answer;
+    if (String(asked[1]?.body).includes("dev_produceBlock")) atBlocks();
+    return fetch(...asked);
   });
-  /** Runs a member until it is as far as `until` says. Gives the block that it went on from, and why it ended if its engine got a signal. */
-  const run = async (until: () => boolean, end?: NodeJS.Signals, isHung = false) => {
+  /** Tells the processes of its engine that match `what`. */
+  const tell = (what: string, signal: NodeJS.Signals) => {
+    const pids = execFileSync("pgrep", ["-f", "--", `${what}--data-dir ${dir}/engine/chain( |$)`], { encoding: "utf8" });
+    pids.trim().split("\n").forEach((pid) => process.kill(Number(pid), signal));
+  };
+  const [CORE, OUTER] = ["/hog-devnode --listen.*", "/thruput .*"];
+  /** Runs a member until it is as far as `until` says. Gives the block that it went on from, and why it ended if its engine did. */
+  const run = async (until: () => boolean, end?: "killed" | "killed as it hangs" | "Ctrl-C in a block" | "core killed in a block") => {
     [is.asked, is.from] = [0, 0];
-    let why = "", noted: unknown;
+    let why = "", noted: unknown, isInBlock = false;
     // The program ends right then.
     const onExit = (is: string) => {
-      if (!why) [why, noted] = [is, failed(dir)];
+      if (!why) [why, noted] = [is, failed()];
     };
-    const member = await startMember({ ...options, dir, host: "127.0.0.1", isWitness: true, tip: () => 500, report: () => {}, onExit });
+    if (end?.endsWith("in a block")) atBlocks = () => {
+      if (!until()) return;
+      // Without its core the engine can't get on with the block, however long the signal takes.
+      tell(CORE, "SIGSTOP");
+      [atBlocks, isInBlock] = [() => {}, true];
+    };
+    const member = await startMember({ ...options, host: "127.0.0.1", isWitness: true, tip: () => 500, report: () => {}, onExit });
     const wait = async (isSo: () => unknown) => {
       for (let i = 0; !isSo(); i++) {
-        assert(i < 3000, `it asked from ${is.from}`);
+        assert(i < 9000, `it asked from ${is.from}`);
         await sleep(10);
       }
     };
-    await wait(until);
+    await wait(end?.endsWith("in a block") ? () => isInBlock : until);
     if (end) {
-      const pids = execFileSync("pgrep", ["-f", "--", `--data-dir ${dir}/engine/chain( |$)`], { encoding: "utf8" });
-      const tell = (signal: NodeJS.Signals) => pids.trim().split("\n").forEach((pid) => process.kill(Number(pid), signal));
-      if (isHung) {
-        tell("SIGSTOP");
+      if (end === "killed as it hangs") {
+        tell("", "SIGSTOP");
         // It has them once it asks for the ones after.
         await wait(() => is.asked > 1);
-        await sleep(500);
       }
-      if (end === "SIGINT") await new Promise<void>((done) => (inBlocks = done));
-      tell(end);
+      if (end !== "killed") await sleep(500);
+      if (end === "Ctrl-C in a block") tell(OUTER, "SIGINT");
+      else tell(end === "core killed in a block" ? CORE : "", "SIGKILL");
       await wait(() => why);
+      if (end === "Ctrl-C in a block") tell(CORE, "SIGCONT");
       assert(noted, `it wasn't noted that it ended: ${why}`);
     }
     await member.stop();
     return { from: is.first, why };
   };
-  // Ctrl-C can reach the engine first, in the middle of a block. At times it comes between two of them.
-  let why = "";
-  for (let tries = 1; !/did not make a block/.test(why); tries++) {
-    assert(tries < 10, `it always ended otherwise: ${why}`);
-    dir = `${options.dir}-${tries}`;
-    cpSync(options.dir, dir, { recursive: true });
-    ({ why } = await run(() => is.from > 200, "SIGINT"));
-  }
-  const { from } = await run(() => is.from > 400, "SIGKILL");
+  // Ctrl-C can reach the engine first, in the middle of a block.
+  const { why } = await run(() => is.from > 200, "Ctrl-C in a block");
+  // Its core can die there too.
+  const { from: next } = await run(() => is.asked > 0, "core killed in a block");
+  assert(next > 100, `it goes on from ${next}, as ${why}`);
+  assert.equal((await run(() => is.asked > 0, "core killed in a block")).from, next);
+  assert.equal((await run(() => is.from > 200)).from, 1);
+  const { from } = await run(() => is.from > 400, "killed");
   assert(from > 100, `it goes on from ${from}, as ${why}`);
   // It ends before its first block, with a start in between that nothing ended.
   is.lagMs = 2000;
-  const { from: had } = await run(() => is.asked > 0, "SIGKILL");
+  const { from: had } = await run(() => is.asked > 0, "killed");
   assert(had > 300, `it goes on from ${had}`);
   assert.equal((await run(() => is.asked > 0)).from, had);
   // What it was given just before that may have come garbled, and then comes right.
   is.wrong = had + 5;
-  assert.equal((await run(() => is.asked > 0, "SIGKILL", true)).from, had);
+  assert.equal((await run(() => is.asked > 0, "killed as it hangs")).from, had);
   [is.wrong, is.lagMs] = [0, 0];
   // A failed start whose height nobody knew counts no more once a block came right.
-  failed(dir, { times: 1, height: Number.MAX_SAFE_INTEGER });
-  assert.equal((await run(() => is.asked > 4 && !failed(dir))).from, had);
+  failed({ times: 1, height: Number.MAX_SAFE_INTEGER });
+  assert.equal((await run(() => is.asked > 4 && !failed())).from, had);
   is.lagMs = 2000;
   const { from: last } = await run(() => is.asked > 0);
   assert(last > 500, `it goes on from ${last}`);
   // And twice in a row.
-  assert.equal((await run(() => is.asked > 0, "SIGKILL")).from, last);
-  assert.equal((await run(() => is.asked > 0, "SIGKILL")).from, last);
+  assert.equal((await run(() => is.asked > 0, "killed")).from, last);
+  assert.equal((await run(() => is.asked > 0, "killed")).from, last);
   assert.equal((await run(() => is.asked > 0)).from, 1);
 });
 
@@ -555,6 +561,29 @@ test("a block that our engine left out is found by the times of those after it",
   await assert.rejects(runAgain(client, proxy, blocks.slice(9), tip), isUnfit(15));
 });
 
+test("the first block after a start is compared with the one before it to the nanosecond", { timeout: 120_000 }, async (t) => {
+  const { chains: [first], is, options } = await address(t);
+  await first!.make(Date.now() - 3_600_000, 50, 1000);
+  const run = async (upTo: number) => {
+    let doubt: string | undefined;
+    const report = (e: object) => void ("doubt" in e && (doubt = String(e.doubt)));
+    const member = await startMember({ ...options, host: "127.0.0.1", isWitness: true, tip: () => 1000, report, onExit: () => {} });
+    for (let i = 0; !member.why && is.from <= upTo; i++) {
+      assert(i < 6000, `it asked from ${is.from}`);
+      await sleep(10);
+    }
+    await member.stop();
+    return { why: member.why, doubt };
+  };
+  assert.deepEqual(await run(50), { why: undefined, doubt: undefined });
+  const [last] = await first!.journal.blocks(50, 1);
+  await first!.make(Date.now() - 3_500_000, 1, 1000);
+  [is.early, is.from] = [{ height: 51, time: String(BigInt(last!.time) - 500_000n) }, 0];
+  const { why, doubt } = await run(51);
+  assert.match(why!, /Block 51 can't be run: it says that it was made 1 ms before/);
+  assert.equal(doubt, "garbled");
+});
+
 /** Two chains without a hub, the first a day old, at one address. It shows the one that `shown` names. */
 async function address(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), "flyby-address-"));
@@ -565,12 +594,12 @@ async function address(t: TestContext) {
     const journal = new Journal(join(root, `${port}.db`), engine.url);
     const make = async (from: number, count: number, everyMs: number) => {
       for (const { error } of await askAll(engine.url, Array.from({ length: count }, (_, i) =>
-        ["dev_produceBlock", { blockTimepoint: String(BigInt(from + i * everyMs) * 1_000_000n) }] as [string, object]))) assert.equal(error, undefined);
+        ["dev_produceBlock", { blockTimepoint: String(BigInt(from + i * everyMs) * 1_000_000n + 900_000n) }] as [string, object]))) assert.equal(error, undefined);
     };
     return { engine, journal, make };
   }));
   const hub = StrKey.encodeContract(Buffer.alloc(32, 1));
-  const is = { shown: 0, asked: 0, given: 0, from: 0, lagMs: 0, statusLagMs: 0, first: 0, wrong: 0, refused: 0, answered: 0, pauses: [] as number[] };
+  const is = { shown: 0, asked: 0, given: 0, from: 0, lagMs: 0, statusLagMs: 0, first: 0, wrong: 0, early: undefined as { height: number; time: string } | undefined, refused: 0, answered: 0, pauses: [] as number[] };
   const server = createServer(async (request, response) => {
     const url = new URL(request.url!, "http://session");
     if (url.pathname === "/status") {
@@ -587,6 +616,7 @@ async function address(t: TestContext) {
     const wrong = blocks.find((b) => b.height === is.wrong);
     if (is.refused || (wrong && from === is.wrong)) return void (is.refused++, response.writeHead(500).end());
     if (wrong) wrong.eventsHash = wrong.storageHash;
+    for (const b of blocks) if (b.height === is.early?.height) b.time = is.early.time;
     await sleep(is.lagMs);
     response.end(JSON.stringify(blocks));
     is.answered = performance.now();

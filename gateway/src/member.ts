@@ -146,8 +146,8 @@ class Disagreement extends Error {
     this.block = block;
   }
 }
-/** What our own engine made is not what the session's blocks say, or what was signed on Stellar. Only this can come of an engine's folder that lost
- * something: all else is found wrong in what others gave. */
+/** What our own engine made is not what the session's blocks say, or what was signed on Stellar. That can come of a folder that lost something, and
+ * is then no lie. All else is found wrong in what others gave. The next start begins from the first block after either. */
 class OtherRun extends Disagreement {}
 /** We were off when it came, and it is gone. Nothing after it can ever be vouched for. */
 class Missed extends Error {}
@@ -909,7 +909,9 @@ export async function startMember(options: MemberOptions) {
       counting = "It still counts what players won";
     }
     if (seen.from === 1 && !options.isWitness) countAlong({ count: following.books.count, upTo: () => Math.min(marks.before((at?.time ?? 0) - COUNT_LATE_MS), seen.firstOpen), tell: (text) => (counting = text), signal }).catch(() => {});
-    let newestTime = BigInt(at?.time ?? 0) * 1_000_000n;
+    // By the block itself, to the nanosecond. The state that it began with came with whole milliseconds.
+    const head = at && (await client.getBlockByHeight({ blockHeight: BigInt(at.block) }));
+    let newestTime = head ? BigInt(head.blockTimepoint) : BigInt(at?.time ?? 0) * 1_000_000n;
     for (let coming = after(height); !signal.aborted; ) {
       const blocks = await coming;
       // The next ones are on their way while these run. A witness that has all but the last few waits for more of them.
@@ -941,7 +943,12 @@ export async function startMember(options: MemberOptions) {
             if (isSame && last.height > tip) isOld = false;
           }
           height = last.height;
-          await take();
+          await take().catch((e) => {
+            // What it took of these before that came out right too, so it's still signed.
+            const newest = e instanceof Missed && some.find((block) => block.height === seen.height);
+            if (newest) at = { block: newest.height, time: millis(newest.time) };
+            throw e;
+          });
           seen.compared = height;
           // A witness compares that itself, and all of it.
           if (!options.isWitness && await stellar.isSigned(seen.from, height, stateOf) && !isSigned) {
@@ -1184,7 +1191,8 @@ export async function startMember(options: MemberOptions) {
     if (error instanceof Disagreement && !options.isWitness) try {
       // Before its engine is thrown away, and with it what this could be seen by. Where the folder may be what is wrong, it holds up nothing.
       const its: Differs = { at: Date.now(), block: given, why, doubt: error.doubt, given: error.block };
-      save(differsFile, { first: kept?.first ?? its, last: its, isPast: !differs && e instanceof Unfit });
+      // What it still has to come past stays, if that is later.
+      save(differsFile, { first: kept?.first ?? its, last: differs && differs.block > its.block ? differs : its, isPast: !differs && e instanceof Unfit });
     } catch (e) {
       options.report({ kind: "retrying", why: `What was wrong could not be written down: ${e}` });
     }
