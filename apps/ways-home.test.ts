@@ -62,10 +62,10 @@ class Offer {
   request_undelegation = call("ask", () => { if (lets) record = held = undefined; else record!.rollback_from = sequence + 720; });
   rollback = call("rollback", () => { record = undefined; offer = { ...offer!, sell_price: 0, buy_price: 0 }; });
 }
-/** Its owners, one for each client that was made. */
+/** Its owners, one for each client that signs. */
 const owners: string[] = [];
 class Counter {
-  constructor({ publicKey }: { publicKey: string }) { owners.push(publicKey); }
+  constructor({ publicKey }: { publicKey?: string }) { if (publicKey) owners.push(publicKey); }
   count = async () => ({ result: { unwrap: () => 5n } });
   delegate = call("lend", () => { record = { delegation: 9n, operator: 3 }; held = 9n; return { unwrap: () => 9n }; });
   request_undelegation = call("ask", () => { if (lets) record = held = undefined; else record!.rollback_from = sequence + 720; });

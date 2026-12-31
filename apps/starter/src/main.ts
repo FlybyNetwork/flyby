@@ -69,7 +69,6 @@ on("home", "Coming home", async () => {
 say("Looking for your counter");
 try {
   const { away: isLent, asked } = await trip.loan();
-  // An account that is new has none.
   await trip.there().then((count) => { $("there").textContent = String(count); }, console.warn);
   if (flyby && isLent && !asked && await trip.resume().catch(console.warn)) {
     await show();

@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { json } from "node:stream/consumers";
 import { mock, test } from "node:test";
 import * as sdk from "@flyby/sdk";
-import { Keypair } from "@stellar/stellar-sdk";
+import { Keypair, nativeToScVal, SorobanDataBuilder } from "@stellar/stellar-sdk";
 import { offerLentTo } from "./pretend.ts";
 
 type Held = { delegation: bigint; operator?: number; engine_app?: Uint8Array; rollback_from?: number } | undefined;
@@ -63,6 +67,22 @@ for (const [name, open] of Object.entries(lent)) {
     assert.equal(records.length, 1);
   });
 }
+
+test("a new visitor sees what is on Stellar before their account is there", async (t) => {
+  const answer = nativeToScVal(5n, { type: "u64" });
+  const server = createServer(async (req, res) => {
+    const { id, method } = (await json(req)) as { id: number; method: string };
+    const result = method === "simulateTransaction"
+      ? { latestLedger: 1, results: [{ auth: [], xdr: answer.toXdr("base64") }], transactionData: new SorobanDataBuilder().build().toXdr("base64"), minResourceFee: "1", events: [] }
+      : { latestLedger: 1, entries: [] };
+    res.setHeader("content-type", "application/json").end(JSON.stringify({ jsonrpc: "2.0", id, result }));
+  }).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  const rpcUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const here = { status: { network: { ...network, rpcUrl } }, wallet: () => {} } as never;
+  assert.equal(await new Trip(here, contracts).there(), 5n);
+});
 
 test("a record that another session or contract has can come home, and its number is no record here", async () => {
   for (const [name, where] of [["counter", { operator: 2 }], ["counter", { engine_app: keys.engine }], ["offer", { operator: 2 }], ["offer", { engine_app: keys.engine }]] as const) {
