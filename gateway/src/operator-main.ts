@@ -92,8 +92,9 @@ async function main() {
     }
     if (!isHere) {
       // Only a hint: a session that began with a limit of zero has a token of which the hub knows nothing yet.
-      const { cap, deposited } = (await reader.pool({ operator, token: address })).result;
-      if (!cap && !deposited) console.warn(`Whether the session has the token ${symbol} can't be checked from here, only in its folder${why}`);
+      const pool = await reader.pool({ operator, token: address }).then((r) => r.result).catch(() => undefined);
+      if (!pool) console.warn(`Couldn't ask the hub whether the session has the token ${symbol}${why}`);
+      else if (!pool.cap && !pool.deposited) console.warn(`Whether the session has the token ${symbol} can't be checked from here, only in its folder${why}`);
     }
   }
 
