@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { past } from "../../past.ts";
 import { readFileSync } from "node:fs";
-import { foresee, forget, inTheWay, isMakers, limit, meet, type Offer, reach, rejoin, rows, shareOf } from "./book.ts";
+import { foresee, forget, inTheWay, isMakers, type Level, limit, meet, type Offer, programsAt, reach, rejoin, rows, shareOf } from "./book.ts";
 
 const own = (price: number, lots: number, buy = true): Offer => ({ id: 1n, buy, price, lots });
 
@@ -113,11 +113,25 @@ test("a price is the market maker's only while nobody else offers there", () => 
   assert.deepEqual([{ price: 11, lots: 8 }, { price: 11, lots: 9 }, { price: 13, lots: 1 }].map((level) => isMakers(level, makers)), [true, false, false]);
 });
 
+test("the market makers with our program are named by who offers at these prices, and by nobody who doesn't", () => {
+  const at = (...prices: number[]) => prices.map((price) => ({ price, lots: 5 }));
+  const [friend, both, two] = ["a friend's market maker, running our program", "our market maker and a friend's, both running our program", "our market maker and friends', all running our program"];
+  assert.deepEqual([[at(11), []], [[], [at(11)]], [at(11), [at(11)]], [at(12), [at(11), at(10)]], [at(11), [at(11), at(11)]]].map(([ours, friends]) => programsAt([{ levels: at(11), ours: ours as Level[], friends: friends as Level[][] }])), ["our market maker", friend, both, friend, two]);
+  assert.equal(programsAt([{ levels: at(10), ours: [], friends: [at(10), []] }, { levels: at(11), ours: [], friends: [[], at(11)] }]), "friends' market makers, running our program");
+  assert.equal(programsAt([{ levels: at(11), ours: at(12), friends: [at(10), []] }]), undefined);
+  // An offer to sell isn't at the price of an offer to buy, though both say 11.
+  assert.equal(programsAt([{ levels: at(11), ours: [], friends: [[]] }, { levels: at(12), ours: at(11), friends: [at(12)] }]), friend);
+});
+
 test("the market maker's share counts only its offers at the prices that are shown", () => {
-  const makers = [{ price: 11, lots: 5 }, { price: 11, lots: 3 }, { price: 12, lots: 9 }, { price: 40, lots: 1000 }];
-  assert.equal(shareOf([{ price: 11, lots: 10 }, { price: 12, lots: 9 }, { price: 13, lots: 1 }], makers), 85);
+  const share = (levels: Level[], bids: Level[] = []) => shareOf([
+    { levels, ours: [{ price: 11, lots: 5 }, { price: 12, lots: 9 }, { price: 40, lots: 1000 }], friends: [[{ price: 11, lots: 3 }], []] },
+    { levels: bids, ours: [], friends: [[{ price: 9, lots: 5 }]] },
+  ]);
+  assert.equal(share([{ price: 11, lots: 10 }, { price: 12, lots: 9 }, { price: 13, lots: 1 }]), 85);
   // One that was taken since the maker's own offers were read.
-  assert.equal(shareOf([{ price: 11, lots: 4 }, { price: 13, lots: 4 }], makers), 50);
-  assert.equal(shareOf([{ price: 12, lots: 9 }], makers), 100);
-  assert.equal(shareOf([], makers), undefined);
+  assert.equal(share([{ price: 11, lots: 4 }, { price: 13, lots: 4 }]), 50);
+  assert.equal(share([{ price: 12, lots: 9 }]), 100);
+  assert.equal(share([]), undefined);
+  assert.equal(share([{ price: 11, lots: 8 }], [{ price: 11, lots: 3 }, { price: 9, lots: 5 }]), 81);
 });

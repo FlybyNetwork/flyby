@@ -18,6 +18,8 @@ import { type NewOrder, Trader } from "./exchange/src/trader.ts";
 import { address, anything, localStorage, session, Store } from "./pretend.ts";
 
 let window = new EventTarget();
+/** Exchange's market maker, and what the file about friends' says. */
+let [itsMaker, listed]: [string, string | Promise<string>] = [toBase58(address(2)), "[]"];
 /** What the page does each second or so. */
 let ticks: (() => void)[] = [];
 /** The page's elements by their names, which keep what they are told. */
@@ -28,7 +30,7 @@ Object.assign(globalThis, {
   window: globalThis, location: { hostname: "localhost", hash: "", search: "", reload() {} }, history: { replaceState() {} },
   matchMedia: () => ({ matches: false, addEventListener() {} }), requestAnimationFrame: () => 0, innerWidth: 0, devicePixelRatio: 1, getComputedStyle: () => anything(), ResizeObserver: class { observe() {} }, setInterval: (work: () => void) => ticks.push(work),
   addEventListener: (...given: Parameters<EventTarget["addEventListener"]>) => window.addEventListener(...given),
-  fetch: async () => ({ json: async () => ({ app: toBase58(address(1)), maker: toBase58(address(2)), home: "C1" }) }),
+  fetch: async () => ({ json: async () => ({ app: toBase58(address(1)), maker: itsMaker, home: "C1" }), text: async () => listed }),
 });
 
 const XLM = toBase58(address(8)), DOLLAR = toBase58(address(9)), app = toBase58(address(1));
@@ -59,7 +61,9 @@ const modules = new (mock.constructor as new () => typeof mock)();
 // Nothing here answers for the contracts, and a page goes on asking.
 modules.method(console, "warn", () => {});
 const later = setTimeout;
-modules.method(globalThis, "setTimeout", (...given: Parameters<typeof later>) => later(...given).unref());
+/** What each page does again after 15 seconds, such as a look at Exchange's friends.json. */
+const looks: (() => void)[] = [];
+modules.method(globalThis, "setTimeout", (...given: Parameters<typeof later>) => (given[1] === 15_000 ? later(() => looks.push(given[0] as () => void)) : later(...given)).unref());
 // What Vite does for these two.
 register(`data:text/javascript,${encodeURIComponent(`export async function load(url, context, next) {
   if (url.endsWith(".css")) return { format: "module", source: "", shortCircuit: true };
@@ -431,6 +435,125 @@ test("exchange: how many of the latest trades our market maker was in", async (t
   await wait(100);
   assert.equal(says(one), "Our market maker took no part in this trade.");
   assert.equal(says(one), "Our market maker took no part in the last 2 trades.");
+});
+
+test("exchange: friends' market makers are named as that, from when the list has them, and ours only where it was in it", async (t) => {
+  const [us, one, other, friend, second] = [address(11), address(12), address(13), address(14), address(15)];
+  // The page opens without waiting for the list, which is slow here at first.
+  let comes1st = (_text: string) => {};
+  [itsMaker, listed] = [toBase58(us), new Promise<string>((done) => (comes1st = done))];
+  t.after(() => void ([itsMaker, listed] = [toBase58(address(2)), "[]"]));
+  begin();
+  let levels = [{ price: 11_000n, lots: 1000n }], asks: typeof levels = [];
+  const lots = new Map([[toBase58(us), 300n], [toBase58(friend), 550n]]);
+  t.mock.method(Exchange.v0_1.depth, "view", async () => ({ value: { bids: levels, asks } }) as never);
+  t.mock.method(Exchange.v0_1.orders, "view", (async ({ args }: { args: { owner: Uint8Array } }) => {
+    const its = ([level]: typeof levels) => [{ id: 1n, price: level?.price ?? 0n, lots: lots.get(toBase58(args.owner as never)) ?? 0n, until: 0n }].filter((o) => level && o.lots);
+    return { value: { bids: its(levels.slice(-1)), asks: its(asks) } };
+  }) as never);
+  t.mock.method(flyby_engine.v0_1.PriceEvent, "decode", (() => undefined) as never);
+  t.mock.method(exchange.v0_1.TradeEvent, "decode", ((e: { maker?: unknown; taker?: unknown }) => e.maker && { topics: { maker: e.maker, taker: e.taker }, fields: { order: 1n, buy: true, price: 11_000n, lots: 100n } }) as never);
+  const lists = async (text: string) => {
+    listed = text;
+    comes1st("[]");
+    await wait(5);
+    looks.splice(0).forEach((look) => look());
+    await wait(20);
+  };
+  // The pages of the tests before go on, and write into the same place, so this one is told to read its book again and again.
+  const comes = async (words: string) => {
+    for (let times = 0; element("whose").textContent !== words; times++) {
+      assert.ok(times < 200, `${words} Instead: ${element("whose").textContent}`);
+      if (times % 20 === 0) for (const tick of ticks) tick();
+      await wait(5);
+    }
+  };
+  let rows: { title: string; who: string }[] = [];
+  const drawn: { className?: string; title: string; ariaLabel: string }[] = [];
+  /** What the marked rows of the book say, by hand and aloud. */
+  const marks = () => drawn.filter((one) => one.className === "ours").map((one) => [one.title, one.ariaLabel.replace(/^.*? XLM|\. Use.*/g, "")]);
+  const createElement = document.createElement;
+  t.after(() => void (document.createElement = createElement));
+  document.createElement = (() => (drawn.push(anything({ dataset: {}, append(this: Record<string, unknown>, ...parts: { textContent?: string; dataset: { player?: string } }[]) { this.who = parts[2]?.dataset.player ?? parts[2]?.textContent; } })), drawn.at(-1))) as never;
+  // The pages from before look no more, or they would name the friend's offers too.
+  looks.length = 0;
+  await open("exchange", 23);
+  Object.assign(element("trades"), { replaceChildren: (...items: typeof rows) => void (rows = items) });
+  const newest = () => [rows[0]!.title.replace(/:.*/, ""), rows[0]!.who, element("share").textContent];
+  let block = 1n;
+  const says = (maker: unknown, taker: unknown) => (follows.take([{ block: block++, maker, taker }]), newest());
+  follows.connected();
+  await comes("Marked: our market maker's program, 30% of the offers at the best 8 prices on each side.");
+  assert.deepEqual(says(friend, other), ["Between two traders", toBase58(other), "Our market maker took no part in this trade."]);
+
+  // Of a list with mistakes the rest counts. The trades from before get their right name too.
+  await lists(JSON.stringify(["GBIPIRW7FD663EJR32XM2D4YWT4LZFQ3IRLGPTYRCFRMCKWUED4XIL23", null, `${toBase58(friend)}\n`, ` ${toBase58(friend)}`, toBase58(us)]));
+  const its = "A friend's market maker, running our program, took part in";
+  assert.deepEqual(newest(), ["With a friend's market maker, running our program", toBase58(other), `${its} this trade.`]);
+  for (const broken of ['["', "", "{}", "null", "<!doctype html>"]) {
+    await lists(broken);
+    assert.deepEqual(newest(), ["With a friend's market maker, running our program", toBase58(other), `${its} this trade.`], broken);
+  }
+  follows.connected();
+  await comes("Marked: our market maker and a friend's, both running our program, 85% of the offers at the best 8 prices on each side.");
+  // A price is marked once all that is on offer there is from these programs.
+  assert.deepEqual(marks(), []);
+  lots.set(toBase58(friend), 700n);
+  follows.connected();
+  await comes("Marked: our market maker and a friend's, both running our program, 100% of the offers at the best 8 prices on each side.");
+  assert.deepEqual(marks(), [["Offered by our market maker and a friend's, both running our program", ", offered by our market maker and a friend's, both running our program"]]);
+  lots.set(toBase58(friend), 1000n).delete(toBase58(us));
+  follows.connected();
+  await comes("Marked: a friend's market maker, running our program, 100% of the offers at the best 8 prices on each side.");
+  assert.deepEqual(marks(), [["Offered by a friend's market maker, running our program", ", offered by a friend's market maker, running our program"]]);
+  assert.deepEqual(says(one, friend), ["With a friend's market maker, running our program", toBase58(one), `${its} both trades.`]);
+  assert.deepEqual(says(one, other), ["Between two traders", toBase58(other), `${its} 2 of the last 3 trades.`]);
+  const both = "Our market maker and a friend's, both running our program, took part in";
+  assert.deepEqual(says(us, other), ["With our market maker", toBase58(other), `${both} 3 of the last 4 trades.`]);
+  for (const [maker, taker, n] of [[us, friend, 4], [friend, us, 5]] as const) {
+    assert.deepEqual(says(maker, taker), ["Between our market maker and a friend's, both running our program", "Market maker", `${both} ${n} of the last ${n + 1} trades.`]);
+  }
+  await lists(JSON.stringify([friend, second].map(toBase58)));
+  assert.deepEqual(says(friend, second), ["Between friends' market makers, running our program", "Market maker", "Our market maker and friends', all running our program, took part in 6 of the last 7 trades."]);
+
+  // The line is about the eight best prices of the real book. A practice offer above them all changes nothing.
+  levels = Array.from({ length: 8 }, (_, i) => ({ price: 11_000n - BigInt(i), lots: 1000n }));
+  follows.connected();
+  await comes("Marked: a friend's market maker, running our program, 12% of the offers at the best 8 prices on each side.");
+  const practise = (price: number, lots: number, met: number) => sessionStorage.setItem("exchange-practice", JSON.stringify({ lots: 1000, dollars: 1000, offers: [{ buy: true, price, lots, met }] }));
+  practise(11_500, 100, 0);
+  t.after(() => sessionStorage.removeItem("exchange-practice"));
+  // This page's list is slow too, and it waits with the trades from before, or they would get the wrong name first.
+  listed = new Promise<string>((done) => (comes1st = done));
+  made.flyby.client.getEvents = (async ({ filters }: { filters: unknown[] }) => ({ events: filters.includes("trades") ? [{ event: { maker: friend, taker: other }, blockHeight: 1n }] : [], nextCursor: null })) as never;
+  t.mock.method(exchange.v0_1.TradeEvent, "filter", (() => "trades") as never);
+  await open("exchange", 24);
+  rows = [];
+  Object.assign(element("trades"), { replaceChildren: (...items: typeof rows) => void (rows = items) });
+  const known = new Set();
+  Object.assign(element("whose"), { classList: { add: (name: string) => known.add(name), toggle: (name: string, on: boolean) => (on ? known.add(name) : known.delete(name)) } });
+  follows.connected();
+  await wait(50);
+  assert.deepEqual(rows, []);
+  comes1st(JSON.stringify([toBase58(friend)]));
+  await wait(20);
+  await comes("Marked: a friend's market maker, running our program, 12% of the offers at the best 8 prices on each side.");
+  assert.deepEqual([newest(), [...known]], [["With a friend's market maker, running our program", toBase58(other), `${its} this trade.`], ["known"]]);
+  levels.push({ price: 10_000n, lots: 1000n });
+  follows.connected();
+  await comes("None of the best offers are our market maker's.");
+  assert.equal(known.size, 0);
+
+  // Nor does one to buy at the price of an offer to sell, which it traded with, or one in an empty book.
+  [levels, asks] = [[], [{ price: 11_010n, lots: 300n }]];
+  lots.set(toBase58(friend), 300n);
+  practise(11_010, 700, 300);
+  await open("exchange", 25);
+  follows.connected();
+  await comes("Marked: a friend's market maker, running our program, 100% of the offers at the best 8 prices on each side.");
+  asks = [];
+  follows.connected();
+  await comes("Nobody has an offer in the book now.");
 });
 
 test("exchange: a press does what its button said, also when somebody signs in or out in another tab meanwhile", async (t) => {

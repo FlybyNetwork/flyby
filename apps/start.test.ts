@@ -266,6 +266,35 @@ test("the site never has the oracle of an earlier session, and keeps that of its
   }
 });
 
+for (const [what, written, own, before, now] of [
+  ["takes the list of friends' market makers that the operator wrote, not the repository's", '["F"]', "[]", "[]", '["F"]'],
+  ["names no friend whom the operator has taken out", undefined, "[]", '["F"]', "[]"],
+  ["takes the repository's list if the operator wrote none", undefined, '["F"]', "[]", '["F"]'],
+  ["goes on without the operator's list if it has a mistake", '["F"', '["G"]', "[]", '["G"]'],
+  ["goes on without the operator's list if it isn't a list of texts", '["F", 1]', '["G"]', "[]", '["G"]'],
+  ["goes on without the operator's list if it isn't a list", '"F"', '["G"]', "[]", '["G"]'],
+  // Nobody can read a folder as a file, not even root.
+  ["goes on without the operator's list if it can't be read", null, '["G"]', "[]", '["G"]'],
+] as const) test(`a new build of Exchange ${what}`, { timeout: 60_000 }, async () => {
+  const dir = await folder({
+    "apps/exchange/maker/main.ts": READY,
+    "apps/exchange/public/market.json": '{"app":"A"}',
+    "apps/exchange/public/friends.json": own,
+    ...(written === null && { "apps/exchange/data/friends.json/x": "" }),
+    ...(written && { "apps/exchange/data/friends.json": written }),
+    "dist/exchange/index.html": "before",
+    "dist/exchange/assets/old.js": "",
+    "dist/exchange/friends.json": before,
+    "node_modules/vite/bin/vite.js": 'import { cpSync, writeFileSync } from "node:fs"; const out = process.argv[process.argv.indexOf("--outDir") + 1]; cpSync("public", out, { recursive: true }); writeFileSync(`${out}/index.html`, "after");',
+  });
+  const { child, over, until, said } = run(dir, "--live", "--apps", "site,exchange");
+  await until("Live: the pages are in dist/");
+  assert.equal(said().split("friends.json cannot be used").length - 1, what.startsWith("goes on") ? 1 : 0);
+  assert.deepEqual(["index.html", "market.json", "friends.json"].map((file) => readFileSync(join(dir, "dist/exchange", file), "utf8")), ["after", '{"app":"A"}', now]);
+  child.kill("SIGTERM");
+  assert.equal(await over, 0);
+});
+
 test("a new build of the site keeps every SDK file that was released", { timeout: 60_000 }, async () => {
   const dir = await folder({
     "dist/site/index.html": "before",

@@ -403,13 +403,23 @@ async function build(name: string, cwd: string) {
   for (const from of [served, join(root, cwd, "data")].filter(existsSync)) {
     for (const file of readdirSync(from)) if (/^flyby-sdk.*\.tgz$/.test(file)) cpSync(join(from, file), join(made, file));
   }
+  const list = join(root, cwd, "data/friends.json");
+  if (existsSync(list)) try {
+    const text = readFileSync(list, "utf8");
+    const friends = JSON.parse(text);
+    if (!Array.isArray(friends) || !friends.every((one) => typeof one === "string")) throw new Error("It has to be a list of texts");
+    writeFileSync(join(made, "friends.json"), text);
+  } catch (e) {
+    // Exchange's operator edits it by hand. Names are no reason to stop the session.
+    say(`${list} cannot be used, so the page takes the list in ${cwd}/public. Mend it: ${e}`);
+  }
   rmSync(old, { recursive: true, force: true });
   if (existsSync(served)) renameSync(served, old);
   renameSync(made, served);
   rmSync(old, { recursive: true, force: true });
   // What an app wrote down meanwhile went to the pages that were up until now.
   const from = join(root, cwd, "public");
-  for (const file of readdirSync(from)) if (file.endsWith(".json")) tell(served, join(from, file), true);
+  for (const file of readdirSync(from)) if (file.endsWith(".json") && file !== "friends.json") tell(served, join(from, file), true);
 }
 /** A page is made for the contracts in this code. While an older one is in use on the session, the page that is up stays. */
 async function page(name: string, cwd: string, port: string, old: boolean, script = "deploy.ts", shown = "public/app.json") {
