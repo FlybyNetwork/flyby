@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { SILENT_MS } from "../../../gateway/src/prices.ts";
-import { askedIn, chosen, COLUMN, COLUMNS, DOLLAR, exactly, fillIn, followBoth, Heights, inUnits, KEPT, LEAD, leastFor, lineOf, linkTo, marketIn, mostAsked, PAIRS, SLIPS, STAKES, WAIT } from "./market.ts";
+import { askedIn, chosen, COLUMN, COLUMNS, DOLLAR, exactly, fillIn, followBoth, Heights, inUnits, KEPT, LEAD, leastFor, linkTo, marketIn, mostAsked, PAIRS, SLIPS, STAKES, WAIT } from "./market.ts";
 
 test("sales end at the same time on every board, and before anybody can know a price of the column", () => {
   for (const pair of Object.values(PAIRS)) assert.ok(!("lead" in pair), `${pair.name} has no time of its own`);
@@ -83,10 +83,48 @@ test("a result's link says which market and square it was", () => {
   assert.equal(askedIn("?column=5&row=1&height=5")!.market, "", "so it is no market's of today");
 });
 
+const points = (...all: [number, number][]) => all.map(([at, price]) => ({ at, price }));
+const bar = (second: number, low: number, high: number) => ({ second, low: low * 1e8, high: high * 1e8 });
+
 test("the line from before a visit goes through each second's lowest and highest price, by the shorter way", () => {
-  const bars = [{ second: 7, low: 1e8, high: 3e8 }, { second: 8, low: 1e8, high: 2e8 }, { second: 11, low: 5e8, high: 5e8 }];
-  assert.deepEqual(lineOf(bars), [[7250, 1], [7750, 3], [8250, 2], [8750, 1], [11_250, 5], [11_750, 5]].map(([at, price]) => ({ at, price })));
-  assert.deepEqual(lineOf([]), []);
+  const prices = points([12_000, 5]);
+  fillIn(prices, [bar(7, 1, 3), bar(8, 1, 2), bar(11, 5, 5)]);
+  assert.deepEqual(prices, points([7250, 1], [7750, 3], [7999, 2], [8250, 2], [8750, 1], [11_250, 5], [11_750, 5], [12_000, 5]));
+  fillIn(prices, []);
+  assert.equal(prices.length, 8);
+});
+
+test("a second's highest and lowest price are on the line, also beside prices that were heard", () => {
+  const prices = points([1900, 5], [3100, 5]);
+  const bars = [bar(1, 4, 5), bar(2, 5, 9), bar(3, 2, 6)];
+  fillIn(prices, bars);
+  const seen = (second: number) => prices.filter(({ at }) => Math.floor(at / 1000) === second).map(({ price }) => price);
+  for (const { second, low, high } of bars) assert.deepEqual([Math.min(...seen(second)), Math.max(...seen(second))], [low / 1e8, high / 1e8], `second ${second}`);
+  const at = prices.map((one) => one.at);
+  assert.deepEqual(at, [...at].sort((a, b) => a - b));
+  assert(prices.filter((one) => one.at >= 3000).every((one) => one.at <= 3100), "none is later than what was heard last");
+  assert.deepEqual(prices.filter((one) => [1900, 3100].includes(one.at)), points([1900, 5], [3100, 5]));
+
+  const once = structuredClone(prices);
+  fillIn(prices, bars);
+  assert.deepEqual(prices, once, "a second time changes nothing");
+});
+
+test("from one second to the next the line is at a price that both had", () => {
+  // It was heard at 1, and then the price went to 3 unheard before the second was over.
+  const prices = points([1200, 1], [2900, 3]);
+  fillIn(prices, [bar(1, 1, 3), bar(2, 3, 4)]);
+  assert.deepEqual(prices.filter(({ at }) => at < 2000).at(-1), { at: 1999, price: 3 });
+});
+
+test("after a silence the line ends at the price that is in force, and nothing is drawn after it", () => {
+  const prices = points([1200, 1]), latest = { at: 5400, price: 6 };
+  const bars = [bar(4, 5, 9), bar(5, 5, 7), bar(6, 6, 8)];
+  fillIn(prices, bars, latest);
+  assert.deepEqual(prices.at(-1), latest);
+  const once = structuredClone(prices);
+  fillIn(prices, bars, latest);
+  assert.deepEqual(prices, once);
 });
 
 test("what the page missed is filled in from the contract, before what it heard and in the middle", () => {

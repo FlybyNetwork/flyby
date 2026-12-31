@@ -139,23 +139,31 @@ export function remember(prices: { at: number; price: number }[], at: number, pr
   while (prices[0]!.at < at - 30_000) prices.shift();
 }
 
-/** A line through what the contract kept of some seconds, oldest first and in its units: each one's lowest and highest price,
- * the one nearer to the line so far first, as nobody knows which came first. */
-export function lineOf(bars: { second: number; low: number; high: number }[]) {
-  const line: { at: number; price: number }[] = [];
-  for (const { second, low, high } of bars) {
-    const last = line.at(-1)?.price ?? low / 1e8;
-    const ends = [low / 1e8, high / 1e8].sort((a, b) => Math.abs(a - last) - Math.abs(b - last));
-    line.push({ at: second * 1000 + 250, price: ends[0]! }, { at: second * 1000 + 750, price: ends[1]! });
+/** Adds what the contract kept of some seconds, oldest first and in its units, to the prices that this page heard, and `latest`, the price in force.
+ * Of each second the lowest and the highest are missing, unless one was heard that is as far out. */
+export function fillIn(prices: { at: number; price: number }[], bars: { second: number; low: number; high: number }[], latest?: { at: number; price: number }) {
+  if (latest && !prices.some(({ at }) => at === latest.at)) {
+    prices.push(latest);
+    prices.sort((a, b) => a.at - b.at);
   }
-  return line;
-}
-
-/** Adds what the contract kept to the prices that this page heard, for the seconds in which it heard none. */
-export function fillIn(prices: { at: number; price: number }[], bars: Parameters<typeof lineOf>[0]) {
-  const missed = lineOf(bars).filter((kept) => !prices.some(({ at }) => Math.abs(at - kept.at) < 1000));
-  prices.push(...missed);
-  prices.sort((a, b) => a.at - b.at);
+  for (const bar of bars) {
+    const [from, low, high] = [bar.second * 1000, bar.low / 1e8, bar.high / 1e8];
+    const place = prices.findIndex(({ at }) => at >= from);
+    // The page hears a later price by itself.
+    if (place < 0) break;
+    const heard = prices.slice(place).filter(({ at }) => at < from + 1000).map(({ price }) => price);
+    const before = prices[place - 1];
+    const ends = [low, high].filter((end) => !heard.some((price) => (end === low ? price <= low : price >= high)));
+    // Nobody knows which came first, so it is the one nearer to the line so far.
+    const near = before?.price ?? low;
+    ends.sort((a, b) => Math.abs(a - near) - Math.abs(b - near));
+    const room = Math.min(1000, prices[place]!.at - from);
+    const added = ends.map((price, i) => ({ at: from + room * (ends.length > 1 && i ? 0.75 : 0.25), price }));
+    // The price in force as a second starts belongs to it too, so the one before ended at a price that both have.
+    const start = Math.min(high, Math.max(low, near));
+    if (before && before.at >= from - 1000 && before.price !== start) added.unshift({ at: from - 1, price: start });
+    prices.splice(place, 0, ...added);
+  }
 }
 
 /** How high the rows of each column are, in the feed's units. They are set as a column opens, by how much the price moves. */

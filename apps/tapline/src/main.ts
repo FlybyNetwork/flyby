@@ -756,9 +756,12 @@ async function open() {
   /** The line from before this page listened, or while it was away. */
   const fill = async (at: number) => {
     const now = Math.floor(at / 1000);
-    // One that cannot be read leaves a gap in the line, and not all of it out.
-    const kept = await Promise.all(Array.from({ length: PAST }, (_, i) => barsOf([now - PAST + i]).catch(() => [])));
-    fillIn(prices, kept.flat());
+    // One that cannot be read leaves a gap in the line, and not all of it out. The last two are the running second, and one more as in `recall`.
+    const [quote, ...kept] = await Promise.all([
+      FlybyFeed.v0_1.quote.view({ client, address: feed, args: undefined }).then(({ value }) => value ?? undefined, () => undefined),
+      ...Array.from({ length: PAST + 2 }, (_, i) => barsOf([now - PAST + i]).catch(() => [])),
+    ]);
+    fillIn(prices, kept.flat(), quote && { at: Number(quote.at / 1_000_000n), price: Number(quote.price) / 1e8 });
   };
   let heard = performance.now();
   const follow = (other?: string) => flyby.follow({
