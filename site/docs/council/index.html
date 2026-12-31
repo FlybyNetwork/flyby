@@ -202,7 +202,7 @@ chmod +x .engine/quick/thruput</code></pre>
     <ul>
       <li>If too few are left, records can still be <a href="/security/#way-out">taken back</a>, and anyone can ask to close the operator, which takes a day. Once it's closed the session is over, and players <a href="/security/#money">leave with what the last results say</a>. So have at least four members, <a href="/docs/operator/#lost-member">replace a lost one the same day</a>, and watch <a href="/status/">the status page</a>.</li>
       <li>With four or more, one can be off for a few days and catch up. One that refuses, or sends a wrong signature, counts as off too, and the others are enough.</li>
-      <li>If a member's engine can't start, it runs every block again from the first, or from the state it <a href="#recent">began with</a>. So never give it less memory than before.</li>
+      <li>If a member's engine can't start, or ends twice in a row with no new block in between, it runs every block again from the first, or from the state it <a href="#recent">began with</a>. So never give it less memory than before.</li>
       <li>While too few are up, the session goes on but nothing reaches Stellar.</li>
       <li>If they fall behind, the session waits for them, slowing to ten blocks a second at the least.</li>
       <li>A commit or a withdrawal waits until enough of them have run its block. If the members start late, the first

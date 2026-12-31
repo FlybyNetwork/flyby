@@ -405,11 +405,11 @@ export async function startMember(options: MemberOptions) {
   let elsewhere: string | undefined;
   /** One of the session's contracts is in none of the blocks that it ran so far. */
   let missing: string | undefined;
-  /** What it found wrong before it was started again. The first and the last of all are in the file. */
+  /** What it found wrong before it was started again. The first and the last of all are in the file, and the `newest` if it still has to come past a later one. */
   const differsFile = join(dir, "differs.json");
-  const kept: { first: Differs; last: Differs; isPast?: boolean } | undefined = existsSync(differsFile) ? load(differsFile) : undefined;
+  const kept: { first: Differs; last: Differs; newest?: Differs; isPast?: boolean } | undefined = existsSync(differsFile) ? load(differsFile) : undefined;
   let differs = kept?.isPast ? undefined : kept?.last;
-  /** The last block that it was given to run. */
+  /** The last block that it was given to run, after those before it. */
   let given = seen.height;
   /** It has all but the session's last few blocks, and still counts what players won in them. */
   let isNear = false;
@@ -920,8 +920,8 @@ export async function startMember(options: MemberOptions) {
       coming = after(upTo, isBehind ? 0 : options.isWitness ? WITNESS_LOOK_MS : LOOK_MS);
       isNear = blocks.length < MOST_BLOCKS;
       if (blocks.length) {
-        given = upTo;
         checkOrder(blocks, height, newestTime);
+        given = upTo;
         newestTime = BigInt(blocks.at(-1)!.time);
         await untilTime(blocks);
         past = seen.keep(blocks, past);
@@ -1191,8 +1191,9 @@ export async function startMember(options: MemberOptions) {
     if (error instanceof Disagreement && !options.isWitness) try {
       // Before its engine is thrown away, and with it what this could be seen by. Where the folder may be what is wrong, it holds up nothing.
       const its: Differs = { at: Date.now(), block: given, why, doubt: error.doubt, given: error.block };
-      // What it still has to come past stays, if that is later.
-      save(differsFile, { first: kept?.first ?? its, last: differs && differs.block > its.block ? differs : its, isPast: !differs && e instanceof Unfit });
+      // What it still has to come past stays, unless something really wrong is later.
+      const last = differs && (e instanceof Unfit || differs.block > its.block) ? differs : its;
+      save(differsFile, { first: kept?.first ?? its, last, newest: last === its ? undefined : its, isPast: !differs && e instanceof Unfit });
     } catch (e) {
       options.report({ kind: "retrying", why: `What was wrong could not be written down: ${e}` });
     }
@@ -1716,8 +1717,10 @@ export class Seen {
     const older = olderAsked(this.#db);
     if (older) this.#together(() => this.#db.exec(`CREATE TEMP TABLE older AS ${older}; DROP TABLE main.asked; ${ASKED}; INSERT INTO asked SELECT * FROM older ORDER BY rowid; DROP TABLE older`));
     const hasMade = !!this.#db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'made'").get();
+    // Without `fullfsync` a Mac only hands it to the drive, which can still lose it. Elsewhere it changes nothing.
     this.#db.exec(`
       PRAGMA journal_mode = WAL;
+      PRAGMA fullfsync = ON;
       PRAGMA synchronous = FULL;
       CREATE TABLE IF NOT EXISTS said (what TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS made (what TEXT, height INTEGER, total TEXT, PRIMARY KEY (what, height, total)) WITHOUT ROWID;

@@ -991,25 +991,43 @@ test("whatever a member finds wrong is held against the session only if its own 
     assert.match(member.why!, says, name);
     assert(!log.slice(before).some((e: any) => e.name === "judge" && e.kind === "disagrees"), name);
   }
-  // Nor does that end what it found wrong before, in a later block.
+  // Nor does it have to come past a block that nobody made.
   back("judge-good");
-  const file = join(dir, "differs.json"), found = { at: Date.now(), block: top + 160, why: "What it found before" };
-  writeFileSync(file, toText({ first: found, last: found }));
-  tamper = (blocks) => blocks.map((b) => (b.height > top ? { ...b, ...wrong } : b));
-  const old = await watch("judge", 9668, { session: `${shown}lies/` });
-  await until("the fault", () => old.why).finally(() => old.stop());
+  rmSync(join(dir, "differs.json"), { force: true });
+  tamper = (blocks) => blocks.map((b) => (b.height > top ? { ...b, height: b.height + 5_000_000 } : b));
+  const far = await watch("judge", 9668, { session: `${shown}lies/` });
+  await until("the missing block", () => far.why).finally(() => far.stop());
   tamper = (blocks) => blocks;
-  assert.match(old.why!, LOST);
-  shownTo = top + 140;
-  const again = await watch("judge", 9668, { session: `${shown}moved/` });
-  try {
-    await until("a block between the two", () => again.report().block === shownTo);
-    assert.match(again.report().why!, /What it found before/);
-    shownTo = Infinity;
-    await until("the later one", () => JSON.parse(readFileSync(file, "utf8")).isPast);
-    assert(again.report().block >= found.block);
-  } finally {
-    await again.stop();
+  assert.match(far.why!, /Block 101 is missing/);
+  assert.equal(JSON.parse(readFileSync(join(dir, "differs.json"), "utf8")).last.block, top);
+  // Nor does that end what it found wrong before. Something really wrong does that only in a later block.
+  for (const [folder, block] of [["old", top + 60], ["new", top + 160]] as const) {
+    back("judge-good");
+    const file = join(dir, "differs.json"), found = { at: Date.now(), block, why: "What it found before" };
+    writeFileSync(file, toText({ first: found, last: found }));
+    if (folder === "new") {
+      const db = new DatabaseSync(join(dir, "seen.db"));
+      db.exec("INSERT OR REPLACE INTO note VALUES ('spoiled', 'yes')");
+      db.close();
+    }
+    tamper = (blocks) => blocks.map((b) => (b.height > top ? { ...b, ...wrong } : b));
+    const other = await watch("judge", 9668, { session: `${shown}lies/` });
+    await until("the fault", () => other.why).finally(() => other.stop());
+    tamper = (blocks) => blocks;
+    assert.equal(LOST.test(other.why!), folder === "old");
+    const { last, newest } = JSON.parse(readFileSync(file, "utf8"));
+    assert.deepEqual([last, newest.why, newest.given.height], [found, other.why, top + 1]);
+    shownTo = block - 20;
+    const again = await watch("judge", 9668, { session: `${shown}moved/` });
+    try {
+      await until("a block between the two", () => again.report().block === shownTo);
+      assert.match(again.report().why!, /What it found before/);
+      shownTo = Infinity;
+      await until("the later one", () => JSON.parse(readFileSync(file, "utf8")).isPast);
+      assert(again.report().block >= block);
+    } finally {
+      await again.stop();
+    }
   }
 });
 

@@ -1228,7 +1228,7 @@ test("a member signs results only for the hub's next number", async () => {
 /** How much of a memory's log the disk has for sure: all of it, whenever something was added with FULL. A write that changes nothing adds nothing, and doesn't wait. */
 function watchLog(t: TestContext, file: string) {
   const log = () => readFileSync(`${file}-wal`);
-  let isFull = true, before = log(), onDisk = before.length;
+  let isFull = true, before = log(), onDisk = before.length, db: DatabaseSync | undefined;
   const look = () => {
     const now = log();
     if (isFull && !now.equals(before)) onDisk = now.length;
@@ -1236,6 +1236,7 @@ function watchLog(t: TestContext, file: string) {
   };
   const { exec, prepare } = DatabaseSync.prototype;
   t.mock.method(DatabaseSync.prototype, "exec", function (this: DatabaseSync, sql: string) {
+    db = this;
     exec.call(this, sql);
     look();
     if (/synchronous = /.test(sql)) isFull = /FULL/.test(sql);
@@ -1249,7 +1250,7 @@ function watchLog(t: TestContext, file: string) {
     }) as typeof statement.run;
     return statement;
   });
-  return { log, get onDisk() { return onDisk; } };
+  return { log, get onDisk() { return onDisk; }, get db() { return db!; } };
 }
 
 test("a member waits for the disk before it signs, and only then, so a power cut takes nothing that it signed", (t) => {
@@ -1269,6 +1270,8 @@ test("a member waits for the disk before it signs, and only then, so a power cut
     }
     assert.equal(disk.onDisk, onDisk, "running blocks waits for no disk");
     assert.ok(disk.log().length > onDisk);
+    // On a Mac FULL alone doesn't reach the drive.
+    assert.equal(disk.db.prepare("PRAGMA fullfsync").get()!.fullfsync, 1);
   };
   let signs = 0;
   const { sign } = signer;
