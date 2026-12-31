@@ -37,8 +37,10 @@ let toldNetwork = (_: StellarNetwork) => {};
 const network = new Promise<StellarNetwork>((done) => (toldNetwork = done));
 let toldPlayer = (_: Player) => {};
 const joined = new Promise<Player>((done) => (toldPlayer = done));
-/** Before the player's keys are read. None in a browser that keeps nothing for us, which is told so below. */
+/** Before the player's keys are read. None once the browser has kept no key, and then there is only practice. */
 let signIn: SignIn | undefined;
+/** Why, if so. */
+let whyNone = "";
 let purse: ReturnType<typeof startMoney> | undefined;
 try {
   signIn = startSignIn({
@@ -52,7 +54,7 @@ try {
     },
   });
 } catch (e) {
-  console.warn(e);
+  whyNone = whyNot(e);
 }
 const isIn = () => !!signIn?.who;
 
@@ -243,7 +245,7 @@ function showWay() {
   if (isIn()) $("start").hidden = (isBack && isTold) || bets.running.length > 0;
   showOpen();
 }
-$("real").onclick = () => void (signIn ? logInFirst(signIn, notice) : notice("Your browser blocks this site from storing your key, so you can only practise."));
+$("real").onclick = () => void (signIn ? logInFirst(signIn, notice) : notice(whyNone));
 
 function practise(column: number, row: number, pays: number) {
   if (!trial.tap(column, row, pays)) {
@@ -709,8 +711,17 @@ async function open() {
   const missed = async (other?: string) => {
     if (other && player?.hasTapped) wins!.add(otherPair.name, (await player.history(engineAddress(other))).settlements);
   };
-  // Without site data there are no keys, and only practice.
-  if (signIn) startPlayer(flyby, app, signIn);
+  try {
+    if (signIn) startPlayer(flyby, app, signIn);
+  } catch (e) {
+    const why = noKey(e, "play with test dollars", "then reload");
+    if (!why) throw e;
+    console.warn(e);
+    whyNone = why;
+    // They can still log in above, once there is room.
+    signIn!.onChange(() => location.reload());
+    signIn = undefined;
+  }
   // Once that has worked, as this is tried again every few seconds.
   whenClosing(flyby);
   const me = player?.address.join();

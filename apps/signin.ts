@@ -3,10 +3,12 @@
 
 import { type ContractSigner, needsMemo, NotTaken, type StellarNetwork, type StellarSigner } from "@flyby/sdk";
 import { StrKey } from "@stellar/stellar-sdk";
-import { claim, hasKeys, isOutdated, saveKeys } from "./account.ts";
+import { claim, claimLater, hasKeys, isOutdated, roomForKeys, saveKeys } from "./account.ts";
 import { type Arrival, type Onlooker, type Places, scene, small } from "./arrival.ts";
 import { pressBeside } from "./beside.ts";
+import { noKey } from "./closing.ts";
 import { pageOf } from "./explorer.ts";
+import { tryRoom } from "./kept.ts";
 import { Told } from "./money.ts";
 import { copyButton, isUnnamed, nameField } from "./names.ts";
 import { createPasskey, findPasskey, loadPasskeys, NoAccount, notRefused, ready, readyBehind, seenLately, takesPayment } from "./passkey.ts";
@@ -132,16 +134,29 @@ function whyNoPasskey(net?: StellarNetwork) {
   if (!("PublicKeyCredential" in window)) return "This browser can't use passkeys. Try a newer one";
 }
 
+const whyNoRoom = (e: unknown) => noKey(e, "log in", "then try again");
+/** That the browser keeps no more, if `tries` fails by that. */
+function whyFull(tries: () => void) {
+  try {
+    tries();
+  } catch (e) {
+    return whyNoRoom(e);
+  }
+}
+
 function whyNot(e: unknown, way: Way) {
   if (e instanceof NoAccount) return "That passkey has no Stellar account yet. Log in with it once more to make one.";
   if (e instanceof NeedsMemo) return "Payments to that address need a memo, which we can't add. Use an account of your own, not an exchange's.";
   if (e instanceof NoPasskeys) return `${e.message}.`;
   if (e instanceof Told) return e.message;
-  if (e instanceof NoSession) return "The session isn't answering. Try again in a moment.";
   if (e instanceof WalletError) {
     if (way === "wallet") return "Your wallet gave no account. Unlock it and try again.";
     return way === "new" ? "Your device didn't confirm it, so nothing was made. Try again." : "No passkey was used. Try again, or create a new one.";
   }
+  // A page that waits for room hasn't asked the session yet.
+  if (e instanceof NoSession) return whyFull(roomForKeys) ?? "The session isn't answering. Try again in a moment.";
+  const why = whyNoRoom(e);
+  if (why) return why;
   return way === "wallet" ? "The wallets didn't load. Check your connection and try again." : "That didn't work. Check your connection and try again.";
 }
 
@@ -261,6 +276,8 @@ function ask(options: SignInOptions, done: (who: Who) => string | undefined, clo
     busy(way);
     let why: string | undefined;
     try {
+      // Or the device would make a passkey that nobody can use here.
+      if (way === "new") tryRoom();
       const who = await sign(until);
       if (until.aborted) return;
       why = done(who);
@@ -535,12 +552,29 @@ export function startSignIn(options: SignInOptions): SignIn {
 
   /** Somebody signed in with the dialog. Gives why that does not work here, if so. */
   function here(kept: Who) {
+    // Some pages make the account's keys only later, and would then be stuck.
+    const none = hasKeys(app, kept.address) ? undefined : whyFull(tryRoom);
+    if (none) return none;
+    const now = asking!, earlier = whoIs();
     isKept = signedIn(kept);
+    let isEntered: boolean;
+    try {
+      isEntered = enter(kept, answerOf(() => options.goesAlong?.()));
+    } catch (e) {
+      // Or a page opened later would wait for that account's keys, and not play with those that it has.
+      signedIn(earlier);
+      isKept = true;
+      const why = whyNoRoom(e);
+      if (!why) throw e;
+      return why;
+    }
     know(app, kept.address);
-    const now = asking!;
-    if (!enter(kept, answerOf(() => options.goesAlong?.()))) {
+    if (!isEntered) {
       // Started over, the page would know nothing of this, and ask again.
-      if (!isKept) return "This browser doesn't let the page remember you, which this account needs. Allow cookies and site data, then try again.";
+      if (!isKept) {
+        isKept = true;
+        return whyFull(tryRoom) ?? "This browser doesn't let the page remember you, which this account needs. Allow cookies and site data, then try again.";
+      }
       try {
         if (options.arrival) sessionStorage.setItem(arriving, String(Date.now()));
         if (now.wanted !== undefined) sessionStorage.setItem(later, JSON.stringify({ wanted: now.wanted, at: Date.now() }));
@@ -736,7 +770,14 @@ export function startSignIn(options: SignInOptions): SignIn {
     if (who || !now) return startOver();
     // Of a round that went to another account meanwhile, nothing stays for the next one.
     const behind = isOutdated(app) ? undefined : answerOf(stays);
-    if (!enter(now)) {
+    let isEntered: boolean;
+    try {
+      isEntered = enter(now);
+    } catch (e) {
+      // The next look tries again.
+      return void console.warn("Not logged in yet:", e);
+    }
+    if (!isEntered) {
       if (behind) sessionStorage.setItem(waiting, behind);
       return startOver();
     }
@@ -752,16 +793,32 @@ export function startSignIn(options: SignInOptions): SignIn {
   const before = whoIs();
   const left = (before && answerOf(() => sessionStorage.getItem(waiting))) ?? undefined;
   answerOf(() => sessionStorage.removeItem(waiting));
-  if (before) {
-    if (!enter(before)) throw new Error("startSignIn has to come before the player's keys are read");
+  function goOn(as: Who) {
+    if (!enter(as)) throw new Error("startSignIn has to come before the player's keys are read");
+    // It may have waited for room, and been asked for again meanwhile.
+    asking?.dialog?.end();
     // Some browsers forget after a week what a page wrote, so each visit writes it anew.
-    signedIn(before);
+    signedIn(as);
     if (isArriving()) {
       const now = begin();
       now.answer.catch(() => {});
       // After a turn, as above.
       setTimeout(() => void settle(now, who!));
     } else greet();
+  }
+  try {
+    if (before) goOn(before);
+  } catch (e) {
+    if (!noKey(e, "play")) throw e;
+    console.warn(e);
+    // The app asks for the keys again until it gets them, and says why it can't.
+    claimLater(() => {
+      const now = whoIs();
+      if (who || !now) return;
+      goOn(now);
+      // After a turn, as the app is still getting ready.
+      setTimeout(() => { for (const tell of told) tell(who); });
+    });
   }
   draw();
   button.onclick = () => { if (!who) need().catch(() => {}); };

@@ -31,7 +31,7 @@ registerHooks({
     // Node gives no source for an old module without a type.
     if (url.endsWith("/nacl-fast.js")) return { format: "commonjs", source: readFileSync(new URL(url)), shortCircuit: true };
     const loaded = next(url, context);
-    return /\/src\/main\.ts/.test(url) ? { ...loaded, source: Buffer.from(loaded.source as Uint8Array).toString().replaceAll("import.meta.env", "({})") } : loaded;
+    return /\/src\/(main|chrome)\.ts/.test(url) ? { ...loaded, source: Buffer.from(loaded.source as Uint8Array).toString().replaceAll("import.meta.env", "({})") } : loaded;
   },
 });
 
@@ -40,7 +40,7 @@ const parts = new Map<string, { textContent: string; hidden?: boolean }>();
 const part = (id: string) => parts.get(id) ?? parts.set(id, anything({ textContent: "" })).get(id)!;
 let reloads = 0;
 let draws = false;
-const place = { hash: "", search: "", pathname: "/", href: "http://page.test/", origin: "http://page.test", reload: () => void reloads++ };
+const place = { hash: "", search: "", hostname: "page.test", pathname: "/", href: "http://page.test/", origin: "http://page.test", reload: () => void reloads++ };
 Object.assign(globalThis, {
   window: globalThis, addEventListener() {}, requestAnimationFrame: (draw: (at: number) => void) => (draws ? Number(setTimeout(() => draw(performance.now()), 1000)) : 0), cancelAnimationFrame() {}, matchMedia: () => ({ matches: false, addEventListener() {} }),
   location: place, scrollY: 0, sessionStorage: new Store(), innerWidth: 1000, innerHeight: 800, devicePixelRatio: 1,
@@ -57,13 +57,17 @@ Object.assign(flyby.status, { feeds: ["BTC/USD", "XLM/USD"].map((name) => ({ nam
 /** The session, which is silent for the pages that only wait for it. */
 let answers: () => Promise<typeof flyby> = () => new Promise(() => {});
 modules.module("@flyby/sdk", { namedExports: { ...sdk, openFlyby: () => answers() } });
-modules.module(new URL("./signin.ts", import.meta.url).href, { namedExports: { ...signin, startSignIn: () => anything({ who: undefined, wanted: () => undefined }) } });
+/** The real sign-in, for the pages that need it. */
+let signs: typeof signin.startSignIn | undefined;
+modules.module(new URL("./signin.ts", import.meta.url).href, { namedExports: { ...signin, startSignIn: (options: signin.SignInOptions) => signs?.(options) ?? anything({ who: undefined, wanted: () => undefined }) } });
 
 const pages: [name: string, file: string, open: (visit: number) => unknown, search?: string, hasSeen?: () => boolean][] = [
   ["the templates", "/app.json", async (visit) => (await import(`./join.ts?${visit}`)).join()],
   ["Offer", "/app.json", (visit) => import(`./offer/src/main.ts?${visit}`)],
   ["Exchange", "/market.json", (visit) => import(`./exchange/src/main.ts?${visit}`)],
   ["Exchange's about page", "/market.json", (visit) => import(`./exchange/src/about.ts?${visit}`)],
+  ["Outgrow's about page", "/game.json", (visit) => import(`./outgrow/src/about.ts?${visit}`)],
+  ["Tapline's fair page", "/market.json", (visit) => import(`./tapline/src/fair-page.ts?${visit}`)],
   ["Tapline", "/market.json", (visit) => import(`./tapline/src/main.ts?${visit}`)],
   ["Tapline's XLM", "/market-xlm.json", (visit) => import(`./tapline/src/main.ts?${visit}`), "?xlm"],
   // Bitcoin's is made anew with every session, XLM's may not be.
@@ -136,6 +140,93 @@ test("Outgrow, which waits before it starts over, goes on with the next version 
   assert.equal(part("play").textContent, "Opening the new version");
 });
 
+test("an answer that was on its way while the page opened on the next version has it start over for nothing", async () => {
+  const waiting: ((answer: Response) => void)[] = [];
+  globalThis.fetch = (() => new Promise((done) => waiting.push(done))) as typeof fetch;
+  reloads = 0;
+  const { startOver } = await import(`./moved.ts?own=${++visits}`) as typeof import("./moved.ts");
+  startOver("/game.json", "7");
+  while (!waiting.length) await sleep(5);
+  startOver("/game.json", "8");
+  waiting.shift()!(Response.json({ app: "7" }));
+  while (!waiting.length) await sleep(5);
+  assert.equal(reloads, 0);
+  waiting.shift()!(Response.json({ app: "9" }));
+  await sleep(20);
+  assert.equal(reloads, 1);
+});
+
+const BLOCKED = "This browser doesn't let the site keep your key, so you can't play with test dollars. Allow site data and reload.";
+const ROOMLESS = "This browser's storage is full, so the site can't keep your key and you can't play with test dollars. Free some space on this device, then reload.";
+for (const [how, says] of [["blocks the site's data", BLOCKED], ["is full", ROOMLESS], ["is full, with a sign-in that waits for room", ROOMLESS]] as const) test(`Tapline opens for practice in a browser that ${how}, and says why it's no more than that`, async (t) => {
+  answers = async () => flyby;
+  t.mock.method(Tapline.v0_1.config, "view", (async () => ({ value: { lead: 5n, row: 10n ** 9n } })) as never);
+  const tells: ((who: undefined) => void)[] = [];
+  signs = (options) => ({ ...signin.startSignIn(options), onChange: (tell) => void tells.push(tell) });
+  t.after(() => { signs = undefined; });
+  if (says === BLOCKED) {
+    const own = (["localStorage", "sessionStorage"] as const).map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)!] as const);
+    // There the page can't even name it.
+    for (const [name] of own) Object.defineProperty(globalThis, name, { configurable: true, get() { throw new DOMException("The operation is insecure.", "SecurityError"); } });
+    t.after(() => { for (const [name, is] of own) Object.defineProperty(globalThis, name, is); });
+  } else {
+    if (how !== "is full") {
+      localStorage.setItem("tapline-test-keys", "keys of the guest");
+      localStorage.setItem("flyby-signed-in", JSON.stringify({ address: StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 1)), how: "wallet", id: "xbull" }));
+    }
+    t.mock.method(localStorage as Pick<typeof localStorage, "setItem">, "setItem", () => { throw new DOMException("The quota has been exceeded.", "QuotaExceededError"); });
+  }
+  let looks = 0;
+  globalThis.fetch = (async (path: string) => {
+    if (path.endsWith("/status")) looks++;
+    if (path.endsWith(".json")) return Response.json({ app: named(7), hub: "hub", operator: 1 });
+    throw new TypeError("fetch failed");
+  }) as typeof fetch;
+  place.search = "";
+  parts.clear();
+  void import(`./tapline/src/main.ts?${++visits}`);
+  for (let i = 0; i < 100 && !looks; i++) await sleep(10);
+  assert.ok(looks, "it goes on beside the open session");
+  assert.doesNotMatch(part("closed").textContent, /This browser/);
+  (part("real") as unknown as { onclick(): void }).onclick();
+  assert.equal(part("notice").textContent, says);
+  // Whoever logs in once there is room plays with test dollars after all.
+  reloads = 0;
+  for (const tell of tells) tell(undefined);
+  assert.equal(reloads, 1);
+});
+
+test("Tapline's fair page asks once for a board that isn't there", async () => {
+  const asked: string[] = [];
+  globalThis.fetch = (async (path: string) => {
+    asked.push(path);
+    // A server may answer with a page of its own.
+    return path === "/market.json" ? Response.json({ app: named(7), hub: "hub", operator: 1 }) : new Response("<!doctype html>");
+  }) as typeof fetch;
+  place.search = "";
+  void import(`./tapline/src/fair-page.ts?${++visits}`);
+  await sleep(500);
+  assert.equal(asked.filter((path) => path === "/market-xlm.json").length, 1);
+  assert.ok(asked.filter((path) => path === "/market.json").length > 1);
+});
+
+test("Tapline's fair page follows a new session also if it couldn't read the first one's file", async () => {
+  let app = "";
+  globalThis.fetch = (async () => {
+    if (!app) throw new TypeError("fetch failed");
+    return Response.json({ app });
+  }) as typeof fetch;
+  [reloads, place.search] = [0, ""];
+  void import(`./tapline/src/fair-page.ts?${++visits}`);
+  await sleep(50);
+  app = named(7);
+  await sleep(200);
+  assert.equal(reloads, 0);
+  app = named(8);
+  await sleep(400);
+  assert.ok(reloads);
+});
+
 test("a file that names nothing at first is compared with what the page loads from it later, not with what is heard first", async () => {
   let app: string | undefined;
   globalThis.fetch = (async () => Response.json({ app })) as typeof fetch;
@@ -153,7 +244,7 @@ test("Tapline's page has the browser load no file early that it watches, as it w
 });
 
 const FULL: [app: string, does: string, says: string][] = [
-  ["exchange", "trade", "closed"], ["tapline", "play", "closed"], ["outgrow", "play", "phase"],
+  ["exchange", "trade", "closed"], ["outgrow", "play", "phase"],
   ...["starter", "offer"].map((app) => [app, "lend anything", "notice"] as [string, string, string]),
   ...["budget", "stream", "auction", "coinflip", "predict", "dice", "roulette"].map((app) => [app, "start", "notice"] as [string, string, string]),
 ];
@@ -178,8 +269,8 @@ for (const [app, does, says] of FULL) test(`${app}: a first visit in a browser w
   draws = app === "outgrow";
   const notice = part(says);
   void import(`./${app}/src/main.ts?${++visits}`);
-  // Outgrow shows an example until then, and the part of Budget for shops on the web needs no key.
-  const beside = (text: string) => `${draws ? "Example. " : ""}${text}${app === "budget" ? " You can still log in, and open and end budgets for shops on the web below." : ""}`;
+  // Outgrow shows an example until then. Budget doesn't say that they can log in, which needs a key too.
+  const beside = (text: string) => `${draws ? "Example. " : ""}${text}`;
   const until = async (is: () => boolean) => { for (let i = 0; i < 100 && !is(); i++) await sleep(10); };
   const tells = async (text: string) => {
     await until(() => notice.textContent === beside(text));

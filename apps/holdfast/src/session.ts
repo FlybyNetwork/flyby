@@ -2,7 +2,7 @@
 
 import { engineAddress, type Flyby, NoAnswer, NotTaken, openFlyby, pickRegion, refusal } from "@flyby/sdk";
 import { Alone } from "../../alone.ts";
-import { whenMoved } from "../../moved.ts";
+import { hasLoaded, type Names, startOver, whenMoved } from "../../moved.ts";
 import { shareIsBack, whyNoGift } from "../../patient.ts";
 import { type Arena, keep, wanted, willed } from "./arenas.ts";
 import { Match, SEATS, Shooter, type Watcher } from "./game.ts";
@@ -69,6 +69,11 @@ function letGo() {
 const SILENT_MS = 3000;
 /** Where the game now played is named. */
 let watched: string | undefined;
+/** What to do once the file names another arena. Not for one of a region that they left, or that the page has opened on since. */
+const moved = (file: string) => (now: Names) => {
+  if (watched === file && !hasLoaded(file, now)) location.reload();
+  else whenMoved(file, moved(file), now.app);
+};
 type Opened = Promise<{ flyby: Flyby; match: Match; player: Shooter; fund(): Promise<void>; bots: string[]; home?: string; region?: string; hear: Set<Watcher>; since: number; isUsed: boolean; stop(): void }>;
 let opened: Opened | undefined;
 
@@ -133,8 +138,8 @@ async function begin(where: string | Arena[]) {
     }
     await wait(10);
   }
-  if (watched !== file) whenMoved(file, () => watched === file && location.reload(), game.app);
   watched = file;
+  startOver(file, game.app, moved(file));
   return { flyby, match, player, fund, bots: game.bots, home: flyby.status.network.passphrase.startsWith("Test") ? game.home : undefined, region, hear, since: performance.now(), isUsed: false, stop };
 }
 

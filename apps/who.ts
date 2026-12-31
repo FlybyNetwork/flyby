@@ -1,4 +1,5 @@
 import { StrKey } from "@stellar/stellar-sdk";
+import { keptAt } from "./kept.ts";
 
 /** Who is signed in, as the browser keeps it. Nothing in it is secret. */
 export interface Who {
@@ -57,11 +58,11 @@ function keep(place: string, text?: string) {
 }
 
 /** Whether this browser's people were offered a name. */
-export const wasOffered = () => (isShared() ? document.cookie.split("; ").includes(`${OFFERED}=1`) : localStorage.getItem(OFFERED) === "1");
+export const wasOffered = () => (isShared() ? document.cookie.split("; ").includes(`${OFFERED}=1`) : keptAt(OFFERED) === "1");
 export const offered = () => keep(OFFERED, "1");
 
 /** The accounts that an app of ours refused in this browser. Stellar forgets in a week why that was, so all of them keep to it. */
-export const refusedHere = () => ((isShared() ? document.cookie.split("; ").find((one) => one.startsWith(`${REFUSED}=`))?.slice(REFUSED.length + 1) : localStorage.getItem(REFUSED)) ?? "").split(".").filter(Boolean);
+export const refusedHere = () => ((isShared() ? document.cookie.split("; ").find((one) => one.startsWith(`${REFUSED}=`))?.slice(REFUSED.length + 1) : keptAt(REFUSED)) ?? "").split(".").filter(Boolean);
 export const isRefused = (address: string) => refusedHere().includes(address);
 /** Notes one more, or writes the list anew. */
 export function refuse(address?: string) {
@@ -72,7 +73,7 @@ export function refuse(address?: string) {
 const knownAt = (app: string, address: string) => `${app}-known-${address}`;
 /** Whether an app has had to do with an account in this browser before. Who is signed in is in a cookie that all our apps can write, so by
  * itself it doesn't say where money may go. */
-export const isKnown = (app: string, address: string) => localStorage.getItem(knownAt(app, address)) !== null;
+export const isKnown = (app: string, address: string) => !!keptAt(knownAt(app, address));
 /** Notes it, once they logged in here with it, paid in from it, or confirmed the full address. */
 export function know(app: string, address: string) {
   try {
@@ -83,7 +84,7 @@ export function know(app: string, address: string) {
 }
 
 export function whoIs(): Who | undefined {
-  if (!isShared()) return read(localStorage.getItem(PLACE));
+  if (!isShared()) return read(keptAt(PLACE));
   for (const one of document.cookie.split("; ")) {
     if (!one.startsWith(`${PLACE}=`)) continue;
     try {

@@ -7,11 +7,11 @@ export const crowdedOut = (e: unknown) => isCrowded(e) || (e instanceof NotTaken
 export const silent = (e: unknown, down: string) => `${crowdedOut(e) ? "Too many calls from your network" : down}. Trying again.`;
 
 /** What to say if `e` came as the browser keeps no key for the player, without which they can't do what `does` says. Nothing if it came
- * of anything else. */
-export function noKey(e: unknown, does: string) {
+ * of anything else. `then` is what comes once there is room, on a page that doesn't look again. */
+export function noKey(e: unknown, does: string, then = "and this page goes on by itself") {
   if (!(e instanceof DOMException)) return;
   // Firefox has a name of its own for it.
-  if (["QuotaExceededError", "NS_ERROR_DOM_QUOTA_REACHED"].includes(e.name)) return `This browser's storage is full, so the site can't keep your key and you can't ${does}. Free some space on this device, and this page goes on by itself.`;
+  if (["QuotaExceededError", "NS_ERROR_DOM_QUOTA_REACHED"].includes(e.name)) return `This browser's storage is full, so the site can't keep your key and you can't ${does}. Free some space on this device, ${then}.`;
   if (e.name === "SecurityError") return `This browser doesn't let the site keep your key, so you can't ${does}. Allow site data and reload.`;
 }
 

@@ -12,6 +12,9 @@ let found = GONE;
 const app = "1".repeat(32);
 const engine = { config: { view: async () => ({ value: { feed: new Uint8Array(32) } }) } };
 mock.module("@flyby/sdk", { namedExports: { engineAddress: () => new Uint8Array(32), openFlyby: async () => ({ client: {}, status: { network: { passphrase: "Test" } } }) } });
+const watched: unknown[] = [];
+// The real one looks for as long as the page is open.
+mock.module("../../moved.ts", { namedExports: { startOver: (...one: unknown[]) => void watched.push(one) } });
 mock.module("./totals.ts", { namedExports: { homeOf: async () => "C".repeat(56), look: async () => ({}), rowsOf: () => [] } });
 mock.module("./tapline.ts", { namedExports: { Tapline: { v0_1: engine } } });
 mock.module("./proof.ts", { namedExports: { check: async () => found, comparedOf, saysOf } });
@@ -29,7 +32,7 @@ test("the page tells of prices that are gone though Stellar has their hash, and 
     closest: () => ({ hidden: false }),
   });
   const $ = (id: string) => (elements[id] ??= element());
-  t.mock.method(globalThis, "fetch", async () => ({ json: async () => ({ app }) }));
+  t.mock.method(globalThis, "fetch", async () => Response.json({ app }));
   Object.assign(globalThis, {
     document: { getElementById: $, createElement: element, querySelectorAll: () => [] },
     location: { search: `?market=${app}&column=${START / 5}&row=6000&height=1000000000&end=won` },
@@ -39,6 +42,7 @@ test("the page tells of prices that are gone though Stellar has their hash, and 
   assert.match($("c-says").textContent, DIFFER);
   assert.match((elements["c-commits"]!.children[0] as { textContent: string }).textContent, /^Transaction abababab…abab .* give another one\.$/);
   assert.equal($("c-bars").children.length, 5);
+  assert.deepEqual(watched, [["/market.json", app], ["/market-xlm.json", app]], "it starts over with the next session");
 });
 
 test("so does the check from a terminal, and it fails", async (t) => {

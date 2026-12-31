@@ -406,8 +406,7 @@ export function frontDoor(
       offer.append("You won a round. ", sign, " to keep it. An account that has played here before keeps its own wins, and this one stays in this browser.");
       offer.hidden = false;
     },
-    (e: unknown) => console.warn("Nobody can sign in:", e),
-  );
+  ).catch((e: unknown) => console.warn("Nobody can sign in:", e));
   const grey = (on: boolean) => {
     held = on;
     if (on) voice.replaceChildren();

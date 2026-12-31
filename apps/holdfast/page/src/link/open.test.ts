@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { KeptOut } from "../play/rejoin.ts";
 
-const refuse = vi.hoisted(() => ({ why: "" }));
+const refuse = vi.hoisted(() => ({ why: "", with: undefined as unknown }));
 const Unfunded = vi.hoisted(() => class extends Error {});
 const order = vi.hoisted(() => [] as string[]);
 vi.mock("./signIn.ts", () => ({ signing: () => order.push("sign-in"), playing: () => order.push("playing") }));
@@ -11,6 +11,7 @@ vi.mock("../../../src/session.ts", () => ({
   enter: (_: unknown, on: { connected(): void }) => {
     order.push("key");
     connects.now = () => on.connected();
+    if (refuse.with) return Promise.reject(refuse.with);
     if (!refuse.why) return Promise.resolve({ match: {}, player, seat: 0, bots: [], region: near.region });
     return Promise.reject(new (/^(Too many new|The session is nearly)/.test(refuse.why) ? Unfunded : Error)(refuse.why));
   },
@@ -69,6 +70,20 @@ it("names the region that a player picked and that keeps them out, and none that
   expect((await of("You are playing in another window.")) as unknown[]).toHaveProperty("1", undefined);
   near.region = "us";
   expect(await of("All the places are taken.")).toEqual(["The match is full", undefined]);
+});
+
+it("tells a player whose browser keeps no key why, and never that the region or the server is away", async () => {
+  const { contractLink } = await import("./open.ts");
+  near.region = "";
+  const of = async (name: string) => {
+    refuse.with = new DOMException("no", name);
+    const e = await contractLink({} as never).catch((e: unknown) => e as KeptOut);
+    return e instanceof KeptOut ? [e.message, e.region] : e;
+  };
+  expect(await of("QuotaExceededError")).toEqual(["This browser's storage is full, so the site can't keep your key and you can't play. Free some space on this device, and this page goes on by itself.", undefined]);
+  expect(await of("SecurityError")).toEqual(["This browser doesn't let the site keep your key, so you can't play. Allow site data and reload.", undefined]);
+  refuse.with = undefined;
+  near.region = "us";
 });
 
 it("forgets the block of the last shot on getting in or connecting again, as a later one may have gone unheard", async () => {

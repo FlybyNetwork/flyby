@@ -74,8 +74,8 @@ it("shows only the region chosen last, however late another answers", async () =
   await settle();
   late();
   await settle();
-  expect(box.text).toMatch(/^Rounds won in US West No player/);
-  expect(box.text).toContain("No player has won a round yet.");
+  expect(box.text).toMatch(/^Rounds won in US West Nobody/);
+  expect(box.text).toContain("Nobody is on the table yet. Be the first.");
   winners.stop();
   const { length } = stellar.asked;
   await vi.advanceTimersByTimeAsync(3 * EVERY_MS);

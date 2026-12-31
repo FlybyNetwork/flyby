@@ -1,5 +1,7 @@
 // What new.ts and create.ts both have to know. create.ts is in the packed SDK, without the repository.
 
+import { type ChildProcess, spawn, type SpawnOptions } from "node:child_process";
+import { once } from "node:events";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -19,9 +21,25 @@ export const isKey = (file: string) => KEYS.some((name) => new RegExp(`^${name.r
 /** What a project's git leaves out. */
 export const IGNORED = ["node_modules/", "dist/", "target/", "test_snapshots/", ".tools/", ".env", ".env.*", "# Keys", "data/", "apps/*/public/app.json", "apps/*/public/alive.json", "apps/*/public/app-kept.json"];
 
-/** Stays to tidy up when somebody stops it while npm runs, which gets the signal too. */
+/** From here on the process stays to tidy up when somebody stops it. What it returns runs a command and gives what that wrote to a pipe,
+ * or throws if it failed or was stopped, with what it wrote to `stderr`. In a terminal the command gets the signal by itself too. */
 export function outlast() {
-  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, () => {});
+  let child: ChildProcess | undefined, isStopped = false;
+  for (const name of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(name, (signal) => {
+    isStopped = true;
+    child?.kill(signal);
+  });
+  return async (command: string, args: string[], options: SpawnOptions) => {
+    // One that came between two commands, or while files were copied, is heard only now.
+    await new Promise((done) => setImmediate(done));
+    if (isStopped) throw new Error("Stopped");
+    child = spawn(command, args, options);
+    const said = { stdout: "", stderr: "" };
+    for (const from of ["stdout", "stderr"] as const) child[from]?.setEncoding("utf8").on("data", (text: string) => { said[from] += text; });
+    const [code] = await once(child, "close");
+    if (code !== 0 || isStopped) throw Object.assign(new Error(`${command} failed`), { stderr: said.stderr });
+    return said.stdout;
+  };
 }
 
 /** Words of Rust, its own crates, folders that cargo builds in or contracts/sources.sh leaves out, and commands of ours. */

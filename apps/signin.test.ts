@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { afterEach, beforeEach, mock, test } from "node:test";
+import { afterEach, beforeEach, mock, test, type TestContext } from "node:test";
 import * as sdk from "@flyby/sdk";
 import { Keypair } from "@stellar/stellar-sdk";
 import { localStorage } from "./pretend.ts";
@@ -41,14 +41,19 @@ const stored = () => Object.fromEntries(Object.entries(localStorage));
 const TESTNET = { rpcUrl: "", passphrase: "Test", friendbot: "" };
 
 let pages = 0;
-/** A page that was just opened, and plays with the keys it finds. */
-async function open(network: () => Promise<typeof TESTNET> = async () => TESTNET, fresh = `keys of page ${pages + 1}`, more: Partial<SignInOptions> = {}) {
+/** The parts of a page of its own. */
+async function parts() {
   const at = `?page=${++pages}`;
   // Its own copy, as the keys in use are the page's.
   const account = (await import(`./account.ts${at}`)) as typeof import("./account.ts");
   const module = mock.module("./account.ts", { namedExports: { ...account } });
   const { startSignIn, NotSignedIn } = (await import(`./signin.ts${at}`)) as typeof import("./signin.ts");
   module.restore();
+  return { account, startSignIn, NotSignedIn };
+}
+/** A page that was just opened, and plays with the keys it finds. */
+async function open(network: () => Promise<typeof TESTNET> = async () => TESTNET, fresh = `keys of page ${pages + 1}`, more: Partial<SignInOptions> = {}) {
+  const { account, startSignIn, NotSignedIn } = await parts();
   const button = new Element();
   const signIn = startSignIn(Object.defineProperties({ app: "app", name: "App", line: "", network, button: button as never }, Object.getOwnPropertyDescriptors(more)));
   const keys = account.playerKeys("app-test-keys", () => fresh);
@@ -843,4 +848,195 @@ test("who comes signed in gets it with their first sign of being there, without 
   tell("keydown");
   await pass(1);
   assert.deepEqual([it.asked, it.beside.children.length], [1, 0]);
+});
+
+test("a guest who signed in elsewhere since gets the account's keys only once the browser has room for them, and none before", async (t) => {
+  const guest = "keys of the guest";
+  localStorage.setItem("app-test-keys", guest);
+  signedIn(PASSKEY);
+  let isFull = true;
+  const { setItem } = localStorage;
+  t.mock.method(localStorage as Pick<typeof localStorage, "setItem">, "setItem", (key: string, value: string) => {
+    if (isFull) throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
+    setItem.call(localStorage, key, value);
+  });
+  const { account, startSignIn } = await parts();
+  const signIn = startSignIn({ app: "app", name: "App", line: "", network: async () => TESTNET, button: new Element() as never });
+  const told: (string | undefined)[] = [];
+  signIn.onChange((who) => told.push(who?.address));
+  const keys = () => account.playerKeys("app-test-keys", () => "keys of nobody");
+  for (let i = 0; i < 2; i++) assert.throws(keys, { name: "QuotaExceededError" });
+  assert.throws(account.roomForKeys, { name: "QuotaExceededError" });
+  // A look at the page changes nothing, and breaks nothing.
+  await look();
+  assert.deepEqual([signIn.who, localStorage.getItem("app-test-keys"), localStorage.getItem(`app-keys-${PASSKEY.address}`)], [undefined, guest, null]);
+  isFull = false;
+  account.roomForKeys();
+  assert.equal(keys(), guest);
+  assert.deepEqual([signIn.who!.address, localStorage.getItem("app-test-keys"), localStorage.getItem(`app-keys-${PASSKEY.address}`)], [PASSKEY.address, null, guest]);
+  await new Promise((done) => setTimeout(done));
+  assert.deepEqual([told, page.reloads], [[PASSKEY.address], 0]);
+});
+
+/** As a browser does: what is there may be written again, or shorter, and nothing may grow. */
+const grown = (t: TestContext) => {
+  const { setItem } = localStorage;
+  return t.mock.method(localStorage as Pick<typeof localStorage, "setItem">, "setItem", (key: string, value: string) => {
+    if (value.length > (localStorage.getItem(key)?.length ?? -1)) throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
+    setItem.call(localStorage, key, value);
+  });
+};
+const FULL = /^This browser's storage is full, so the site can't keep your key and you can't log in\. Free some space on this device, then try again\.$/;
+
+for (const has of ["nothing", "keys of a guest", "their keys", "their keys and those of a guest"]) test(`without room for more, a page that knows its network lets in whoever has keys there and nobody else, with ${has} in the browser, and no device makes a passkey`, async (t) => {
+  const cookies = atOurs(t), isIn = has.startsWith("their");
+  makes = async () => PASSKEY;
+  for (const [way, wallet] of [["Create New Passkey Wallet"], ["Log In With Existing Passkey Wallet"], ["Connect Wallet", "xBull"]] as const) {
+    for (const key of Object.keys(localStorage)) localStorage.removeItem(key);
+    cookies.clear();
+    [page.reloads, prompts] = [0, 0];
+    const who = wallet ? address : PASSKEY.address;
+    if (isIn) localStorage.setItem(`app-keys-${who}`, "theirs");
+    if (has.includes("guest")) localStorage.setItem("app-test-keys", "keys of the guest");
+    const { account, startSignIn } = await parts();
+    const signIn = startSignIn({ app: "app", name: "App", line: "", network: async () => TESTNET, button: new Element() as never });
+    if (has.includes("guest")) account.playerKeys("app-test-keys", () => "keys of nobody");
+    const full = grown(t), before = stored();
+    signIn.need().catch(() => {});
+    await press(way);
+    if (wallet) await press(wallet);
+    const isNew = way.startsWith("Create");
+    assert.equal(prompts, isNew || wallet ? 0 : 1);
+    if (isIn && !isNew) {
+      assert.ok(cookies.has("flyby-signed-in"), way);
+      // Its own keys take the place of the guest's with a new start.
+      if (has.includes("guest")) assert.equal(page.reloads, 1);
+      else assert.deepEqual([signIn.who?.address, account.playerKeys("app-test-keys", () => "keys of nobody")], [who, "theirs"]);
+    } else {
+      assert.ok(says(FULL), way);
+      assert.deepEqual([signIn.who, cookies.size, page.reloads], [undefined, 0, 0]);
+    }
+    assert.deepEqual(stored(), before);
+    full.mock.restore();
+    leave();
+  }
+});
+
+/** On a site of ours, where who is signed in is in a cookie: that has room when the storage has none. */
+function atOurs(t: TestContext) {
+  const cookies = new Map<string, string>(), own = globalThis.location;
+  Object.assign(globalThis, { location: { ...own, hostname: "app.flyby.network" } });
+  Object.defineProperty(document, "cookie", { configurable: true, get: () => [...cookies].map((one) => one.join("=")).join("; "), set: (text: string) => {
+    const [, name, value] = /^([^=]+)=([^;]*)/.exec(text)!;
+    if (text.includes("Max-Age=0;")) cookies.delete(name!);
+    else cookies.set(name!, value!);
+  } });
+  t.after(() => {
+    Object.assign(globalThis, { location: own });
+    delete (document as { cookie?: string }).cookie;
+  });
+  return cookies;
+}
+
+test("a guest whose login the storage had no room for still has their own keys after a reload, and is nobody else", async (t) => {
+  const cookies = atOurs(t);
+  const first = await open();
+  // It fills up while they are asked.
+  const full = t.mock.method(localStorage as Pick<typeof localStorage, "setItem">, "setItem", (key: string) => { if (key !== "room") throw new DOMException("The quota has been exceeded.", "QuotaExceededError"); });
+  const before = stored();
+  first.signIn.need().catch(() => {});
+  await press("Create New Passkey Wallet");
+  assert.ok(says(/storage is full.* you can't log in\./));
+  assert.deepEqual([cookies.has("flyby-signed-in"), stored(), isKnown("app", PASSKEY.address)], [false, before, false]);
+  leave();
+  const next = await open();
+  assert.deepEqual([next.keys, next.signIn.who, next.button.textContent], [first.keys, undefined, "Sign up / Log in"]);
+  // Once there is room, they can.
+  full.mock.restore();
+  next.signIn.need().catch(() => {});
+  await press("Create New Passkey Wallet");
+  assert.deepEqual([next.signIn.who!.address, next.again(), cookies.has("flyby-signed-in")], [PASSKEY.address, first.keys, true]);
+});
+
+test("a tab that refused a login for want of room still hears of a log-out in another tab later", async (t) => {
+  localStorage.setItem(`app-keys-${PASSKEY.address}`, "theirs");
+  const { signIn } = await open();
+  const full = grown(t);
+  signIn.need().catch(() => {});
+  await press("Log In With Existing Passkey Wallet");
+  assert.ok(says(FULL));
+  full.mock.restore();
+  signedIn(wallet(another));
+  await look();
+  assert.deepEqual([signIn.who?.address, page.reloads], [another, 0]);
+  signedIn();
+  await look();
+  assert.equal(page.reloads, 1);
+});
+
+test("a dialog that is open when a sign-in that waited for room gets it closes", async (t) => {
+  localStorage.setItem("app-test-keys", "keys of the guest");
+  signedIn(PASSKEY);
+  const full = t.mock.method(localStorage as Pick<typeof localStorage, "setItem">, "setItem", () => { throw new DOMException("The quota has been exceeded.", "QuotaExceededError"); });
+  const { account, startSignIn, NotSignedIn } = await parts();
+  const signIn = startSignIn({ app: "app", name: "App", line: "", network: async () => TESTNET, button: new Element() as never });
+  const need = signIn.need();
+  const ends = assert.rejects(need, NotSignedIn);
+  assert.throws(account.roomForKeys, { name: "QuotaExceededError" });
+  assert.ok(dialog(), "it stays while there is no room");
+  full.mock.restore();
+  account.roomForKeys();
+  await ends;
+  assert.deepEqual([signIn.who!.address, dialog()], [PASSKEY.address, undefined]);
+});
+
+test("the dialog names the storage when that keeps nothing, and asks no device for a passkey there", async (t) => {
+  for (const isOurs of [false, true]) {
+    if (isOurs) atOurs(t);
+    const { signIn } = await open();
+    const blocked = () => { throw new DOMException("The operation is insecure.", "SecurityError"); };
+    const at = localStorage as Pick<typeof localStorage, "getItem" | "setItem">;
+    const [reads, writes] = [t.mock.method(at, "getItem", blocked), t.mock.method(at, "setItem", blocked)];
+    signIn.need().catch(() => {});
+    for (const [way, more] of [["Create New Passkey Wallet"], ["Connect Wallet", "xBull"]] as const) {
+      await press(way);
+      if (more) await press(more);
+      assert.ok(says(/^This browser doesn't let the site keep your key, so you can't log in\. Allow site data and reload\.$/), way);
+    }
+    assert.equal(prompts, 0);
+    // Nor does a page that opens there end at its sign-in.
+    leave();
+    const { account, startSignIn } = await parts();
+    assert.equal(startSignIn({ app: "app", name: "App", line: "", network: async () => TESTNET, button: new Element() as never }).who, undefined);
+    assert.throws(() => account.playerKeys("app-test-keys", () => "keys"), { name: "SecurityError" });
+    for (const one of [reads, writes]) one.mock.restore();
+    localStorage.removeItem("app-test-keys");
+  }
+});
+
+for (const has of ["nothing", "keys of a guest", "a sign-in that waits"]) test(`without an answer from the session, the dialog names a full storage only if the page waits for room, and has ${has}`, async (t) => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const own = window.setTimeout;
+  window.setTimeout = setTimeout as never;
+  t.after(() => { window.setTimeout = own; });
+  if (has !== "nothing") localStorage.setItem("app-test-keys", "keys of the guest");
+  if (has === "a sign-in that waits") signedIn(PASSKEY);
+  const full = grown(t);
+  const { startSignIn } = await parts();
+  const signIn = startSignIn({ app: "app", name: "App", line: "", network: () => new Promise(() => {}), button: new Element() as never });
+  assert.equal(signIn.who, undefined);
+  signIn.need().catch(() => {});
+  const silent = /^The session isn't answering\./;
+  const waits = async () => {
+    await press("Log In With Existing Passkey Wallet");
+    mock.timers.tick(10_000);
+    await turns();
+  };
+  await waits();
+  assert.ok(says(has === "keys of a guest" ? silent : FULL));
+  full.mock.restore();
+  await waits();
+  // With room, the one that waited is in.
+  if (has === "a sign-in that waits") assert.deepEqual([signIn.who!.address, dialog()], [PASSKEY.address, undefined]);
+  else assert.ok(says(silent));
 });

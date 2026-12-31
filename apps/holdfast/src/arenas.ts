@@ -1,6 +1,7 @@
 // The regions Holdfast runs in, and which of them this player goes to.
 
 import type { Region } from "@flyby/sdk";
+import { keptAt } from "../../kept.ts";
 
 /** An arena of its own. `site` has that region's copy of this page, which says what runs there, and `title` is what players read. */
 export interface Arena extends Region { site: string; title?: string }
@@ -10,19 +11,23 @@ export const titleOf = ({ title, name }: Arena) => title ?? name.toUpperCase();
 
 const KEY = "holdfast-region";
 /** The regions wanted, first the one that counts: by the page's address, by this visit, and by what the player once chose. */
-export const wanted = () => [new URLSearchParams(location.search).get("region"), sessionStorage.getItem(KEY), localStorage.getItem(KEY)];
+export const wanted = () => [new URLSearchParams(location.search).get("region"), keptAt(KEY, "sessionStorage"), keptAt(KEY)];
 
 const NEAR = "holdfast-region-near";
 /** The region that the player picked, or was invited to: not one that the page found to be the nearest. */
 export function willed(arenas: Arena[]) {
   const arena = wanted().map((name) => arenas.find((a) => a.name === name)).find(Boolean);
-  return arena?.name === sessionStorage.getItem(NEAR) ? undefined : arena;
+  return arena?.name === keptAt(NEAR, "sessionStorage") ? undefined : arena;
 }
 
 /** Keeps the region for this visit, and in the page's address, so that whoever is sent it comes to the same arena. */
 export function keep(region: string, isNearest = false) {
-  sessionStorage.setItem(KEY, region);
-  sessionStorage.setItem(NEAR, isNearest ? region : "");
+  try {
+    sessionStorage.setItem(KEY, region);
+    sessionStorage.setItem(NEAR, isNearest ? region : "");
+  } catch (e) {
+    console.warn("The region is only in the address:", e);
+  }
   const here = new URL(location.href);
   here.searchParams.set("region", region);
   history.replaceState(history.state, "", here);
@@ -30,7 +35,11 @@ export function keep(region: string, isNearest = false) {
 
 /** The player's own choice, which counts on later visits too. */
 export function choose(region: string) {
-  localStorage.setItem(KEY, region);
+  try {
+    localStorage.setItem(KEY, region);
+  } catch (e) {
+    console.warn("The region counts for this visit only:", e);
+  }
   keep(region);
 }
 

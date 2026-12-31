@@ -2,6 +2,7 @@
 import { createPubkeyAccount, Ed25519Signer, toBase58 } from "@thruputchain/client";
 import { ARENAS, willed } from "../../../src/arenas.ts";
 import { key } from "../../../src/key.ts";
+import { noKey } from "../../../../closing.ts";
 import { playAs } from "../../../../names.ts";
 import { type SignIn, startSignIn } from "../../../../signin.ts";
 
@@ -12,7 +13,15 @@ let isPlaying = false;
 const gateway = () => shown ?? (willed(ARENAS) ?? ARENAS[0])?.gateway ?? import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787";
 
 /** The menu has a name to set before there is a match. One in another region gets it from the page once it is there. */
-const named = () => playAs({ url: gateway() }, { account: account() });
+const named = () => {
+  try {
+    playAs({ url: gateway() }, { account: account() });
+  } catch (e) {
+    // Said once they want to play.
+    if (!noKey(e, "play")) throw e;
+    console.warn(e);
+  }
+};
 const account = () => createPubkeyAccount({ signer: Ed25519Signer.fromSeed(key()), nonce: 0n });
 /** The player's address, once it is known whose key plays. */
 export const player = () => toBase58(account().address);

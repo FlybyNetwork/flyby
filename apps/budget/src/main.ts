@@ -6,6 +6,7 @@ import { countUp } from "../../arrival.ts";
 import { $, buttons, whyNot } from "../../buttons.ts";
 import { sessionClock } from "../../clock.ts";
 import { join } from "../../join.ts";
+import { tryRoom } from "../../kept.ts";
 import { onlyCloses } from "../../keypad.ts";
 import { closer } from "../../late.ts";
 import { Told, typed, xlm } from "../../money.ts";
@@ -53,6 +54,8 @@ let without!: (net: StellarNetwork) => void;
 const away = new Promise<StellarNetwork>((done) => { without = done; });
 const joined = join(({ network }) => {
   without(network);
+  // This throws where only an account that has keys here can.
+  tryRoom();
   return "You can still log in, and open and end budgets for shops on the web below.";
 });
 const net = Promise.race([joined.then(({ flyby }) => flyby.status.network), away]);

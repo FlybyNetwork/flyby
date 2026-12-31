@@ -2,7 +2,7 @@
 // Makes a project with a working counter in a new folder: npx --allow-remote=root https://flyby.network/flyby-sdk.tgz <name>
 // The project is in the packed SDK, where sdk/pack.ts puts it.
 
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { FILE, IGNORED, NAME, outlast, SDK, whyNotCalled } from "./project.ts";
@@ -16,12 +16,12 @@ const template = join(import.meta.dirname, "../template");
 const PROJECT = join(import.meta.dirname, "../../../..");
 const [what = "", ...rest] = process.argv.slice(2);
 if (what === "link") link();
-else if (what === "new") add(...rest);
-else if (what === "--fill") fill(rest[0]!, rest[1]!);
-else create(what, ...rest);
+else if (what === "new") await add(...rest);
+else if (what === "--fill") await fill(rest[0]!, rest[1]!);
+else await create(what, ...rest);
 
 /** `sdk` is the address to install the SDK from. The files that stay are beside it. */
-function create(name: string, sdk = SDK, ...more: string[]) {
+async function create(name: string, sdk = SDK, ...more: string[]) {
   if (process.platform === "win32") fail("On Windows this runs inside Ubuntu. If you don't have that, run wsl --install in PowerShell as administrator, and restart if it says so. Then open Ubuntu and go on there: https://flyby.network/docs/quickstart/#what-you-need");
   // npm would take any other word for a package of somebody's.
   if (more.length || !/^https?:\/\//.test(sdk) || !sdk.endsWith(`/${FILE}`)) fail(`It takes only a name: npx --allow-remote=root ${SDK} garden`);
@@ -34,7 +34,7 @@ function create(name: string, sdk = SDK, ...more: string[]) {
     rmSync(name, { recursive: true, force: true });
     fail(why);
   };
-  outlast();
+  const run = outlast();
   try {
     mkdirSync(name);
   } catch {
@@ -43,21 +43,22 @@ function create(name: string, sdk = SDK, ...more: string[]) {
   try {
     writeFileSync(join(name, "package.json"), "{}");
     // In a folder that belongs to a workspace, npm installs everything for that one.
-    const root = execFileSync("npm", ["prefix"], { cwd: name, encoding: "utf8" }).trim();
+    const root = (await run("npm", ["prefix"], { cwd: name, stdio: ["ignore", "pipe", "inherit"] })).trim();
     if (realpathSync(root) !== realpathSync(name)) stop(`This folder is part of another npm project, ${root}, and a project can't be made inside one. Go to a folder outside it`);
     console.log("Getting its packages, which takes a minute. If npm warns that it doesn't know allow-remote, that's fine: npm 12 needs it");
     // npm 12 installs nothing from an address unless the project says so.
     writeFileSync(join(name, ".npmrc"), "allow-remote=root\n");
-    install(name, sdk);
+    await install(run, name, sdk);
     // npx keeps the SDK it got the first time, so the one that was just installed does the rest.
-    execFileSync(process.execPath, [join(name, "node_modules/@flyby/sdk/dist/create.js"), "--fill", name, sdk], { stdio: "inherit" });
+    await run(process.execPath, [join(name, "node_modules/@flyby/sdk/dist/create.js"), "--fill", name, sdk], { stdio: "inherit" });
   } catch {
     stop("The project couldn't be made, and nothing of it is left. You can try again");
   }
 }
 
 /** Makes the project around the SDK that is installed in the folder. */
-function fill(name: string, sdk: string) {
+async function fill(name: string, sdk: string) {
+  const run = outlast();
   const why = whyNotCalled(name, template);
   if (why) fail(why);
   cpSync(template, name, { recursive: true });
@@ -69,9 +70,8 @@ function fill(name: string, sdk: string) {
   // With git, `npm run dev` can tell whether the contracts were changed after they were built. One further up may ignore the project.
   const git = (...args: string[]) => spawnSync("git", args, { cwd: name }).status;
   if (git("rev-parse", "--git-dir") || !git("check-ignore", "-q", "package.json")) git("init", "-q");
-  outlast();
   try {
-    install(name);
+    await install(run, name);
   } catch {
     process.exit(1);
   }
@@ -92,7 +92,7 @@ Made ${name}. Building its contracts needs Rust with \`rustup target add wasm32v
 }
 
 /** Adds another app like the first to the project that this SDK is in: npm run new -- <name> */
-function add(name = "", ...more: string[]) {
+async function add(name = "", ...more: string[]) {
   process.chdir(PROJECT);
   const why = whyNotCalled(name, template)
     || (more.length && "It takes only a name: npm run new -- orchard")
@@ -100,12 +100,12 @@ function add(name = "", ...more: string[]) {
     || (existsSync(join("apps", name)) && `There is an app called ${name} here already`)
     || (new RegExp(`^name = "${name}"\nversion = .+\nsource`, "m").test(readFileSync("engine/Cargo.lock", "utf8")) && `Your contracts use a crate called ${name}. Choose another name`);
   if (why) fail(why);
-  outlast();
+  const run = outlast();
   const app = join("apps", name);
   try {
     cpSync(join(template, "apps", NAME), app, { recursive: true });
     rewrite(app, (text) => text.replaceAll(NAME, name));
-    install(".");
+    await install(run, ".");
   } catch {
     rmSync(app, { recursive: true, force: true });
     fail(`apps/${name} couldn't be made, and nothing of it is left. You can try again`);
@@ -146,11 +146,11 @@ function link() {
   }
 }
 
-function install(folder: string, ...what: string[]) {
-  const { status, stderr } = spawnSync("npm", ["install", "--no-audit", "--no-fund", "--loglevel", "error", ...what], { cwd: folder, stdio: ["ignore", "ignore", "pipe"], encoding: "utf8" });
-  if (status === 0) return;
+async function install(run: ReturnType<typeof outlast>, folder: string, ...what: string[]) {
+  const why = await run("npm", ["install", "--no-audit", "--no-fund", "--loglevel", "error", ...what], { cwd: folder, stdio: ["ignore", "ignore", "pipe"] }).then(() => undefined, (e: { stderr?: string }) => e.stderr ?? "");
+  if (why === undefined) return;
   // The rest is a trace and advice for npm's own developers.
-  const [said] = stderr.split("\n").map((line) => line.replace(/^npm (error|ERR!) /, "")).filter((line) => line && !/^(code|syscall|errno|A complete log) /.test(line));
+  const [said] = why.split("\n").map((line) => line.replace(/^npm (error|ERR!) /, "")).filter((line) => line && !/^(code|syscall|errno|A complete log) /.test(line));
   if (said) console.error(`npm: ${said}`);
   throw new Error(said);
 }
