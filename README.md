@@ -9,7 +9,7 @@ Flyby lets a Stellar contract change many times a second. On Stellar itself a ch
 1. **Lock.** Your contract on Stellar locks one of its records, such as an order book or a budget.
 2. **Change.** A second contract of yours changes it in a *session*, a fast chain beside Stellar.
 3. **Commit.** The session's operator signs the record's new state and saves it on Stellar when you ask, at most once a ledger.
-   Your contract on Stellar [can refuse it](https://flyby.network/docs/stellar/#check), even with the operator's signature.
+   Your contract on Stellar [can refuse a state that breaks its rules](https://flyby.network/docs/stellar/#check), even with the operator's signature.
 4. **Release.** Your contract on Stellar gets the record back, as the session left it.
 
 It's an unaudited prototype on testnet, and [one operator has to be trusted](#trust). To try it, [open one of the apps](https://flyby.network/apps/) on our public session.
@@ -28,8 +28,9 @@ team](https://flyby.network/status/#councils). Until they sign with us, we sign 
 - **With a contract you already have:** one of Stellar's examples sends its prices to a session with 149 lines added and 1 removed in the contract,
   and its own test still passes ([the diff](evidence/single-offer.diff), which also has the new tests and two dependencies). The contract for the session has 120 lines, and 42 of them are new. [Do the same with yours](https://flyby.network/docs/from-soroban/)
 
-**Exchange**, [our order book for XLM](https://exchange.flyby.network), is the app to look at first. Say you move your offers four times a second.
-On Stellar 1 in 20 of those moves can take effect before the next one, and in a session all of them can, while few others trade. From a home an offer took
+**Exchange**, [our order book for XLM](https://exchange.flyby.network), is the app to look at first. Nearly all its offers are from our own market maker,
+and [anybody can run one beside it](apps/exchange/README.md#join-the-book). Say you move your offers four times a second. On Stellar 1 in 20 of those
+moves can take effect before the next one, and in a session all of them can, while few others trade. From a home an offer took
 [65 to 69 ms](evidence/offers.txt), and 3.2 seconds in Stellar's own order book, at the median.
 
 - **What that's worth** to a market maker depends on how close to the price it quotes. [In our model](https://flyby.network/use/exchange/#how-often) of two
@@ -150,6 +151,7 @@ Our public session's contracts, [as it names them now](live/contracts.ts):
   on it, we can settle alone. The [status page](https://flyby.network/status/#councils) says who sits on it now, and which members are our own.
 - Stellar checks signatures, not the work. A bad operator could commit a wrong state or pay deposits out wrongly, but never more of a
   token than was deposited with it. An app's contract on Stellar can [refuse what breaks its rules](https://flyby.network/docs/stellar/#check).
+  A false result that breaks none, such as another winner, passes. Without a council, who won is the operator's word.
 - If the operator signs alone, whoever steals its key can take every deposit, unless there's [a limit for each day](https://flyby.network/docs/operator/#owner).
   Our public session has none, [as a stranger could use it up](https://flyby.network/security/limits/#pause).
 - If it goes silent, players who saved the key file from the app can take out their tokens [about a day after asking](https://flyby.network/leave/),
@@ -180,7 +182,7 @@ node of the engine, which its own help calls "a local development node".
 
 The engine, the Rust SDK for session contracts, the TypeScript client under our SDK and the command-line tool are the work of Thruput's developers.
 We thank them for it. Ours are the hub, the port, the gateway, the council, our SDKs and [34 patches](engine-patches) for how a session uses the engine.
-The public session runs [with them](https://flyby.network/docs/operator/#our-engine).
+The public session runs [with them](https://flyby.network/docs/operator/#our-engine). [What a new version of the engine takes](engine-patches/README.md#new-engine-versions)
 
 ## What it uses of Stellar
 
