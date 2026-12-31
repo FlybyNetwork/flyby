@@ -55,7 +55,11 @@ test("an option with nothing behind it, as from a variable that isn't set, is re
   for (const name of ["hub", "council", "threshold", "port", "block-ms", "app-fees", "cash-outs", "take-over", "cap", "feed", "url", "rpc", "network"]) {
     assert.match(said(`--${name}=`), new RegExp(`--${name} is given, but empty`), name);
   }
-  assert.match(said("--keep-hours=", "--cap=EUR=0"), /This session has no EUR/);
+  // The session would open for good with fewer signers than were asked for, or with none.
+  for (const list of ["http://one:1,", ",http://one:1", "http://one:1,,http://two:1", "http://one:1, ", ","]) assert.match(said(`--council=${list}`), /One place in the list of --council is empty/, list);
+  for (const kept of ["", "0", "24", "0.5"]) assert.match(said(`--keep-hours=${kept}`, "--cap=EUR=0"), /This session has no EUR/, kept);
+  assert.match(said("--keep-hours= "), /--keep-hours is given, but empty/);
+  for (const wrong of ["0x10", "1e2", "-1", "1.2.3"]) assert.match(said(`--keep-hours=${wrong}`), /Give --keep-hours a number of hours/, wrong);
 });
 
 test("the commands for the operator, a council's change and a copy refuse what they would leave out", () => {
@@ -70,6 +74,9 @@ test("the commands for the operator, a council's change and a copy refuse what t
     // A member has one address.
     ["change", /--add GA is given twice/, "propose", "--add=GA@https://old", "--add=GA@https://new"], ["change", /would ignore GA,/, "propose", "GA", "--dir", dir],
     ["backup", /--dir is given twice/, "restore", join(dir, "copy"), "--dir=a", "--dir=b"], ["backup", /would ignore other,/, "restore", join(dir, "copy"), "other", "--dir", dir],
+    // These are for another step or command.
+    ["change", /would ignore --add,/, "finish", "--add=GA", "--dir", dir], ["change", /would ignore --threshold,/, "gather", "one", "two", "--threshold=4", "--dir", dir], ["change", /would ignore --anyway,/, "propose", "--anyway", "--dir", dir],
+    ["operator", /would ignore --from,/, "pause", "5", "--from=C", "--dir", dir], ["operator", /would ignore --key,/, "rest", "XLM", "--key=owner.json", "--dir", dir],
   ] as const) {
     const { status, stdout, stderr } = says(command, ...options);
     assert.match(stdout + stderr, why);
@@ -79,6 +86,7 @@ test("the commands for the operator, a council's change and a copy refuse what t
 
 test("a port that no session can have is refused", () => {
   for (const wrong of ["65535", "70000"]) assert.match(said(`--port=${wrong}`), /Give --port a whole number from 1 to 65534/);
+  assert.match(said("--port=65534", "--cap=EUR=0"), /This session has no EUR/);
 });
 
 test("a wrong option is refused before an engine is looked for", () => {

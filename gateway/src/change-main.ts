@@ -9,7 +9,7 @@ import { parseArgs } from "node:util";
 import { NETWORKS } from "@flyby/sdk";
 import { finish, gather, propose } from "./change.ts";
 import { checkForCouncil } from "./node.ts";
-import { atMost, checkOptions, whole } from "./options.ts";
+import { checkOptions, takesOnly, whole } from "./options.ts";
 
 const { values, tokens, positionals: [step, ...lines] } = parseArgs({
   tokens: true,
@@ -26,7 +26,10 @@ const { values, tokens, positionals: [step, ...lines] } = parseArgs({
   },
 });
 checkOptions(tokens, ["add", "drop"]);
-if (step !== "gather") atMost(0, lines);
+const COMMON = ["network", "dir"];
+if (step === "propose") takesOnly(tokens, 1, [...COMMON, "key", "add", "drop", "threshold", "instead"]);
+if (step === "gather") takesOnly(tokens, Infinity, [...COMMON, "key"]);
+if (step === "finish") takesOnly(tokens, 1, [...COMMON, "anyway"]);
 const { network } = values;
 if (network !== "local" && network !== "testnet") throw new Error(`Unknown network ${network}`);
 const net = NETWORKS[network];

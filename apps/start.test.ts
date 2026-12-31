@@ -570,7 +570,8 @@ test("an option that the gateway would refuse is refused before anything is fetc
   const dir = await folder({ "package-lock.json": "{}" });
   for (const [options, why] of [
     [["--council=3", "--council=1"], /--council is given twice/], [["--cap=XLM=5", "--cap=XLM=6"], /--cap XLM is given twice/], [["--cash-outs="], /--cash-outs is given, but empty/],
-    [["--app-fees=x"], /Give --app-fees a whole number from 1/], [["--cap=XLM"], /Write a limit as XLM=5000000, not XLM/], [["--cap=EUR=5"], /This session has no EUR/], [["--keep-hours=x"], /Give --keep-hours a number of hours/],
+    [["--app-fees=x"], /Give --app-fees a whole number from 1/], [["--council=GA,"], /One place in the list of --council is empty/], [["--apps=site,"], /One place in the list of --apps is empty/],
+    [["--cap=XLM"], /Write a limit as XLM=5000000, not XLM/], [["--cap=EUR=5"], /This session has no EUR/], [["--keep-hours=x"], /Give --keep-hours a number of hours/],
   ] as const) {
     const it = run(dir, ...options);
     assert.equal(await it.over, 1);

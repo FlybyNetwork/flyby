@@ -108,7 +108,7 @@ for (const name of extra) {
 }
 const { takeOver, keepHours, appFees, cashOuts, ...given } = handedOn(values);
 const caps = new Map([...given.caps].map(([symbol, most]) => [symbol, most * TOKEN]));
-const urls = values.council?.split(",").filter(Boolean) ?? [];
+const urls = values.council?.split(",") ?? [];
 const threshold = whole("threshold", values.threshold);
 if (threshold && !urls.length) throw new Error("Give --threshold only together with --council");
 // Unless told otherwise, the fewest the hub takes.

@@ -1,21 +1,29 @@
 import { hours } from "./text.ts";
 
-/** Refuses an option that is given twice, as the last would count without a word, and one with nothing behind it, as from a variable that
- * isn't set. Of those in `many` each has another name, and those in `blank` may be left empty. */
-export function checkOptions(tokens: { kind: string; name?: string; value?: string }[], many: string[] = [], blank: string[] = []) {
+type Token = { kind: string; name?: string; value?: string };
+
+/** These hold a list, with commas. */
+const LISTS = ["council", "apps"];
+
+/** Refuses an option that is given twice, as the last would count without a word, and one with nothing behind it or in its list, as from a variable
+ * that isn't set. Of those in `many` each has another name, and those in `blank` may be left empty. */
+export function checkOptions(tokens: Token[], many: string[] = [], blank: string[] = []) {
   const seen = new Set<string>();
   for (const { kind, name, value } of tokens) {
     if (kind !== "option") continue;
     const what = `--${name}${many.includes(name!) ? ` ${value!.split(/[=@]/)[0]}` : ""}`;
     if (seen.has(what)) throw new Error(`${what} is given twice`);
     seen.add(what);
-    if (value === "" && !blank.includes(name!)) throw new Error(`--${name} is given, but empty`);
+    if (value === undefined || (!value && blank.includes(name!))) continue;
+    if (!value.trim()) throw new Error(`--${name} is given, but empty`);
+    if (LISTS.includes(name!) && value.split(",").some((one) => !one.trim())) throw new Error(`One place in the list of --${name} is empty`);
   }
 }
 
-/** Refuses what a command would leave out without a word. */
-export function atMost(count: number, given: string[]) {
-  if (given.length > count) throw new Error(`This command would ignore ${given[count]}, so it did nothing`);
+/** Refuses what a command would leave out without a word: it takes that many, and these options. */
+export function takesOnly(tokens: Token[], words: number, options: string[]) {
+  const extra = tokens.filter(({ kind }) => kind === "positional")[words]?.value ?? tokens.flatMap(({ kind, name }) => (kind === "option" && !options.includes(name!) ? [`--${name}`] : []))[0];
+  if (extra !== undefined) throw new Error(`This command would ignore ${extra}, so it did nothing`);
 }
 
 /** The number that an option was given. */
@@ -48,6 +56,7 @@ export function handedOn(values: { cap: string[]; "take-over"?: string; "keep-ho
   }));
   const takeOver = values["take-over"];
   if (takeOver !== undefined && !/^\d+$/.test(takeOver)) throw new Error("Give --take-over the number from the message");
+  if (/[^\d.]/.test(values["keep-hours"] ?? "")) throw new Error(`Give --keep-hours a number of hours, not ${values["keep-hours"]}`);
   const read = { caps, takeOver, keepHours: hours(values["keep-hours"]), appFees: whole("app-fees", values["app-fees"]), cashOuts: whole("cash-outs", values["cash-outs"]) };
   checkCaps(caps);
   return read;

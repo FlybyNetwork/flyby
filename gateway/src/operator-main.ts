@@ -22,11 +22,11 @@ import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import { engineAddress, NETWORKS, openHub, openRpc, TOKEN } from "@flyby/sdk";
 import { goBack, ledgerOf } from "./backup.ts";
 import { asOwner } from "./operator.ts";
-import { atMost, checkOptions } from "./options.ts";
+import { checkOptions, takesOnly } from "./options.ts";
 import { hubCalls, lacksCall } from "./stellar.ts";
 import { load, save } from "./text.ts";
 
-const { values, tokens, positionals } = parseArgs({
+const { values, tokens, positionals: [what, given] } = parseArgs({
   tokens: true,
   allowPositionals: true,
   options: {
@@ -40,10 +40,13 @@ const { values, tokens, positionals } = parseArgs({
     to: { type: "string" },
   },
 });
-const [what, given] = positionals;
 /** npm starts this in the gateway's folder, and a file is named from where the operator is. */
 const named = (path: string) => resolve(process.env.INIT_CWD ?? ".", path);
 const LEDGERS_AN_HOUR = 720;
+const COMMON = ["network", "dir", "rpc"];
+const ITS = [...COMMON, "hub", "operator"];
+/** The options of each command. All others take the owner's key too. */
+const TAKES: Record<string, string[]> = { "new-key": [], "before-going-back": COMMON, show: ITS, rest: [...ITS, "from", "to"] };
 
 function need<T>(value: T | undefined | false | null | "", why: string): T {
   if (!value) throw new Error(why);
@@ -54,7 +57,7 @@ const account = (text: string | undefined) => need(StrKey.isValidEd25519PublicKe
 
 async function main() {
   checkOptions(tokens);
-  atMost(["show", "accept", "before-going-back"].includes(what!) ? 1 : 2, positionals);
+  takesOnly(tokens, ["show", "accept", "before-going-back"].includes(what!) ? 1 : 2, TAKES[what!] ?? [...ITS, "key"]);
   if (what === "new-key") {
     const file = named(need(given, "Name the file for the new key"));
     if (existsSync(file)) throw new Error(`${file} is there already`);
@@ -78,11 +81,15 @@ async function main() {
     return { symbol: symbol!, most: BigInt(most!) };
   };
   const isHere = saved?.hub === contractId && saved.operator === operator;
-  // Deposits of any token may be turned away.
-  if (what === "limit" || (what === "cap" && amount().most > 0n)) {
-    const { symbol } = amount(), address = token(symbol);
-    const why = what === "cap" ? ". Whatever is deposited of a token that the session doesn't know stays on the hub until the operator is closed" : "";
-    if (isHere && !saved.tokens.some((t) => t.stellar === address)) throw new Error(`This session has no token ${symbol}${why}`);
+  if (what === "limit" || what === "cap") {
+    const { symbol, most } = amount(), address = token(symbol);
+    // Deposits of any token may be turned away.
+    const isShut = what === "cap" && !most;
+    const why = isShut ? ". If it hasn't, a limit of 0 stops none of its deposits" : what === "cap" ? ". Whatever is deposited of a token that the session doesn't know stays on the hub until the operator is closed" : "";
+    if (isHere && !saved.tokens.some((t) => t.stellar === address)) {
+      if (!isShut) throw new Error(`This session has no token ${symbol}${why}`);
+      console.warn(`This session has no token ${symbol}, so a limit of 0 stops none of its deposits`);
+    }
     if (!isHere) {
       // Only a hint: a session that began with a limit of zero has a token of which the hub knows nothing yet.
       const { cap, deposited } = (await reader.pool({ operator, token: address })).result;

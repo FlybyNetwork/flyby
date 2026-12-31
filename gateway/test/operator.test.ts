@@ -44,7 +44,9 @@ test("the hub is never told to take a token in that the session doesn't know, bu
   // Nobody answers there, so whatever isn't refused before fails for that.
   const say = (what: string, given: string) => spawnSync(process.execPath, [new URL("../src/operator-main.ts", import.meta.url).pathname, what, given, "--dir", dir, "--rpc", "http://127.0.0.1:9", "--network", "local"], { encoding: "utf8" }).stderr;
   for (const wrong of [`${other}=5`, "EUR=5", `${other}=1`]) assert.match(say("cap", wrong), /This session has no /, wrong);
-  for (const right of ["XLM=5", `${xlm}=5`, `${other}=0`]) assert.doesNotMatch(say("cap", right), /This session has no /, right);
+  for (const right of ["XLM=5", "XLM=0", `${xlm}=5`]) assert.doesNotMatch(say("cap", right), /This session has no /, right);
+  // It goes on, as far as the missing key.
+  assert.match(say("cap", `${other}=0`), /This session has no token \w+, so a limit of 0 stops none of its deposits\n[^]*keys\.json/);
   // The token that was meant would have no limit a day.
   for (const wrong of [`${other}=5`, `${other}=0`]) assert.match(say("limit", wrong), /This session has no /, wrong);
   assert.doesNotMatch(say("limit", `${xlm}=0`), /This session has no /);
@@ -70,13 +72,14 @@ test("away from the session's folder a limit for a token that the hub knows noth
   const unchecked = await cap(5);
   assert.match(unchecked, /can't be checked from here/);
   assert.match(unchecked, goesOn);
+  const shut = await cap(0);
+  assert.match(shut, /can't be checked from here, only in its folder\. If it hasn't, a limit of 0 stops none/);
+  assert.match(shut, goesOn);
   for (pool of [{ cap: 1n, deposited: 0n }, { cap: 0n, deposited: 1n }]) {
     const known = await cap(5);
     assert.doesNotMatch(known, /can't be checked/);
     assert.match(known, goesOn);
   }
-  pool = { cap: 0n, deposited: 0n };
-  assert.doesNotMatch(await cap(0), /can't be checked/);
 });
 
 test("other keys that were announced on the hub are known until they're called off, too late or in place", async () => {
