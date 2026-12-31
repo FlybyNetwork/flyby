@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { MADE } from "../apps/own.ts";
 import { FILE, fileOf, isKey, NAME, REPOSITORY, SDK } from "./src/project.ts";
 
 const root = join(import.meta.dirname, "..");
@@ -33,8 +34,8 @@ export function pack(rev: string) {
       "--target", "es2024", "--lib", "es2024,dom,dom.iterable,dom.asynciterable", "--module", "nodenext", "--types", "node",
       "--rootDir", "sdk/src", "--outDir", join(at, "dist"), ...sources,
     ], { cwd: root, stdio: ["ignore", "inherit", "inherit"] });
-    // Without the app that /docs/from-soroban/ has its reader make and the template that others copy, as a name that is here is taken.
-    cpSync(join(root, bindings, "stellar"), join(at, "dist/bindings/stellar"), { recursive: true, filter: (path) => !["offer", "board"].includes(basename(path)) });
+    // Without the app that /docs/from-soroban/ has its reader make and the template that others copy, as a name that is here is taken. Nor what somebody made here.
+    cpSync(join(root, bindings, "stellar"), join(at, "dist/bindings/stellar"), { recursive: true, filter: (path) => !["offer", "board", ...MADE].includes(basename(path)) });
     const { private: _, exports: __, ...about } = JSON.parse(readFileSync(join(root, "sdk/package.json"), "utf8"));
     writeFileSync(join(at, "package.json"), JSON.stringify({
       ...about,

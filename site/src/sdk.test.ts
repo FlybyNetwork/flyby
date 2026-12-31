@@ -10,6 +10,7 @@ import { basename, dirname, join, relative } from "node:path";
 import { text } from "node:stream/consumers";
 import { after, test, type TestContext } from "node:test";
 import { gunzipSync, gzipSync } from "node:zlib";
+import { MADE } from "../../apps/own.ts";
 import { THRUPUT } from "../../gateway/src/version.ts";
 import { cratesOf, isOurs, pack, PARTS, publicCommit, release, revOf } from "../../sdk/pack.ts";
 import { FILE, fileOf, NAME, whyNotCalled } from "../../sdk/src/project.ts";
@@ -51,7 +52,7 @@ const names = [
   "@flyby/sdk",
   ...readdirSync(bindings).filter((file) => file.endsWith(".ts")).map((file) => `@flyby/sdk/bindings/${file}`),
   // `offer` is for a reader of /docs/from-soroban/ to make, and `board` to copy.
-  ...readdirSync(join(bindings, "stellar")).filter((name) => !["offer", "board"].includes(name)).map((name) => `@flyby/sdk/bindings/stellar/${name}/index.js`),
+  ...readdirSync(join(bindings, "stellar")).filter((name) => !["offer", "board", ...MADE].includes(name)).map((name) => `@flyby/sdk/bindings/stellar/${name}/index.js`),
 ];
 
 test("the packed SDK exports what the repository's does", async () => {

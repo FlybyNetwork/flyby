@@ -25,7 +25,7 @@ const CUTS: Record<string, [from: string | RegExp, to: string][]> = {
   "apps/why.ts": WITHOUT_WALLET,
   // Two tests that look at the pages of all apps.
   "apps/buttons.test.ts": [
-    [/import .* from "node:fs";\n/, ""], [/import .* from "\.\/pretend\.buttons\.ts";\n/, ""],
+    [/import .* from "node:fs";\n/, ""], [/import .* from "\.\/own\.ts";\n/, ""], [/import .* from "\.\/pretend\.buttons\.ts";\n/, ""],
     [/\ntest\("no page has a button that can never be pressed"[^]*?\n\}\);\n/, ""],
     [/\ntest\("a button that is put away is gone at once, [^]*?\n\}\);\n/, ""],
   ],

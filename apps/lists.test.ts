@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { Plugin } from "vite";
 import { whyNotName } from "../gateway/src/name-rules.ts";
 import { FOOTER } from "../site/src/frame.ts";
 import { CELL, named as filled } from "./cell.ts";
+import { OWN } from "./own.ts";
 import { APPS, COLOURS, footed, marked, preview, switched } from "./preview.ts";
 
 const text = (path: string): string =>
@@ -16,6 +18,11 @@ const sorted = (all: Iterable<string>) => [...new Set(all)].sort();
 /** As start.ts has them: every page that `npm start` serves, and its port. */
 const ports = new Map([...text("start.ts").matchAll(/\b(\w+): "(51\d\d)"/g)].map(([, name, port]) => [name!, port!]));
 const apps = sorted(ports.keys()).filter((name) => name !== "site");
+
+const tracked = spawnSync("git", ["ls-files", "apps/*/package.json"], { cwd: new URL("..", import.meta.url), encoding: "utf8" }).stdout ?? "";
+test("every app that git keeps is one of our own, so that no test passes it over", { skip: !tracked && "this copy has no git" }, () => {
+  assert.deepEqual(sorted([...tracked.matchAll(/^apps\/(\w+)\/package\.json$/gm)].map(([, name]) => name!)), OWN, "Dockerfile");
+});
 
 test("every list of the apps has all of them", () => {
   assert.ok(apps.includes("coinflip") && apps.includes("tapline"));
@@ -75,7 +82,7 @@ test("every list of the apps has all of them", () => {
 });
 
 test("an app whose money live/owed.ts counts says so where it's set up, or --replace wouldn't ask", () => {
-  const setUp = readdirSync(new URL("./", import.meta.url)).filter((name) => existsSync(new URL(`${name}/deploy.ts`, import.meta.url)) && text(`apps/${name}/deploy.ts`).includes("await launch({"));
+  const setUp = OWN.filter((name) => existsSync(new URL(`${name}/deploy.ts`, import.meta.url)) && text(`apps/${name}/deploy.ts`).includes("await launch({"));
   const counted = found("live/owed.ts", /^import \{ owes as \w+ \} from "\.\.\/apps\/(\w+)\/owes\.ts";$/gm);
   assert.deepEqual(setUp.filter((name) => /^ {2}owes,$/m.test(text(`apps/${name}/deploy.ts`))).sort(), sorted(counted));
   // The others hold none on the session. What the offer's contract on Stellar holds is asked there.

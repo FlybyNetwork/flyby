@@ -3,6 +3,7 @@ import { globSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { parseSync } from "vite";
+import { OWN } from "./own.ts";
 
 type Node = { type: string; [key: string]: unknown };
 const isNode = (one: unknown): one is Node => !!one && typeof (one as Node).type === "string";
@@ -65,7 +66,7 @@ test("a gift that is late is asked for again on a person's press only, and on ev
   assert(!asksUnpressed(`${first}on("bid", "", () => prepare());`, "money"));
   const returning = readFileSync(join(import.meta.dirname, "returning.test.ts"), "utf8");
   const pages: string[] = [], unasked: string[] = [];
-  for (const main of globSync("*/src/main.ts", { cwd: import.meta.dirname })) {
+  for (const main of globSync(`{${OWN}}/src/main.ts`, { cwd: import.meta.dirname })) {
     const src = join(import.meta.dirname, main, "..");
     const files = globSync("*.ts", { cwd: src }).filter((file) => !file.endsWith(".test.ts")).map((file) => [file, readFileSync(join(src, file), "utf8")] as const);
     const code = Object.fromEntries(files)["main.ts"]!;

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { onlyCloses } from "./keypad.ts";
+import { OWN } from "./own.ts";
 
 class Field extends EventTarget {
   isOn = true;
@@ -29,7 +30,7 @@ test("Enter in a field presses nothing: it puts a number pad away, and leaves a 
 test("no form of an app has a button that a browser presses for a field", () => {
   const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
   let count = 0;
-  for (const { name } of readdirSync(new URL(".", import.meta.url), { withFileTypes: true }).filter((one) => one.isDirectory())) {
+  for (const name of OWN) {
     let page: string;
     try { page = read(`./${name}/index.html`); } catch { continue; }
     const forms = page.match(/<form[\s\S]*?<\/form>/g) ?? [];
@@ -43,7 +44,7 @@ test("no form of an app has a button that a browser presses for a field", () => 
 
 test("no app has a number field: a browser leaves a comma out of it, and 1,5 becomes 15", () => {
   let count = 0;
-  for (const { name } of readdirSync(new URL(".", import.meta.url), { withFileTypes: true }).filter((one) => one.isDirectory())) {
+  for (const name of OWN) {
     let page: string;
     try { page = readFileSync(new URL(`./${name}/index.html`, import.meta.url), "utf8"); } catch { continue; }
     assert.doesNotMatch(page, /type="?number/, name);

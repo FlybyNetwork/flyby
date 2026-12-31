@@ -1,15 +1,16 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, globSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, matchesGlob } from "node:path";
 import { test } from "node:test";
 import { build, isFileServingAllowed, resolveConfig, type Rolldown } from "vite";
 import { IGNORED, isKey } from "../sdk/src/project.ts";
+import { OWN } from "./own.ts";
 import { BLANK, license } from "./preview.ts";
 
 const root = join(import.meta.dirname, "..");
-const pages = ["site", ...readdirSync(join(root, "apps")).map((name) => `apps/${name}`)].filter((at) => existsSync(join(root, at, "index.html")));
+const pages = ["site", ...OWN.map((name) => `apps/${name}`)].filter((at) => existsSync(join(root, at, "index.html")));
 
 test("no page's server hands out keys, and each is built with the licences of what is in it", async () => {
   assert(pages.length > 8);
