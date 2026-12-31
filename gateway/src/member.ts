@@ -13,7 +13,7 @@ import { DatabaseSync } from "node:sqlite";
 import { pipeline } from "node:stream/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Keypair, type rpc, StrKey } from "@stellar/stellar-sdk";
-import { type ContractAddress, fromBase58, hashContract, rv32Contract, toBase58 } from "@thruputchain/client";
+import { type ContractAddress, fromBase58, hashContract, isThruputError, rv32Contract, toBase58 } from "@thruputchain/client";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_port.ts";
 import { flyby_engine as random_engine } from "@flyby/sdk/bindings/flyby_random.ts";
 import { thruput_erc20_if } from "@flyby/sdk/bindings/flyby_token.ts";
@@ -146,6 +146,9 @@ class Disagreement extends Error {
     this.block = block;
   }
 }
+/** What our own engine made is not what the session's blocks say, or what was signed on Stellar. That can come of a folder that lost something, and
+ * is then no lie. All else is found wrong in what others gave. The next start begins from the first block after either. */
+class OtherRun extends Disagreement {}
 /** We were off when it came, and it is gone. Nothing after it can ever be vouched for. */
 class Missed extends Error {}
 /** What is asked for is not what our own engine said. */
@@ -156,6 +159,8 @@ class Unsure extends Error {}
 class Unseen extends Error {}
 /** Our own engine did not do its part, so it has to begin again. */
 class Unfit extends Error {}
+/** It did not make a block, which says nothing about those that it made. */
+class Broken extends Error {}
 
 const digest = (value: unknown) => createHash("sha256").update(toText(value)).digest("hex");
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
@@ -365,8 +370,19 @@ export async function startMember(options: MemberOptions) {
   let isDropped = false;
   let state: "waiting" | "watching" | "stuck" | "stopped" = "waiting";
   let why: string | undefined;
-  /** Our engine has made a block since it started. */
-  let ran = false;
+  /** Our engine's height when it started. */
+  let began: number | undefined;
+  let hasFailed = false;
+  /** Our engine ended, or did not make a block. What ended it may have nothing to do with its folder: a Ctrl-C reaches the engine first
+   * at times. So the folder gets one more start, and goes if no block came of either. The next start sees that by the height. */
+  const failed = () => {
+    if (hasFailed) return;
+    hasFailed = true;
+    const { times, height } = seen.failed ?? { times: 0, height: Number.MAX_SAFE_INTEGER };
+    // Without its own height it can't tell whether blocks came of the one before. The next start can, if it gets that far.
+    if (began === undefined && times > 1) seen.spoiled = true;
+    seen.failed = { times: times + 1, height: began ?? height };
+  };
   /** The last block it ran and compared, and when the session says it was made. */
   let at: { block: number; time: number } | undefined;
   /** When a block was made, by the block itself, if our engine has run it. */
@@ -389,15 +405,22 @@ export async function startMember(options: MemberOptions) {
   let elsewhere: string | undefined;
   /** One of the session's contracts is in none of the blocks that it ran so far. */
   let missing: string | undefined;
-  /** What it found wrong before it was started again. The first and the last of all are in the file. */
+  /** What it found wrong before it was started again. The first and the last of all are in the file, and the `newest` if it still has to come past a later one. */
   const differsFile = join(dir, "differs.json");
-  const kept: { first: Differs; last: Differs; isPast?: boolean } | undefined = existsSync(differsFile) ? load(differsFile) : undefined;
+  const kept: { first: Differs; last: Differs; newest?: Differs; isPast?: boolean } | undefined = existsSync(differsFile) ? load(differsFile) : undefined;
   let differs = kept?.isPast ? undefined : kept?.last;
-  /** The last block that it was given to run. */
+  /** The last block that it was given to run. That goes by how many came, as their own numbers may be wrong. */
   let given = seen.height;
   /** It has all but the session's last few blocks, and still counts what players won in them. */
   let isNear = false;
   let counting: string | undefined;
+  /** Its engine's folder is from before this start, so it may have lost something in a power cut. No state that came of it since was the session's yet. */
+  let isOld = false;
+  /** Such a folder may be what is wrong. So a run that comes out differently begins again, and shows again what is really wrong. */
+  const judged = (e: unknown) => (isOld && e instanceof OtherRun ? new Unfit(`${e.message}. Our engine's folder may have lost something, so it begins again`) : e);
+  /** Our engine says something else than what is asked for. That stays open while the next block can still show whether the folder is good. */
+  const against = (what: string) => (isOld && seen.isAlike && state !== "stuck"
+    ? new Error(`${what}. This member was started again, and decides once its engine has run a new block`) : new Contradiction(what));
   /** Why it signs nothing now, though its engine may run. */
   const heldBy = () => elsewhere ?? missing ?? (differs && `It found something wrong at ${new Date(differs.at).toISOString().slice(0, 16).replace("T", " ")} UTC: ${differs.why}. It signs again once it has come past block ${differs.block.toLocaleString("en")}`);
   let signed: CouncilReport["signed"];
@@ -602,9 +625,8 @@ export async function startMember(options: MemberOptions) {
   async function agreeOn(results: Results) {
     const block = Number(results.block), end = performance.now() + HOLD_MS;
     const late = () => {
-      if (state === "stopped") throw new Unseen(`Signs nothing more: ${why}`);
-      const held = heldBy();
-      if (held || performance.now() > end) throw new Unseen(held ?? `Not counted up to block ${block} yet`);
+      stillSigns();
+      if (performance.now() > end) throw new Unseen(`Not counted up to block ${block} yet`);
     };
     for (;; await sleep(20, undefined, { signal })) {
       late();
@@ -626,7 +648,7 @@ export async function startMember(options: MemberOptions) {
       if (block < seen.resultsAt) throw signedNewer();
       seen.resultsAt = block;
     }
-    return signer.sign(messageOf({ results }));
+    return seen.sign(signer, messageOf({ results }));
   }
 
   const signedNewer = () => new Unsure(`It signed results of block ${seen.resultsAt} already`);
@@ -652,24 +674,29 @@ export async function startMember(options: MemberOptions) {
       const found = await following!.books.check(block, said);
       at = found.at;
       if (at > block) throw new Unsure(`Results are counted up to block ${at} already`);
-      if (found.wrong) throw new Contradiction(`Our engine says something else of what ${found.wrong.player} won`);
+      if (found.wrong) throw against(`Our engine says something else of what ${found.wrong.player} won`);
     }
     if (state) {
       const ours = await stateOf(Number(block));
       if (!ours) throw new Unsure(seen.isAlike ? `The state of block ${block} is gone here` : `The session's engine ${UNLIKE}`);
-      if (ours !== hex(state)) throw new Contradiction(`Our engine ${OTHER_STATE} ${block}`);
+      if (ours !== hex(state)) throw against(`Our engine ${OTHER_STATE} ${block}`);
     }
     if (equal.add(key).size > 1000) equal.delete(equal.values().next().value!);
   }
+
+  /** Throws once it signs nothing more. That can come while it waits for Stellar. */
+  const stillSigns = () => {
+    if (state === "stopped") throw new Unseen(`Signs nothing more: ${why}`);
+    const held = heldBy();
+    if (held) throw new Unseen(held);
+  };
 
   /** Signs once our own engine has said the same. */
   async function agree(claim: Claim) {
     if ("results" in claim) return agreeOn(claim.results);
     let looked = 0;
     for (const end = performance.now() + HOLD_MS; ; await sleep(20, undefined, { signal })) {
-      if (state === "stopped") throw new Unseen(`Signs nothing more: ${why}`);
-      const held = heldBy();
-      if (held) throw new Unseen(held);
+      stillSigns();
       if (following && looked !== seen.height) {
         looked = seen.height;
         if (seen.supports(claim)) break;
@@ -679,7 +706,8 @@ export async function startMember(options: MemberOptions) {
     const { hub, session: { operator } } = following;
     if (seen.signer !== signer.publicKey()) await checkKey(hub, operator);
     await checkSent(claim);
-    return signer.sign(messageOf(claim));
+    stillSigns();
+    return seen.sign(signer, messageOf(claim));
   }
 
   /** What our own engine's word isn't enough for. */
@@ -737,17 +765,27 @@ export async function startMember(options: MemberOptions) {
     const stellar = new Arrivals(seen, hub, session.operator, openRpc(options.stellar), options.report, options.isWitness ? WITNESS_REST_MS : undefined, options.isWitness);
     isStarting = true;
     const { client, tip } = await startEngine(session).finally(() => (isStarting = false));
-    following = { client, hub, stellar, session, books: openBooks(node!.url, resultsFile, tokens) };
+    const books = openBooks(node!.url, resultsFile, tokens);
+    // After a power cut the count would else hold blocks that nobody here knows of, and the session could give others.
+    following = { client, hub, stellar, session, books: { ...books,
+      count: async (height) => (seen.flush(Number(height)), books.count(height)),
+      check: async (height, results) => (seen.flush(Number(height)), books.check(height, results)),
+    } };
     // Only the whole session again gives it that count.
-    if (seen.from === 1) await following.books.count(1n).catch((e) => {
+    if (seen.from === 1) await books.count(1n).catch((e) => {
       if (String(e).includes(COUNT_LOST)) throw new Unfit("What players won before is not known here any more. The next start begins with the first block");
     });
     if (line === "unknown") lookForKey().catch(() => {});
     if (!options.isWitness) lookForFeeds().catch(() => {});
     state = "watching";
     options.report({ kind: "watching", hub: session.hub, operator: session.operator, block: tip });
-    // A kill can leave blocks that our engine made and nobody compared yet.
-    let height = Math.min(tip, seen.height);
+    // However it ended, our engine can have blocks that nobody compared yet.
+    let height = Math.min(tip, seen.compared);
+    const canGoOn = async () => height === tip || !!(await client.getBlockByHeight({ blockHeight: BigInt(height + 1) }));
+    // An older version doesn't write down what it compared, and lets those blocks go.
+    if (!(await canGoOn())) height = Math.min(tip, seen.height);
+    if (!(await canGoOn())) throw new Unfit(`Our engine has no block ${height + 1} any more`);
+    seen.goFrom(height);
     let past = seen.past(height);
     // A feed can be from a newer version than the rest, as an operator can add one after an update.
     const passed: Record<string, string> = { ...session.passed };
@@ -851,7 +889,7 @@ export async function startMember(options: MemberOptions) {
       dir: join(dir, "engine"),
       hours: options.keepHours,
       tip: async () => height,
-      unread: () => seen.height,
+      unread: () => seen.compared,
       copied: node!.copied,
       // It can have the blocks from the session again. By now they are too old to be asked about, so counting them takes nothing away.
       count: async (height) => {
@@ -881,6 +919,9 @@ export async function startMember(options: MemberOptions) {
       counting = "It still counts what players won";
     }
     if (seen.from === 1 && !options.isWitness) countAlong({ count: following.books.count, upTo: () => Math.min(marks.before((at?.time ?? 0) - COUNT_LATE_MS), seen.firstOpen), tell: (text) => (counting = text), signal }).catch(() => {});
+    // By the block itself, to the nanosecond. The state that it began with came with whole milliseconds.
+    const head = at && (await client.getBlockByHeight({ blockHeight: BigInt(at.block) }));
+    let newestTime = head ? BigInt(head.blockTimepoint) : BigInt(at?.time ?? 0) * 1_000_000n;
     for (let coming = after(height); !signal.aborted; ) {
       const blocks = await coming;
       // The next ones are on their way while these run. A witness that has all but the last few waits for more of them.
@@ -889,8 +930,9 @@ export async function startMember(options: MemberOptions) {
       coming = after(upTo, isBehind ? 0 : options.isWitness ? WITNESS_LOOK_MS : LOOK_MS);
       isNear = blocks.length < MOST_BLOCKS;
       if (blocks.length) {
-        given = upTo;
-        checkOrder(blocks, height, at?.time);
+        given = height + blocks.length;
+        checkOrder(blocks, height, newestTime);
+        newestTime = BigInt(blocks.at(-1)!.time);
         await untilTime(blocks);
         past = seen.keep(blocks, past);
         // In small steps, so that what they hold is signed soon.
@@ -901,10 +943,15 @@ export async function startMember(options: MemberOptions) {
             const [again] = await after(height - 1);
             doubted = undefined;
             return again;
-          } : undefined);
-          ran = true;
+          } : undefined, !options.isWitness && seen.isAlike ? () => void (isOld = false) : undefined);
           height = some.at(-1)!.height;
-          await take();
+          await take().catch((e) => {
+            // What it took of these before that came out right too, so it's still signed.
+            const newest = e instanceof Missed && some.find((block) => block.height === seen.height);
+            if (newest) at = { block: newest.height, time: millis(newest.time) };
+            throw e;
+          });
+          seen.compared = height;
           // A witness compares that itself, and all of it.
           if (!options.isWitness && await stellar.isSigned(seen.from, height, stateOf) && !isSigned) {
             isSigned = true;
@@ -912,6 +959,7 @@ export async function startMember(options: MemberOptions) {
           }
           at = { block: height, time: millis(some.at(-1)!.time) };
           marks.add(at);
+          if (height > tip && seen.failed) seen.failed = undefined;
           if (differs && height >= differs.block) {
             save(differsFile, { ...kept, isPast: true });
             differs = undefined;
@@ -1042,21 +1090,21 @@ export async function startMember(options: MemberOptions) {
       if (!blocks.length) throw new Error(`The session does not give block ${block} yet`);
       return blocks;
     });
-    if (first!.height !== block) throw new Disagreement(`The session gave block ${first!.height} for block ${block}`, "garbled");
+    checkOrder([first!], block - 1);
     return { time: millis(first!.time), state: first!.storageHash };
   };
 
   /** The engine has checked that what it was given is the state with this hash. That its block has the same hash is the session's word. */
   async function begin({ block, hash }: { block: number; hash: string }) {
     const { time, state } = await blockOf(block);
-    if (hex(fromBase58(state, 32)) !== hash) throw new Disagreement(`The state that the session gave is not the one of its block ${block}`, "garbled");
+    if (state !== hashOfState(Buffer.from(hash, "hex"))) throw new Disagreement(`The state that the session gave is not the one of its block ${block}`, "garbled");
     seen.begin(block, time, hash);
     options.report({ kind: "begins", block, state, ...(!options.isWitness && { why: "All before that is taken on trust. This member signs no results of players, as it can't know what they won before" }) });
   }
 
   /** Our engine holds nothing that cannot be made again, so when it will not start, or
    * went wrong before, it begins from the first block. What we signed is not forgotten. */
-  async function startEngine(of: Session) {
+  async function startEngine(of: Session): Promise<{ client: Client; tip: number }> {
     const [own, given] = [join(dir, "engine"), join(dir, "state")];
     if (options.recent && !existsSync(given)) {
       if (existsSync(own) || seen.height > 1) throw new Error(`${dir} began with the session's first block, and goes on from there. Leave out --recent, or name an empty folder`);
@@ -1066,9 +1114,11 @@ export async function startMember(options: MemberOptions) {
     if (seen.spoiled) {
       rmSync(own, { recursive: true, force: true });
       for (const end of ["", "-wal", "-shm"]) rmSync(resultsFile + end, { force: true });
-      seen.forget();
+      seen.failed = undefined;
     }
+    let hadBlocks = false;
     const start = async () => {
+      hadBlocks = existsSync(join(own, "chain"));
       mkdirSync(own, { recursive: true });
       const how: NodeOptions = {
         dir: own,
@@ -1081,7 +1131,7 @@ export async function startMember(options: MemberOptions) {
           // Ctrl-C reaches the engine too.
           if (signal.aborted) return;
           // A crash can leave events of a block that never was, on which it stops each time.
-          if (!ran) seen.spoiled = true;
+          failed();
           options.onExit(`The engine stopped: ${log}`);
         },
       };
@@ -1102,6 +1152,7 @@ export async function startMember(options: MemberOptions) {
       if (!died(e) || signal.aborted) throw e;
       options.report({ kind: "retrying", why: `Starting from ${state ? "the state it began with" : "the first block"}: ${e}` });
       rmSync(own, { recursive: true, force: true });
+      seen.failed = undefined;
       node = await start();
     }
     if (options.keepHours && !node.forgets) throw new Error(KEEPS_ALL);
@@ -1109,29 +1160,46 @@ export async function startMember(options: MemberOptions) {
     // An engine that hangs from here on ends this member, which is then started again.
     const client = await answered(connect(node.url), ANSWER_MS);
     const tip = Number((await answered(client.getChainTip(), ANSWER_MS)).blockHeight);
+    signal.throwIfAborted();
+    const last = seen.failed;
+    if (last && tip > last.height) seen.failed = undefined;
+    else if (last && last.times > 1) {
+      await node.stop();
+      seen.spoiled = true;
+      return startEngine(of);
+    }
+    began = tip;
+    isOld = hadBlocks && !options.isWitness;
     // Of a folder from an older version it isn't known, and its first block may be gone.
-    if (tip === 1) seen.isAlike = hex(await stateAfter(client, 1n)) === hex(fromBase58((await blockOf(1)).state, 32));
+    if (tip === 1) seen.isAlike = hashOfState(await stateAfter(client, 1n)) === (await blockOf(1)).state;
     return { client, tip };
   }
 
-  const done = follow().catch((e) => {
+  const done = follow().catch((error) => {
     if (signal.aborted) return;
+    const e = judged(error);
     why = e instanceof Error ? e.message : String(e);
     if (e instanceof Missed) {
       // It still signs what came before.
       state = "stuck";
+      // No new block comes that would do it.
+      void Promise.resolve(settling).then(settle);
       return options.report({ kind: "stuck", why });
     }
     state = "stopped";
-    if (e instanceof Unfit) seen.spoiled = true;
-    if (!(e instanceof Disagreement)) return options.onExit(why);
-    if (!options.isWitness) try {
-      // Before its engine is thrown away, and with it what this could be seen by.
-      const its: Differs = { at: Date.now(), block: given, why, doubt: e.doubt, given: e.block };
-      save(differsFile, { first: kept?.first ?? its, last: its });
+    // An engine that ends breaks off a call at times before its end is known here.
+    if (e instanceof Broken || (node && (e instanceof TypeError || isThruputError(e, "httpRequestFailed")))) failed();
+    else if (e instanceof Unfit) seen.spoiled = true;
+    if (error instanceof Disagreement && !options.isWitness) try {
+      // Before its engine is thrown away, and with it what this could be seen by. Where the folder may be what is wrong, it holds up nothing.
+      const its: Differs = { at: Date.now(), block: given, why, doubt: error.doubt, given: error.block };
+      // What it still has to come past stays, unless something really wrong is later.
+      const last = differs && (e instanceof Unfit || differs.block > its.block) ? differs : its;
+      save(differsFile, { first: kept?.first ?? its, last, newest: last === its ? undefined : its, isPast: !differs && e instanceof Unfit });
     } catch (e) {
       options.report({ kind: "retrying", why: `What was wrong could not be written down: ${e}` });
     }
+    if (!(e instanceof Disagreement)) return options.onExit(why);
     // Started again, it begins from the first block: what is really wrong shows again. Another build of a contract says nothing against
     // our own blocks, and shows again too, also in a folder that had let its feeds pass.
     if (e.doubt !== "code") seen.spoiled = true;
@@ -1177,6 +1245,7 @@ export async function startMember(options: MemberOptions) {
       }
       stop.abort();
       await done;
+      if ((state === "watching" || state === "stuck") && !hasFailed) seen.failed = undefined;
       server.close();
       server.closeAllConnections();
       await newest?.stop();
@@ -1188,21 +1257,40 @@ export async function startMember(options: MemberOptions) {
   };
 }
 
-export function checkOrder(blocks: Block[], height: number, time = 0) {
-  for (const { height: is, time: made } of blocks) {
+/** `time` is when the block at `height` was made, in nanoseconds as in the blocks. */
+export function checkOrder(blocks: Block[], height: number, time = 0n) {
+  for (const block of blocks) {
+    const { height: is, time: made } = block, wrong = (why: string) => new Disagreement(`Block ${height} can't be run: ${why}`, "garbled", block);
     if (is !== ++height) throw new Disagreement(`Block ${height} is missing, and the session gives block ${is} instead`, "garbled");
+    // Our engine would not even read it, which looks like trouble of its own.
+    if (String(BigInt.asUintN(64, BigInt(made))) !== made) throw wrong(`no engine writes a time as ${made}`);
+    if (!block.calls.every(isCall)) throw wrong("no engine reads one of its calls");
+    if (![block.txsHash, block.eventsHash, block.storageHash].every(isHash)) throw wrong("one of its hashes is none");
     // Our engine would not make it, and say nothing.
-    if (millis(made) < time) throw new Disagreement(`Block ${height} can't be run: it says that it was made ${time - millis(made)} ms before the block it follows`, "garbled");
-    time = millis(made);
+    if (BigInt(made) < time) throw wrong(`it says that it was made ${Math.ceil(Number(time - BigInt(made)) / 1e6)} ms before the block it follows`);
+    time = BigInt(made);
   }
 }
+
+/** The engine reads requests of up to 10 MiB, and this is what a call can have of one. No gateway takes one that is nearly as long. */
+export const MOST_CALL = 10 * 1024 * 1024 - 92;
+/** Whether an engine reads it as a call at all: whole bytes in small letters. */
+const isCall = (call: string) => call.length <= MOST_CALL && call.length % 2 === 0 && call.startsWith("0x") && !/[^0-9a-f]/.test(call.slice(2));
+const isHash = (text: string) => {
+  try {
+    return fromBase58(text, 32).length === 32;
+  } catch {
+    return false;
+  }
+};
 
 /** Why an engine does not take a call that says something about the call. All else is our engine's own trouble. */
 const LASTING = new Set(["invalidParams", "transactionInvalid", "transactionRejected"]);
 
-/** Runs the calls of the blocks past `tip`, and compares what came of all of them. With `again`, which asks for a block
- * once more, one that comes differently then is not held against the operator. */
-export async function runAgain(client: Client, url: string, blocks: Block[], tip = 0, again?: (height: number) => Promise<Block | undefined>) {
+/** Runs the calls of the blocks past `tip`, and compares what came of all of them, one block after the other. With `again`, which asks for a block
+ * once more, one that comes differently then is not held against the operator. With `onRight` the states are compared too, which can only be the same
+ * if both engines began alike. It hears of each block past `tip` that is right in all. */
+export async function runAgain(client: Client, url: string, blocks: Block[], tip = 0, again?: (height: number) => Promise<Block | undefined>, onRight?: () => void) {
   /** Those that our engine will never take make the block come out differently, which is seen below. */
   const refused = new Map<number, string>();
   let before: [string, object][] = [];
@@ -1212,7 +1300,7 @@ export async function runAgain(client: Client, url: string, blocks: Block[], tip
       const answers = (await askAll(url, [...before, ...calls])).map(({ error }) => error);
       const failed = answers.slice(0, before.length).find((e) => e);
       // Its next one has these calls in it too, which is not the operator's doing.
-      if (failed) throw new Unfit(`Our engine did not make a block: ${failed.message}`);
+      if (failed) throw new Broken(`Our engine did not make a block: ${failed.message}`);
       const errors = answers.slice(before.length);
       before = [];
       const lasting = errors.find((e) => LASTING.has(e?.data?.kind ?? ""));
@@ -1231,17 +1319,22 @@ export async function runAgain(client: Client, url: string, blocks: Block[], tip
   await next();
   for (const block of blocks) {
     const head = await made(client, block.height);
-    if (head.txsHash !== block.txsHash || head.eventsHash !== block.eventsHash) {
+    // A block that our engine left out gives its height to the next one, and an empty one has the same hashes at any time.
+    if (head.time !== BigInt(block.time)) throw new Unfit(`Our engine has block ${block.height} with another time than we gave it`);
+    const isSame = head.txsHash === block.txsHash && head.eventsHash === block.eventsHash;
+    if (!isSame || (onRight && head.state !== block.storageHash)) {
       // It was stopped before it compared this one, and may have lost something as it was.
       if (block.height <= tip) throw new Unfit(`Block ${block.height} came out differently before we were stopped`);
+      if (isSame) throw new OtherRun(`Block ${block.height} comes out with another state than it says`, "engine", block);
       const why = refused.has(block.height) ? ` (${refused.get(block.height)})` : "";
-      if (head.txsHash !== block.txsHash) throw new Disagreement(`Block ${block.height} comes out differently: the calls that the session gives with it are not the ones in its own hash${why}`, "garbled", block);
+      if (head.txsHash !== block.txsHash) throw new OtherRun(`Block ${block.height} comes out differently: the calls that the session gives with it are not the ones in its own hash${why}`, "garbled", block);
       const same = ({ time, txsHash, eventsHash, calls }: Partial<Block> = {}) => digest([time, txsHash, eventsHash, calls]);
       if (again && same(await again(block.height)) !== same(block)) {
-        throw new Disagreement(`Block ${block.height} comes out differently, and the session gave another one when it was asked again`, "garbled", block);
+        throw new OtherRun(`Block ${block.height} comes out differently, and the session gave another one when it was asked again`, "garbled", block);
       }
-      throw new Disagreement(`Block ${block.height} comes out differently: its calls make something else than it says${why}`, "engine", block);
+      throw new OtherRun(`Block ${block.height} comes out differently: its calls make something else than it says${why}`, "engine", block);
     }
+    if (block.height > tip) onRight?.();
   }
 }
 
@@ -1249,7 +1342,7 @@ export async function runAgain(client: Client, url: string, blocks: Block[], tip
 async function made(client: Client, height: number) {
   for (let tries = 0; tries < 2000; tries++) {
     const block = await client.getBlockByHeight({ blockHeight: BigInt(height) });
-    if (block) return { txsHash: text(block.txsHash), eventsHash: text(block.eventsHash) };
+    if (block) return { time: BigInt(block.blockTimepoint), txsHash: text(block.txsHash), eventsHash: text(block.eventsHash), state: text(block.storageHash) };
     await sleep(2);
   }
   throw new Error(`Our engine did not make block ${height}`);
@@ -1259,6 +1352,8 @@ export const hasBytes = (value: unknown, name = ""): boolean =>
   ["player", "key", "state", "data"].includes(name) ? value == null || value instanceof Uint8Array
   : value === null || typeof value !== "object" || Object.entries(value).every(([name, one]) => hasBytes(one, name));
 const millis = (time: string | bigint) => Number(BigInt(time) / 1_000_000n);
+/** As a block says it. What a session gives may be no hash at all, so that is only compared. */
+const hashOfState = (state: Uint8Array) => toBase58(state as ContractAddress);
 const text = (hash: Uint8Array | string) => (typeof hash === "string" ? hash : toBase58(hash));
 
 function feedAt(feed: string): readonly [ContractAddress, OurName] {
@@ -1533,7 +1628,7 @@ export class Arrivals {
       if (block > upTo) continue;
       if (block >= from) {
         const ours = await stateOf(block);
-        if (ours !== null && ours !== state) throw new Disagreement(`Our engine has another state after block ${block} than the one that was signed on Stellar`);
+        if (ours !== null && ours !== state) throw new OtherRun(`Our engine has another state after block ${block} than the one that was signed on Stellar`);
         is ||= ours !== null;
       }
       this.#states.delete(block);
@@ -1645,8 +1740,10 @@ export class Seen {
     const older = olderAsked(this.#db);
     if (older) this.#together(() => this.#db.exec(`CREATE TEMP TABLE older AS ${older}; DROP TABLE main.asked; ${ASKED}; INSERT INTO asked SELECT * FROM older ORDER BY rowid; DROP TABLE older`));
     const hasMade = !!this.#db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'made'").get();
+    // Without `fullfsync` a Mac only hands it to the drive, which can still lose it. Elsewhere it changes nothing.
     this.#db.exec(`
       PRAGMA journal_mode = WAL;
+      PRAGMA fullfsync = ON;
       PRAGMA synchronous = FULL;
       CREATE TABLE IF NOT EXISTS said (what TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS made (what TEXT, height INTEGER, total TEXT, PRIMARY KEY (what, height, total)) WITHOUT ROWID;
@@ -1684,12 +1781,48 @@ export class Seen {
     }
   }
 
+  /** Doesn't wait for the disk, which can be slow. After a power cut the last of these are gone, all from some block on, and it runs those again. */
+  #lightly(step: () => void) {
+    this.#db.exec("PRAGMA synchronous = NORMAL");
+    try {
+      step();
+    } finally {
+      this.#db.exec("PRAGMA synchronous = FULL");
+    }
+  }
+
+  /** The block up to which the disk has all that it knows. */
+  #onDisk = 0;
+
+  /** Waits until the disk has all that it knows, unless it has that up to this block. */
+  flush(height = Infinity) {
+    if (height <= this.#onDisk) return;
+    // A write that waits takes all earlier ones with it, as they are in one log. One that changes nothing wouldn't wait.
+    this.#write("signatures", String(Number(this.#note("signatures") ?? 0) + 1));
+    this.#onDisk = this.height;
+  }
+
+  /** The disk has all that it knows before the signature exists, or it could sign something else after a power cut. */
+  sign(signer: Keypair, message: Uint8Array) {
+    this.flush();
+    return signer.sign(message as Buffer);
+  }
+
   get spoiled() {
     return this.#note("spoiled") === "yes";
   }
 
   set spoiled(value: boolean) {
     this.#write("spoiled", value ? "yes" : "no");
+  }
+
+  /** How many starts in a row failed with no block made before the last of them, and our engine's height when that one began. */
+  get failed(): { times: number; height: number } | undefined {
+    return JSON.parse(this.#note("failed") ?? "null") ?? undefined;
+  }
+
+  set failed(value: { times: number; height: number } | undefined) {
+    this.#write("failed", JSON.stringify(value ?? null));
   }
 
   /** The block that our engine began after, and when that was made. */
@@ -1699,6 +1832,17 @@ export class Seen {
 
   get fromTime() {
     return Number(this.#note("fromTime"));
+  }
+
+  /** How far the blocks of the engine's folder came out right, state and all. That can be far behind what an earlier folder signed. */
+  get compared() {
+    const block = Math.max(this.from, Number(this.#note("compared") ?? this.height));
+    // An older version doesn't write it. If one ran on since, that block is no longer among those that are kept.
+    return block === this.from || this.#db.prepare("SELECT 1 FROM past WHERE height = ?").get(block) ? block : this.height;
+  }
+
+  set compared(block: number) {
+    this.#lightly(() => this.#write("compared", String(block)));
   }
 
   /** The hash of the state that it began with. */
@@ -1721,7 +1865,7 @@ export class Seen {
   }
 
   set resultsAt(block: number) {
-    this.#write("resultsAt", String(block));
+    this.#lightly(() => this.#write("resultsAt", String(block)));
   }
 
   /** Those signed on Stellar that our engine has still to come to, by block. */
@@ -1730,7 +1874,7 @@ export class Seen {
   }
 
   set states(states: [number, string][]) {
-    this.#write("states", JSON.stringify(states));
+    this.#lightly(() => this.#write("states", JSON.stringify(states)));
   }
 
   begin(block: number, time: number, state: string) {
@@ -1810,8 +1954,11 @@ export class Seen {
 
   /** It was right after all, too. */
   signed(body: string) {
-    this.#db.prepare("DELETE FROM asked WHERE hash = ? AND state <> 'refused'").run(hashOf(body));
-    this.#db.prepare("UPDATE asked SET ended = time WHERE hash = ?").run(hashOf(body));
+    // If a power cut undoes that, it only looks into the question again.
+    this.#lightly(() => {
+      this.#db.prepare("DELETE FROM asked WHERE hash = ? AND state <> 'refused'").run(hashOf(body));
+      this.#db.prepare("UPDATE asked SET ended = time WHERE hash = ?").run(hashOf(body));
+    });
   }
 
   /** Those that can be decided: about results of blocks up to `upTo`, and all that are `due`. */
@@ -1851,7 +1998,7 @@ export class Seen {
   /** Blocks can be run again, but never become other ones: each digest covers all before
    * it, so the last few thousand are enough. Takes and returns the digest of the past. */
   keep(blocks: Block[], past: string) {
-    this.#together(() => {
+    this.#lightly(() => this.#together(() => {
       const known = this.#db.prepare("SELECT digest FROM past WHERE height = ?");
       const put = this.#db.prepare("INSERT INTO past VALUES (?, ?)");
       for (const { height, time, txsHash, eventsHash } of blocks) {
@@ -1866,13 +2013,16 @@ export class Seen {
       // Our engine can be far behind what we have seen, and has to know its own place too.
       const last = Math.min(this.height, blocks.at(-1)!.height);
       this.#db.prepare("DELETE FROM past WHERE height <= ?").run(last - KEPT);
-    });
+    }));
     return past;
   }
 
-  /** The engine begins again. Only the last blocks up to where we signed did come out right. */
-  forget() {
-    this.#db.prepare("DELETE FROM past WHERE height > ? OR height <= ?").run(this.height, this.height - KEPT);
+  /** The engine goes on from this block, or begins again. What was given and never compared may have been garbled, so it says nothing against the
+   * same blocks given again. Only the last ones up to where we signed did come out right. */
+  goFrom(height: number) {
+    // Waits for the disk, or a power cut could take it back once the engine has other blocks past it.
+    this.#write("compared", String(height));
+    this.#db.prepare("DELETE FROM past WHERE height > ? OR height > ? AND height <= ?").run(this.height, height, this.height - KEPT);
   }
 
   arrived(events: ContractEvent[], cursor: string) {
@@ -1918,10 +2068,12 @@ export class Seen {
   /** Which contract on the session each record went to. */
   held(events: EngineEvent[]) {
     const put = this.#db.prepare("INSERT OR REPLACE INTO held VALUES (?, ?)");
-    for (const { event } of events) {
-      const received = ReceiveEvent.decode(event);
-      if (received) put.run(String(received.topics.arrival), toBase58(received.fields.engine_app));
-    }
+    this.#lightly(() => {
+      for (const { event } of events) {
+        const received = ReceiveEvent.decode(event);
+        if (received) put.run(String(received.topics.arrival), toBase58(received.fields.engine_app));
+      }
+    });
   }
 
   /** From now on this contract gets no more signatures. */
@@ -1959,7 +2111,7 @@ export class Seen {
   }
 
   add(height: number, { bundles, exits }: ReturnType<typeof sentIn>) {
-    this.#together(() => {
+    this.#lightly(() => this.#together(() => {
       const put = this.#db.prepare("INSERT OR REPLACE INTO said VALUES (?, ?)");
       for (const [what, value] of bundles.flatMap(claims)) put.run(what, value);
       for (const { app, commits, actions } of bundles) {
@@ -1980,7 +2132,7 @@ export class Seen {
       for (const [what] of bundles.flatMap(claims)) make.run(what, height, "");
       for (const out of exits) make.run(exitId(out), height, String(out.total));
       this.#write("height", String(height));
-    });
+    }));
     this.height = height;
   }
 

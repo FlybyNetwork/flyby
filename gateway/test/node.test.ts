@@ -216,7 +216,7 @@ const damage = (index: string) => {
   for (const file of readdirSync(db).filter((f) => f.startsWith("MANIFEST"))) writeFileSync(join(db, file), "");
 };
 
-for (const [copied, how, damaged = [], isCut] of [
+for (const [copied, how, damaged = [], isCut, isStopped] of [
   ["index-before", ""],
   ["index-old", ", while its copies changed places"],
   ["", ", with no copy of its index"],
@@ -225,7 +225,9 @@ for (const [copied, how, damaged = [], isCut] of [
   ["index-before", ", with its index damaged too and the start killed right after the repair", ["chain/indexer"], true],
   ["index-before", ", with its index and the copy damaged too", ["chain/indexer", "index-before"]],
   ["", ", with its index damaged too and no copy of it", ["chain/indexer"]],
-] as [string, string, string[]?, boolean?][])
+  ["index-before", ", with the start stopped before the repair", [], false, true],
+  ["index-before", ", with its index damaged too and the start stopped before the repair", ["chain/indexer"], false, true],
+] as [string, string, string[]?, boolean?, boolean?][])
   test(`an engine killed between saving a block's events and its state runs again${how}`, async (t) => {
   const root = mkdtempSync(join(tmpdir(), "flyby-node-"));
   const first = join(root, "first");
@@ -287,6 +289,18 @@ for (const [copied, how, damaged = [], isCut] of [
     cut.mock.restore();
     syncBuiltinESMExports();
   }
+  if (isStopped) {
+    const stop = new AbortController();
+    const warn = t.mock.method(console, "warn", (text: string) => {
+      // The engine still says at which block it is.
+      if (/with its full log/.test(text)) setTimeout(() => stop.abort(), 200);
+    });
+    await assert.rejects(startNode({ dir: killed, operator: toBase58(operator.publicKey.ed25519), port: 9650, blockMs: 50, signal: stop.signal }));
+    warn.mock.restore();
+    assert(stop.signal.aborted);
+    assert.deepEqual(readdirSync(killed).filter((f) => /^orphan-|^index-aside$/.test(f)), []);
+    assert(existsSync(join(killed, index)));
+  }
   const said = t.mock.method(console, "warn");
   await start(killed);
   // Making the index again takes hours on a long history.
@@ -341,7 +355,11 @@ test("a start takes no record of a finished block away, whichever of them is dam
       spoil();
       if (isDamaged) damage(join(dir, "chain/indexer"));
       const had = all();
+      const said = t.mock.method(console, "warn");
       await assert.rejects(startNode({ dir, operator, port: 9650, blockMs: 50 }), /did not start/, what);
+      // It reads all its blocks back for that.
+      assert.equal(said.mock.calls.filter((call) => /with its full log/.test(String(call.arguments[0]))).length, what === "the last ones are missing" ? 1 : 0, what);
+      said.mock.restore();
       assert.deepEqual(all(), had, what);
       assert.deepEqual(readdirSync(dir).filter((f) => f.startsWith("orphan-")), [], what);
     }

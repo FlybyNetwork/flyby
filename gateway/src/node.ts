@@ -112,11 +112,14 @@ export async function startNode(given: NodeOptions) {
     }
   }
   const stray = await strayBlock(options, why);
+  // Once in a start, as the engine reads all its blocks back for the answer.
+  let hasAsked = isUnrecorded(why);
+  if (options.signal?.aborted) throw why;
   // The index is made from the engine's records, so a damaged one is no loss.
   rmSync(aside, { recursive: true, force: true });
   if (existsSync(index)) renameSync(index, aside);
   // Only now, as a start after a kill in between would go on with an index of that block.
-  let isRepaired = stray !== undefined && dropOrphan(dir, stray);
+  if (stray !== undefined) dropOrphan(dir, stray);
   const tries = existsSync(before) ? [before, undefined] : [undefined];
   for (let i = 0, isAgain = false; i < tries.length; ) {
     const from = tries[i];
@@ -133,11 +136,12 @@ export async function startNode(given: NodeOptions) {
       else console.warn("Nor does it without one:", e);
       if (wasLate(e)) break;
       // A damaged index hides such a block until here.
-      const stray = isRepaired ? undefined : await strayBlock(options, e);
+      const stray = hasAsked ? undefined : await strayBlock(options, e);
+      hasAsked ||= isUnrecorded(e);
+      if (options.signal?.aborted) break;
       if (stray !== undefined) {
         rmSync(index, { recursive: true, force: true });
-        isRepaired = dropOrphan(dir, stray);
-        if (isRepaired) {
+        if (dropOrphan(dir, stray)) {
           [i, isAgain] = [0, false];
           continue;
         }
@@ -228,6 +232,7 @@ const isUnrecorded = (e: unknown) => /recovered events file does not append to v
  * height, it is of a block that never was. Only the engine's full log has the height, which is too much of it for a session. */
 async function strayBlock(options: Parameters<typeof launch>[0], why: unknown) {
   if (!isUnrecorded(why)) return;
+  console.warn("The engine's records lack the block that its state is at. It reads them back once more with its full log, which says what block that is");
   try {
     await (await launchOwn({ ...options, isLoud: true })).stop();
   } catch (e) {
@@ -451,7 +456,7 @@ async function launch({ engine, dir, operator, port, networkHash, blockMs, onDem
     const all = log + chunk.toString();
     // Its server would wait for open calls to end, and they wait for the dead core.
     if (/hogd-dev exited/.test(all)) setTimeout(() => child.kill("SIGKILL"), 1000).unref();
-    log = all.slice(-4000);
+    log = all.slice(isLoud ? -40_000 : -4000);
   };
   child.stdout.on("data", keep);
   child.stderr.on("data", keep);
