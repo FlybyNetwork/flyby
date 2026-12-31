@@ -1,0 +1,20 @@
+31 December 2026. A session of one's own on Stellar testnet, on a PC with an AMD Ryzen 7 9850X3D, Linux under WSL2, in a container with all 16 threads
+and at most 14 GB of memory. It was started from a new clone, with our engine:
+
+$ npm start -- --apps site,tapline,exchange
+
+As soon as every page was up, one was in use, http://localhost:5172/fly/ in a Chromium without a window: it started a counter and pressed Add 1
+about once a second. Beside it the session was counted for three minutes, from the same container:
+
+$ node evidence/pace.mjs http://127.0.0.1:8787 3
+
+2026-12-31T11:30:33Z to 2026-12-31T11:33:33Z, blocks 3754 to 19200
+85.7 blocks a second, one every 11.7 ms
+Of 18 stretches of ten seconds: slowest 47.8 a second, middle 90.0, fastest 91.9
+AMD Ryzen 7 9850X3D 8-Core Processor, 16 threads, 22 GB of memory, Linux 6.6.87.2-microsoft-standard-WSL2, Node v26.15.1. Load 1.7 before and 3.0 after, with the session's own
+
+What the page's script printed at the end:
+
+pressed Add 1 244 times and Add 1 for practice 7 times. The page says: Your counter Your counter is on Flyby. Add 1 Add 20 on a timer Add a dice roll Save to Stellar Finish
+
+Some small programs of ours ran on that PC as well. Its load was 1.2 before the start. This is one run of one computer.
