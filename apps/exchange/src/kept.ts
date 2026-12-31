@@ -20,14 +20,19 @@ export async function readKept({ status }: Pick<Flyby, "status">, home: string, 
   return { market, commit };
 }
 
-const whole = (amount: bigint) => count(Math.floor(Number(amount) / Number(TOKEN)), 0);
+/** Hundredths only of the small ones, and never more than there is. */
+function short(amount: bigint) {
+  const hundredths = Number((amount * 100n) / TOKEN);
+  if (amount && !hundredths) return "under 0.01";
+  return hundredths < 100_000 && hundredths % 100 ? count(hundredths / 100, 2) : count(Math.floor(hundredths / 100));
+}
 
 /** The market's rows on the page, from top to bottom. */
 export const rowsOf = (m: Market) => [
   m.trades ? (Number(m.last) / Number(TOKEN)).toFixed(5) : "None yet",
   m.trades.toLocaleString("en"),
-  `${whole(m.base_held)} / ${whole(m.base_owed)}`,
-  `${whole(m.quote_held)} / ${whole(m.quote_owed)}`,
+  `${short(m.base_held)} / ${short(m.base_owed)}`,
+  `${short(m.quote_held)} / ${short(m.quote_owed)}`,
 ];
 
 export function agoOf(seconds: number) {

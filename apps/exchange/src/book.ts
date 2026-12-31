@@ -81,6 +81,13 @@ interface Row extends Level {
 /** Whether all that is on offer at a price is the market maker's. */
 export const isMakers = (level: Level, makers: Level[]) => makers.reduce((sum, o) => (o.price === level.price ? sum + o.lots : sum), 0) >= level.lots;
 
+/** How many percent of what is on offer at these prices are the market maker's. Nothing if nobody offers any. */
+export function shareOf(levels: Level[], makers: Level[]) {
+  const all = levels.reduce((sum, l) => sum + l.lots, 0);
+  const theirs = levels.reduce((sum, l) => sum + Math.min(l.lots, makers.reduce((at, o) => (o.price === l.price ? at + o.lots : at), 0)), 0);
+  return all ? Math.floor((theirs * 100) / all) : undefined;
+}
+
 /** The best `most` prices of a side, each with what is on offer up to there. */
 export function rows(levels: Level[], own: Offer[], most = Infinity): Row[] {
   let total = 0;

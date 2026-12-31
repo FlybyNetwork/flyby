@@ -13,8 +13,8 @@ export type Server = Pick<rpc.Server, "getEvents">;
 
 export interface Commit { tx: string; ledger: number; at: Date }
 
-/** The newest commit of the app whose contract on Stellar is `home`, if there was one lately. */
-export const newestCommit = async (...of: Parameters<typeof lateCommits>): Promise<Commit | undefined> => (await lateCommits(...of)).at(-1);
+/** The newest commit up to `ledger` of the app whose contract on Stellar is `home`, if there was one lately. */
+export const newestCommit = async (...of: Parameters<typeof lateCommits>): Promise<Commit | undefined> => (await lateCommits(...of)).findLast((one) => one.ledger <= of[2]);
 
 /** All commits of that app in the last quarter of an hour, oldest first. */
 export async function lateCommits({ network, hub, operator }: Flyby["status"], home: string, ledger: number, server: Server = openRpc(network)): Promise<Commit[]> {
