@@ -36,11 +36,11 @@ npm run maker -w @flyby/exchange -- --dir data/mine --gateway https://session.fl
 - It gets test money from the faucets by itself. Its keys and progress are in `apps/exchange/data/mine`. Two makers can't
   share a folder.
 - Once a day's trades have lost 5% of its funds, it stops until the next day. That is 5% of what it had as it began that day or, if it has
-  fetched test money since, after the last fetch, so a fetch after a loss can raise that limit.
+  asked for test money since, after the last fetch, also one that brought nothing. So a fetch after a loss can raise that limit.
 - It lets the book's contract take its tokens. So give it only the address of a book whose code you trust.
 - Put your own numbers in `settings.json` there. `DEFAULTS` in `maker/quotes.ts` lists them, and how it sets its prices is in the same file. With
-  one or two `levels` its bids never keep the sum that the last ones had, and with only a few hundred XLM they often don't. More of its calls
-  move tokens then.
+  one or two `levels` its bids never keep the sum that the last ones had, and with only a few hundred XLM they often don't. With three they
+  keep it on about four of five moves at $1. More of its calls move tokens then.
 - Ctrl-C takes its offers out of the book, which can go on for up to 20 seconds after npm has ended.
 
 A program that's all your own needs `place`, `cancel` and `depth` from `src/exchange.ts`. `maker/play.ts` is a short example. It makes random trades,

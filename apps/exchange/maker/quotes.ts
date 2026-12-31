@@ -107,7 +107,7 @@ export function level(wanted: Offer[], open: Offer[], price: number, funds: Fund
     for (const add of shares(near, goal - locked(near))) {
       const next = near.map((o, i) => ({ ...o, lots: o.lots + (add[side.length - 1 - i] ?? 0) }));
       const isFit = locked(next) === goal && next.every((o, i) => o.lots >= LEAST && Math.abs(o.lots - side[i]!.lots) <= side[i]!.lots / 50);
-      if (isFit && next.reduce((sum, o) => sum + o.lots * price, 0) <= most) return next;
+      if (isFit && next.reduce((sum, o) => sum + o.lots * Math.max(o.price, price), 0) <= most) return next;
     }
     return side;
   });

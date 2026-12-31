@@ -181,7 +181,8 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
     if (isEmptyNoted) store();
   }
 
-  /** What it placed last, and all it had then. Once either is another, somebody traded with it, maybe while its call was on the way. */
+  /** What it placed last, and all it had then. Once either is another, somebody traded with it, maybe while its call was on the way, or the
+   * book had no room for all of its offers. */
   let placed = "";
   const amounts = (list: Offer[], funds: Funds) => JSON.stringify([list.map(({ buy, price, lots }) => [buy, price, lots]), Math.round(funds.base * LOT), funds.quote]);
 

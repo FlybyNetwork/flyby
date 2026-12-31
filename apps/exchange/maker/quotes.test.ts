@@ -101,16 +101,18 @@ test("trading one way brings a refill before that side of the book goes empty", 
 /** What the contract holds for them: dollars for the bids, lots for the asks. */
 const locked = (offers: Offer[]) => [true, false].map((buy) => offers.reduce((sum, o) => (o.buy === buy ? sum + (buy ? o.price : 1) * o.lots : sum), 0));
 
+/** The same numbers each time. */
+const randoms = (seed = 7) => () => (seed = (seed * 48_271) % 2_147_483_647) / 2_147_483_647;
+
 test("while nobody trades, moved offers hold what the last ones did, within every limit", () => {
-  let seed = 7;
-  const random = () => (seed = (seed * 48_271) % 2_147_483_647) / 2_147_483_647;
+  const random = randoms();
   const stock = { base: Number(STOCK.base) / LOT, quote: Number(STOCK.quote) };
   // Even, as it starts, at the most it may hold of one, and next to nothing.
-  for (const [funds, start, least] of [[even, PRICE, 0.9], [stock, PRICE, 0.9], [stock, 25_000, 0.9], [stock, 40_000, 0.9], [{ base: 5_000_000, quote: 5_000_000 * 100_000 }, 100_000, 0.9], [{ base: 1_600_000, quote: 420_000 * PRICE }, PRICE, 0], [{ base: 9000, quote: 9000 * PRICE }, PRICE, 0]] as [Funds, number, number][]) {
+  for (const at of [0.0005, 0.0015]) for (const [funds, start, least] of [[even, PRICE, 0.9], [stock, PRICE, 0.9], [stock, 25_000, 0.9], [stock, 40_000, 0.9], [{ base: 5_000_000, quote: 5_000_000 * 100_000 }, 100_000, 0.9], [{ base: 1_600_000, quote: 420_000 * PRICE }, PRICE, 0], [{ base: 420_000, quote: 1_600_000 * 25_000 }, 25_000, 0], [{ base: 9000, quote: 9000 * PRICE }, PRICE, 0]] as [Funds, number, number][]) {
     let price = start, open = quotes(price, 0, funds, DEFAULTS), same = 0;
     for (let i = 0; i < 1000; i++) {
       price *= 1 + (random() - 0.5) * 0.0008;
-      const wanted = quotes(price, price * 0.0005 * random(), funds, DEFAULTS), next = level(wanted, open, price, funds, DEFAULTS);
+      const wanted = quotes(price, price * at * random(), funds, DEFAULTS), next = level(wanted, open, price, funds, DEFAULTS);
       assert.deepEqual(next.map((o) => [o.buy, o.price]), wanted.map((o) => [o.buy, o.price]), "no price changes");
       const [before, after, plain] = [open, next, wanted].map(locked) as [number[], number[], number[]];
       for (const side of [0, 1]) assert.ok(after[side] === before[side] || after[side] === plain[side]);
@@ -120,12 +122,29 @@ test("while nobody trades, moved offers hold what the last ones did, within ever
       const [bought, sold] = [true, false].map((buy) => next.reduce((sum, o) => (o.buy === buy ? sum + o.lots : sum), 0)) as [number, number];
       assert.ok(bought * price <= funds.quote * DEFAULTS.use * (1 + 1e-9) && sold <= funds.base * DEFAULTS.use, "no more than the part it may offer");
       if (bought) assert.ok((funds.base + bought) * price <= all * DEFAULTS.most * (1 + 1e-9));
-      if (sold) assert.ok(funds.quote + sold * price <= all * DEFAULTS.most * (1 + 1e-9));
+      const income = next.reduce((sum, o) => (o.buy ? sum : sum + o.price * o.lots), 0);
+      if (sold) assert.ok(funds.quote + income <= all * DEFAULTS.most * (1 + 1e-9));
       if (String(after) === String(before)) same++;
       open = next;
     }
-    assert.ok(same >= 1000 * least, `${same} of 1000 at ${start}`);
+    assert.ok(same >= 1000 * least, `${same} of 1000 at ${start}, ${at}`);
   }
+});
+
+test("with two levels no bids keep their sum, and with three at $1 about four moves in five do", () => {
+  const kept = (levels: number) => {
+    const random = randoms(), settings = { ...DEFAULTS, levels }, funds = { base: 5_000_000, quote: 5_000_000 * LOT };
+    let price = LOT, open = quotes(price, 0, funds, settings), same = 0;
+    for (let i = 0; i < 1000; i++) {
+      price *= 1 + (random() - 0.5) * 0.0008;
+      const next = level(quotes(price, price * 0.0005 * random(), funds, settings), open, price, funds, settings);
+      if (locked(next)[0] === locked(open)[0]) same++;
+      open = next;
+    }
+    return same;
+  };
+  assert.deepEqual([kept(1), kept(2)], [0, 0]);
+  assert.ok(kept(3) > 750 && kept(3) < 900, `${kept(3)} of 1000`);
 });
 
 test("offers that hold much less than they should are made as wanted, and so is a side that is empty", () => {
