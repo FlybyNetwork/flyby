@@ -309,7 +309,7 @@ process.exit();</code></pre>
 </details>
   </section>
   <section id="names">
-    <h2>Names</h2>
+    <h2>Names and prices</h2>
     <p>To take a user's name away and keep it from coming back, list it in <code>banned-names.json</code> in the session's folder: <code>["Some Name", "8uwDthWb…"]</code>. An address there can have no name at all. The gateway reads the file every ten seconds.</p>
     <p id="stop-a-price">To stop a price, list it in <code>stopped-feeds.json</code> in the same folder: <code>["XLM/USD"]</code>. It isn't posted for as long as it's there, and apps that need it wait. Cash-outs go on. The log says which prices are stopped, and which names in the list are of no price. If a session starts while the file can't be read as a list, it posts no price until it can.</p>
   </section>
