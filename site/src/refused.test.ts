@@ -33,7 +33,9 @@ test("the status page is not green while Stellar refuses withdrawals for no know
 test("the status page is not green while the session is behind with its own events", () => {
   const link = { waiting: 0, seconds: 0, refused: 0, heard: 1 };
   assert.deepEqual(linkNow(link), [true, "All saved"]);
-  assert.deepEqual(linkNow({ ...link, waiting: 2, refused: 1 }), [true, "On its way: 2. 1 record is refused by their own app"]);
+  assert.deepEqual(linkNow({ ...link, waiting: 2, refused: 1 }), [true, "On its way: 2. 1 record isn't saved now: its app refuses it, or its commit is over a limit for fees or size"]);
+  assert.deepEqual(linkNow({ ...link, refused: 1 }), [true, "All else is saved. 1 record isn't saved now: its app refuses it, or its commit is over a limit for fees or size"]);
+  assert.match(linkNow({ ...link, refused: 1, againstRules: 1 })[1], /^All else is saved\. The session's changes to 1 record break a rule/);
   assert.deepEqual(linkNow({ ...link, waiting: 2, seconds: 300 }), [false, "2 commits waiting, and none has landed for 300 s"]);
   assert.equal(linkNow({ ...link, heard: 300 })[0], false);
   const late = { ...link, index: 600 };
@@ -67,11 +69,11 @@ test("the status page tells of an app whose commits wait while others land", () 
   assert.deepEqual(linkNow({ ...link, seconds: 300 }), [false, "1,200 commits waiting, and none has landed for 300 s"]);
 });
 
-test("records that break a rule of their app are told apart from those that their app does not take", () => {
+test("records that break a rule of their app are told apart from those that are held back for another reason", () => {
   const text = (refused: number, againstRules?: number) => recordsRefused({ waiting: 0, seconds: 0, heard: 0, refused, againstRules });
   assert.equal(text(0), "");
   assert.equal(text(0, 0), "");
-  assert.equal(text(1), ". 1 record is refused by their own app");
+  assert.equal(text(1), ". 1 record isn't saved now: its app refuses it, or its commit is over a limit for fees or size");
   assert.equal(text(1, 1), ". The session's changes to 1 record break a rule of their app, so Stellar keeps the last good state");
-  assert.equal(text(1203, 3), ". 1,200 records are refused by their own app. The session's changes to 3 records break a rule of their app, so Stellar keeps the last good state");
+  assert.equal(text(1203, 3), ". 1,200 records aren't saved now: their app refuses them, or their commits are over a limit for fees or size. The session's changes to 3 records break a rule of their app, so Stellar keeps the last good state");
 });
