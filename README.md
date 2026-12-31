@@ -9,7 +9,8 @@ Flyby lets a Stellar contract change many times a second. On Stellar itself a ch
 1. **Lock.** Your contract on Stellar locks one of its records, such as a market's totals or a budget.
 2. **Change.** A second contract of yours changes it in a *session*, a fast chain beside Stellar.
 3. **Commit.** The session's operator signs the record's new state and saves it on Stellar when you ask, at most once a ledger.
-   Your contract on Stellar [can refuse a state that breaks its rules](https://flyby.network/docs/stellar/#check), even with the operator's signature.
+   Your contract on Stellar [can refuse a state that breaks its rules](https://flyby.network/docs/stellar/#check), even with the operator's signature,
+   but not a payout. That's for the council below.
 4. **Release.** Your contract on Stellar gets the record back, as the session left it.
 
 It's an unaudited prototype on testnet, and [one operator has to be trusted](#trust). To try it, [open one of the apps](https://flyby.network/apps/) on our public session.

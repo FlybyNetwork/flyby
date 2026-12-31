@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Flyby: Stellar contracts at the speed of a tap</title>
-    <meta name="description" content="Run part of a Stellar contract with a new block about every 10 ms, for trading, payments by the second, agents, auctions and games. It settles back on Stellar." />
+    <meta name="description" content="Run part of a Stellar contract with a new block about every 10 ms while in use, for trading, payments by the second, agents, auctions and games. It settles back on Stellar." />
     <meta name="theme-color" content="#08090a" />
     <meta property="og:title" content="Flyby: Stellar contracts at the speed of a tap" />
     <meta property="og:description" content="Fast sessions for Stellar contracts: trading, payments by the second, auctions and games. An unaudited testnet prototype." />
@@ -17,7 +17,7 @@
       <section class="pitch">
         <p class="over">Real-time apps on Stellar: trading, payments, auctions, games</p>
         <h1>Build for the real&#8209;time economy</h1>
-        <p class="lede">Beside your Stellar contract you write a second one. Flyby runs it with a new block <a href="/docs/concepts/#pace">about every 10&nbsp;ms</a>, then settles on Stellar.</p>
+        <p class="lede">Beside your Stellar contract you write a second one. Flyby runs it with a new block <a href="/docs/concepts/#pace">about every 10&nbsp;ms</a> while in use, then settles on Stellar.</p>
         <p class="doors"><a class="button main" href="/apps/">Try it live</a> <a class="button" href="#agents">Start building</a></p>
         <div class="passage">
           <canvas role="img" aria-label="Two layers around a planet, drawn to scale. Above, Flyby's blocks, about 10 milliseconds apart. Below, a Stellar ledger every 5 seconds. A record rises from a ledger to the session, changes there, drops a copy straight down to Stellar, and comes back down into a later ledger. Then it starts again."></canvas>
@@ -149,7 +149,7 @@
           </div>
           <div>
             <h3>One operator</h3>
-            <p>A session is one node that runs <a href="https://github.com/thruputchain">Thruput</a>'s engine. Its operator orders the calls and signs the results, and Stellar doesn't check them. An app's own contract <a href="/docs/stellar/#check">can refuse a state</a> that breaks its rules. You can <a href="/docs/operator/">run a session yourself</a>, or <a href="/docs/council/#run">check this one</a> and sign with it. <span data-council></span></p>
+            <p>A session is one node that runs <a href="https://github.com/thruputchain">Thruput</a>'s engine. Its operator orders the calls and signs the results, and Stellar doesn't check them. An app's own contract <a href="/docs/stellar/#check">can refuse a state</a> that breaks its rules, but not a payout. You can <a href="/docs/operator/">run a session yourself</a>, or <a href="/docs/council/#run">check this one</a> and sign with it. <span data-council></span></p>
             <p><a href="/status/#councils">Who signs now</a></p>
           </div>
           <div>

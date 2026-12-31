@@ -1,6 +1,6 @@
 ---
 name: flyby
-description: Build a Stellar contract whose state runs in a Flyby session, which makes a block about every 10 ms while in use, and settles back on Stellar. Use for trading, payments by the second, agents that spend, auctions, games or anything on Stellar that changes many times a second.
+description: Build a Stellar contract whose state runs in a Flyby session, which makes a block about every 10 ms while in use, on our server, and settles back on Stellar. Use for trading, payments by the second, agents that spend, auctions, games or anything on Stellar that changes many times a second.
 ---
 
 # Build on Flyby
