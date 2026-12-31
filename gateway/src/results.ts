@@ -321,8 +321,8 @@ export class Books {
       .all(after?.token ?? "", after?.player ?? "", most) as Row[]).map(changeOf);
   }
 
-  /** What to post next, and how many are due in all. `waiting` has the ids of those who wait for it, and `without` of those whom the hub
-   * refuses. Reads only what changed: anyone can make millions of accounts. */
+  /** What to post next, and how many are due in all, with the tiny losses that a win needs. `waiting` has the ids of those who wait for it,
+   * and `without` of those whom the hub refuses. Reads only what changed: anyone can make millions of accounts. */
   next({ waiting = new Set(), mostNew = MOST, without, most }: Next = {}) {
     this.#settle();
     const rows = [
@@ -337,7 +337,8 @@ export class Books {
     for (const id of without ?? []) changes.delete(id);
     const all = [...changes.values()];
     const room = new Map([...this.#tokens.values()].map((token) => [token, -this.#note(`said ${token}`)]));
-    return { changes: pick(all, room, waiting, mostNew, most), due: all.filter(isWorth).length };
+    const due = new Set([...all.filter(isWorth), ...pick(all, room, waiting, mostNew, Infinity)]).size;
+    return { changes: pick(all, room, waiting, mostNew, most), due };
   }
 
   find(id: string): Change | undefined {

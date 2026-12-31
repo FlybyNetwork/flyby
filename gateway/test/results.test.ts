@@ -350,6 +350,122 @@ test("a round posts all that changed, and nothing if nothing did", async (t) => 
   assert.equal(posting.health().closed, true);
 });
 
+for (const [payers, each] of [[99, 9_000n], [100, 9_000n], [100, 10_000n], [101, 9_000n], [120, 9_000n], [250, 9_000n]] as const) {
+  test(`one who won ${each} from each of ${payers} has it on Stellar after every round`, async (t) => {
+    const { add, hub, result, round, isRight } = start(t);
+    neverAboveZero(hub);
+    const all = crowd(payers);
+    add(mint(HOUSE, UNIT), ...all.map((p) => mint(p, UNIT)));
+    await round();
+    for (let i = 0; i < 12; i++) {
+      add(...all.map((p) => send(p, HOUSE, each)));
+      assert.equal(await round(), Math.ceil((payers + 1) / 100));
+      assert.equal(hub.said.get(id(HOUSE)), result(HOUSE), `round ${i}`);
+    }
+    isRight();
+  });
+}
+
+/** Checks after every post that it had no more than 100 accounts, and that the hub owes no more than was put in. */
+function neverAboveZero(hub: PretendResults) {
+  const { post } = hub;
+  hub.post = async (results) => {
+    assert(results.tokens.reduce((sum, { players }) => sum + players.length, 0) <= 100);
+    const answer = await post(results);
+    assert([...hub.said.values()].reduce((a, b) => a + b, 0n) <= 0n);
+    return answer;
+  };
+}
+
+test("tiny losses that no win needs are not posted along", async (t) => {
+  const { add, hub, round } = start(t);
+  const all = crowd(300);
+  add(mint(HOUSE, UNIT), mint(ANN, UNIT), ...all.map((p) => mint(p, UNIT)));
+  add(...all.slice(0, 150).map((p) => send(p, all[299]!, 50n)), send(ANN, HOUSE, 20_000n));
+  assert.equal(await round(), 1);
+  assert.deepEqual([...hub.said.keys()].sort(), [id(ANN), id(HOUSE)].sort());
+});
+
+test("many wins that need tiny losses all go in the round in which they are due", async (t) => {
+  const { add, hub, round, isRight } = start(t);
+  neverAboveZero(hub);
+  const [winners, losers] = [crowd(51), crowd(561, 51)];
+  add(...[...winners, ...losers].map((p) => mint(p, UNIT)));
+  add(...losers.map((p, i) => send(p, winners[i % 51]!, 1_000n)));
+  assert.equal(await round(), 7);
+  isRight();
+});
+
+test("a new account's win of many tiny losses waits for its limit, and is then there after one round", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  bothClocks(t);
+  const { add, hub, round, isRight } = start(t, 300_000);
+  neverAboveZero(hub);
+  const payers = crowd(1200, 1000);
+  add(mint(HOUSE, usd(5000)), ...payers.map((p) => mint(p, UNIT)), ...crowd(300).map((p) => send(HOUSE, p, usd(2))));
+  await round();
+  add(...payers.map((p) => send(p, BEN, 9_000n)));
+  assert.equal(await round(), 0);
+  t.mock.timers.tick(300_000);
+  assert.equal(await round(), 13);
+  assert.equal(hub.said.get(id(BEN)), 10_800_000n);
+  isRight();
+});
+
+test("a win of many tiny losses comes with the next round that the costs allow", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  bothClocks(t);
+  const { add, hub, posting, round, isRight } = start(t, 300_000);
+  const payers = crowd(250);
+  add(mint(HOUSE, UNIT), ...payers.map((p) => mint(p, UNIT)));
+  const pay = () => add(...payers.map((p) => send(p, HOUSE, 9_000n)));
+  pay();
+  // Three of these are 15 XLM, of 500 a day.
+  hub.fee = 50_000_000n;
+  assert.equal(await round(), 3);
+  isRight();
+  assert.equal(posting.health().putOff, 2592);
+  pay();
+  t.mock.timers.tick(2_591_000);
+  assert.equal(await round(), 0);
+  t.mock.timers.tick(1000);
+  assert.equal(await round(), 3);
+  isRight();
+});
+
+test("a cash-out of a win that many tiny losses cover gets them all, also in the middle of a round", async (t) => {
+  const { add, hub, posting, signal, round, isRight, include } = start(t);
+  neverAboveZero(hub);
+  const payers = crowd(250);
+  add(mint(HOUSE, UNIT), ...payers.map((p) => mint(p, UNIT)), ...payers.map((p) => send(p, HOUSE, 9_000n)));
+  assert.equal(await posting.step(signal), true);
+  assert.equal(hub.said.has(id(HOUSE)), false);
+  await include(HOUSE);
+  isRight();
+  assert.equal(await round(), 0);
+  assert.equal(hub.posts.length, 3);
+});
+
+test("a round ends although more tiny losses keep coming than a transaction takes", async (t) => {
+  const { add, hub, round, isRight } = start(t);
+  neverAboveZero(hub);
+  const payers = crowd(5000);
+  add(mint(HOUSE, UNIT), ...payers.map((p) => mint(p, UNIT)));
+  let next = 0;
+  const pay = (n: number) => add(...payers.slice(next, (next += n)).map((p) => send(p, HOUSE, 9_000n)));
+  const { post } = hub;
+  let more = 150;
+  hub.post = async (results) => {
+    pay(more);
+    return post(results);
+  };
+  pay(250);
+  assert.equal(await round(), 3);
+  more = 0;
+  await round();
+  isRight();
+});
+
 test("a round ends although the session goes on, and each post says what was won by the block that it names", async (t) => {
   const { books, add, hub, posting, signal, round, isRight } = start(t);
   const at = new Map<bigint, Map<string, bigint>>();
