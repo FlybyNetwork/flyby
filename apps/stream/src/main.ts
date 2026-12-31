@@ -190,7 +190,7 @@ const { on, say, draw } = buttons(() => [
   $("much").textContent = plan() > most() ? `You can put in ${xlm(most())} XLM at most.` : "";
   $("payer").textContent = isUnpaid() ? "Paid in" : isUnseen() ? (watched ? `${brief(fromEngine(now!.payer))} paid` : "You paid") : now?.over ? "Not earned" : !watched ? "You pay" : now ? `${brief(fromEngine(now.payer))} pays` : "";
   $("unearned").hidden = isUnseen();
-  $("holds").textContent = isUnpaid() ? "" : now?.over ? `goes back to ${watched ? "them" : "you"}` : isOpen ? (watched ? "not earned yet" : "still yours") : "to pay";
+  $("holds").textContent = isUnpaid() ? "" : now?.over ? `goes back to ${watched ? "them" : "you"}` : isOpen ? (watched ? "not earned yet" : "still yours") : "for a new stream";
   $("how").textContent = isPaused ? "earned, paused" : "earned";
   const isKnown = !now || arrived.has(now.id), isGone = !isKnown && tooOld === payoutsOf(now!);
   $("there").hidden = !isKnown;

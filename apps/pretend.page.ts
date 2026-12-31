@@ -14,7 +14,10 @@ export class Element extends EventTarget {
   append(...inside: (Element | string)[]) {
     for (const one of inside) {
       if (typeof one === "string") this.textContent += one;
-      else this.children.push(Object.assign(one, { parent: this }));
+      else {
+        one.remove();
+        this.children.push(Object.assign(one, { parent: this }));
+      }
     }
   }
   replaceChildren(...inside: Element[]) {
@@ -22,7 +25,10 @@ export class Element extends EventTarget {
     this.textContent = "";
     this.append(...inside);
   }
-  remove() { this.parent?.children.splice(this.parent.children.indexOf(this), 1); }
+  remove() {
+    this.parent?.children.splice(this.parent.children.indexOf(this), 1);
+    this.parent = undefined;
+  }
   setAttribute() {}
   getBoundingClientRect() { return { bottom: 0, right: 0 }; }
   get lastElementChild() { return this.children.at(-1); }
