@@ -39,7 +39,7 @@ mock.module("../../join.ts", { namedExports: { join: async (without: (contracts:
   // It keeps trying, and tells of it each time.
   while (tries++ < 5) {
     await wait(1);
-    partOf("notice").textContent = without({ network: net }, tries > 2);
+    partOf("notice").textContent = without({ network: net, tokens: [] }, tries > 2);
   }
   await new Promise(() => {});
 } } });

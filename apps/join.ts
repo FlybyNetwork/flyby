@@ -9,8 +9,9 @@ export type Contracts = Pick<Flyby["status"], "network" | "hub" | "operator" | "
 
 /** After so many tries in a row without an answer from a session it counts as away. */
 const TRIES = 3;
-/** Whether one did answer all the same. An error of a server in front of it is none. */
-const isThere = (e: unknown) => crowdedOut(e) || /not the session that was expected|Another session/.test(String(e));
+/** So many answers of another session, about a minute of them, and the page's own won't come back there. A new one takes less to be set up. */
+const OTHERS = 20;
+const isOther = (e: unknown) => /not the session that was expected|Another session/.test(String(e));
 
 /** The session, and what `deploy.ts` put there for this page: waits for them if they
  * are down, and starts the page over when there are new ones. While they are, `without` is told what the page is made for, and
@@ -18,12 +19,16 @@ const isThere = (e: unknown) => crowdedOut(e) || /not the session that was expec
  * the keys that this page plays with outlast that start. */
 export async function join(without?: (contracts: Contracts, isAway: boolean) => string, name?: string) {
   const looking = $("notice").textContent;
-  let missed = 0;
+  let [missed, others] = [0, 0];
   for (let contracts: Contracts | undefined;;) {
     try {
       contracts = await (await fetch("/app.json", { cache: "no-store" })).json() as Contracts;
       startOver("/app.json", contracts.app, name === undefined ? undefined : () => {
-        saveKeys(name);
+        try {
+          saveKeys(name);
+        } catch (e) {
+          console.warn("This browser has no room to keep the keys:", e);
+        }
         location.reload();
       });
       // The page makes the player's keys right after this, and wouldn't get past that.
@@ -36,10 +41,13 @@ export async function join(without?: (contracts: Contracts, isAway: boolean) => 
     } catch (e) {
       console.warn(e);
       // A browser that keeps no key says nothing of the session. An app whose own server is gone too must not hide the way out.
-      if (contracts && !noKey(e, "start")) missed = isThere(e) ? 0 : missed + 1;
+      if (contracts && !noKey(e, "start")) {
+        if (isOther(e)) others++;
+        missed = isOther(e) || crowdedOut(e) ? 0 : missed + 1;
+      }
       let more: string | undefined;
       try {
-        more = contracts && without?.(contracts, missed >= TRIES);
+        more = contracts && without?.(contracts, missed >= TRIES || others >= OTHERS);
       } catch (e) {
         // It may need the key too, and must not end this.
         console.warn(e);

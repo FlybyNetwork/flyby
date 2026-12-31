@@ -1,15 +1,14 @@
 // The way home for a record while no session answers: a request on Stellar, and about an hour later `rollback`. Neither needs anything of a session.
 
-import { type ContractSigner, openHub, type StellarNetwork, type StellarSigner } from "@flyby/sdk";
+import { type ContractSigner, NoAnswer, openHub, type StellarNetwork, type StellarSigner } from "@flyby/sdk";
 import { Address, type contract, nativeToScVal, xdr } from "@stellar/stellar-sdk";
-import { hasKeys } from "./account.ts";
 import { sendAs } from "./agree.ts";
 import { $, buttons, whyNot } from "./buttons.ts";
 import { type Contracts, join } from "./join.ts";
 import { recordOf, standing } from "./lent.ts";
 import type { SignedIn } from "./signin.ts";
+import { isXlm } from "./trust.ts";
 import { noteSaved, saveWayOut } from "./wayout.ts";
-import { isSure } from "./why.ts";
 
 const LOOK_MS = 5000;
 /** So long a page whose session is back waits for a wallet that still asks. */
@@ -139,26 +138,27 @@ export interface Numbered {
 const ABREAST = 5;
 
 /** The records of whoever is signed in, one after the other: first one that can be taken back, then one that nobody asked for yet, then
- * the one that is ready first. Those that were lent are noted in the browser under `name`, as an hour is long and only their numbers tell what
- * became of them, until `forget`. */
+ * the one that is ready first. Those that were asked for are noted in the browser under `name`, as an hour is long and only their numbers tell
+ * what became of them. */
 export function lentBy(name: string, who: () => SignedIn | undefined, on: On, { count, end, rollback }: Numbered) {
   /** Those that are home. None of them is ever lent again. The first word on one may be from a server that is behind. */
   const [once, home] = [new Set<string>(), new Set<string>()];
   /** Those that were lent. */
-  const were = new Map<bigint, { operator: number; delegation: bigint }>();
-  let place = "";
+  const were = new Map<bigint, { operator: number; delegation: bigint; asked: boolean }>();
+  let place: string | undefined;
   function recall({ address }: SignedIn) {
-    if (place) return;
+    if (place !== undefined) return;
     place = `${name}-lent-${on.home}-${address}`;
     try {
-      for (const [id, operator, delegation] of JSON.parse(localStorage.getItem(place) ?? "[]") as [string, number, string][]) were.set(BigInt(id), { operator, delegation: BigInt(delegation) });
+      for (const [id, operator, delegation] of JSON.parse(localStorage.getItem(place) ?? "[]") as [string, number, string][]) were.set(BigInt(id), { operator, delegation: BigInt(delegation), asked: true });
     } catch (e) {
       console.warn("Could not read what was lent:", e);
     }
   }
   function note() {
+    if (!place) return;
     try {
-      localStorage.setItem(place, JSON.stringify([...were].map(([id, { operator, delegation }]) => [`${id}`, operator, `${delegation}`])));
+      localStorage.setItem(place, JSON.stringify([...were].filter(([, { asked }]) => asked).map(([id, { operator, delegation }]) => [`${id}`, operator, `${delegation}`])));
     } catch (e) {
       console.warn("This browser has no room to note what was lent:", e);
     }
@@ -170,9 +170,8 @@ export function lentBy(name: string, who: () => SignedIn | undefined, on: On, { 
   return {
     /** The sessions that have or had one. */
     get operators() { return [...were.values()].map(({ operator }) => operator); },
-    forget() {
-      if (place) localStorage.removeItem(place);
-    },
+    /** A look that comes after this notes nothing any more. */
+    stop() { place = ""; },
     async loan(): Promise<Lent> {
       const by = who(), found: (Lent & { operator: number; delegation: bigint; id: bigint })[] = [];
       if (by) recall(by);
@@ -185,8 +184,8 @@ export function lentBy(name: string, who: () => SignedIn | undefined, on: On, { 
           else (once.has(`${by!.address} ${id}`) ? home : once).add(`${by!.address} ${id}`);
         }));
       }
-      for (const { id, operator, delegation } of found) were.set(id, { operator, delegation });
-      if (found.length) note();
+      for (const { id, operator, delegation, asked } of found) were.set(id, { operator, delegation, asked });
+      if (found.some(({ asked }) => asked)) note();
       // Nobody waits for one that wasn't asked for yet. Of those the newest is always first, in whatever order they came.
       found.sort((a, b) => a.wait - b.wait || Number(b.id - a.id));
       const one = found.find(({ late }) => late) ?? found[0];
@@ -210,8 +209,8 @@ function moneyOf(taken: Taken[]) {
   return `${taken.length > 1 ? " You had several." : ""}${say(false, "The session ended it and pays out what's left.")}${say(true, "Its money comes once the session is back.")}${say(undefined, "Its money comes separately.")}`;
 }
 
-/** What "Your money" says of the file too. */
-const SECRET = "Keep the file to yourself: whoever has it can use your money here.";
+/** What's left of a record is kept for the address, so the file is of use too in a browser that had no keys of theirs, and gets new ones for it. */
+const SECRET = "The file is also for what's kept for your Stellar address. Keep it to yourself: whoever has it can use your money here.";
 
 /** Joins the session as `join` does, for a page whose player signs in. While it's away, they get home what they lent, and can save the file
  * that gets their money. `name` is what the app's keys start with. `network` comes with the session, or after the first
@@ -222,13 +221,15 @@ export function joinOrLeave({ name, who, records, idle, ended = () => {}, ...say
   let status: Contracts | undefined;
   let isKnown!: (network: StellarNetwork) => void;
   const network = new Promise<StellarNetwork>((done) => { isKnown = done; });
-  let isTold = false;
   /** One for each session that has money of theirs, by its operator. */
   const files = new Map<number, HTMLButtonElement>();
   function offer(operators: number[]) {
     for (const operator of operators) {
       if (files.has(operator)) continue;
-      const isOwn = operator === status!.operator, left = { status: { ...status!, operator } };
+      const { tokens, network, operator: own } = status!, isOwn = operator === own;
+      // Each session has dollars of its own.
+      const known = isOwn ? tokens : tokens.filter(({ stellar }) => isXlm(network, stellar));
+      const left = { status: { ...status!, operator, tokens: known }, ...(known.length < tokens.length && { partial: true as const }) };
       const file = Object.assign(document.createElement("button"), { type: "button", textContent: isOwn ? "Save the file for your money" : `Save the file of session ${operator}`, onclick: () => {
         saveWayOut(left, name, isOwn ? "" : `-${operator}`);
         noteSaved(left, name);
@@ -243,25 +244,23 @@ export function joinOrLeave({ name, who, records, idle, ended = () => {}, ...say
     isKnown(on.network);
     const lent = (loan ??= lentBy(name, who, on, records(on)));
     const ends = (call: (of: Lent) => Promise<void>) => (of: Lent) => call(of).then(() => ended(on), (e) => {
-      if (!isSure(e)) ended(on);
+      // Any other error means that nothing changed.
+      if (e instanceof NoAnswer) ended(on);
       throw e;
     });
     out ??= waysOut({ ...lent, ask: ends(lent.ask), takeBack: ends(lent.takeBack) }, {
       ...says, signs: ". Confirm it in your wallet or with your passkey. If your wallet shows nothing, reload this page.",
-      after(taken) {
-        isTold = true;
-        return `${moneyOf(taken)} If it never comes, see "What you have to trust" below.`;
-      },
+      after: (taken) => `${moneyOf(taken)} If it never comes, see "What you have to trust" below.`,
       draw: (free) => { for (const id of [says.ask, says.take]) $(id).hidden = !free.includes(id); },
     });
-    const text = out.tell(isAway), by = isAway ? who() : undefined;
-    // Only a browser that this account has played in has its keys.
-    const hasMoney = !!by && hasKeys(name, by.address);
-    offer(hasMoney ? [on.operator, ...lent.operators] : []);
-    return [text || idle(isAway), hasMoney ? SECRET : ""].filter(Boolean).join(" ");
+    const text = out.tell(isAway), isIn = isAway && !!who();
+    offer(isIn ? [on.operator, ...lent.operators] : []);
+    return [text || idle(isAway), isIn ? SECRET : ""].filter(Boolean).join(" ");
   }, name).then(async (there) => {
     for (const file of files.values()) file.remove();
-    if (isTold) loan?.forget();
+    // The session does the rest. What was noted, also at an earlier visit, would be old news the next time that it's away.
+    loan?.stop();
+    for (const place of Object.keys(localStorage)) if (place.startsWith(`${name}-lent-`)) localStorage.removeItem(place);
     await out?.end(WALLET_MS);
     return there;
   });
