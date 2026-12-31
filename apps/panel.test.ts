@@ -16,7 +16,7 @@ import { know, refuse, type Who } from "./who.ts";
 const { TOKEN } = sdk;
 const [me, friend, other] = [1, 2, 3].map(() => Keypair.random().publicKey()) as [string, string, string];
 /** Stellar: whether it answers, what the player has there, what the hub has paid, and what it says of other accounts. */
-const fresh = () => ({ isDown: false as boolean | "but for locks and memos", lacks: "", there: 70n * TOKEN, paid: 0n, has: true, room: 1000n * TOKEN as bigint | undefined, memo: false, canLeave: false, due: 0n, dues: {} as Record<string, bigint>, asked: [] as string[], ready: undefined as undefined | (() => Promise<void>) });
+const fresh = () => ({ isDown: false as boolean | "but for locks and memos", lacks: "", there: 70n * TOKEN, paid: 0n, has: true, isFrozen: false, room: 1000n * TOKEN as bigint | "frozen" | undefined, memo: false, canLeave: false, due: 0n, dues: {} as Record<string, bigint>, asked: [] as string[], ready: undefined as undefined | (() => Promise<void>) });
 let stellar = fresh();
 const answer = <T>(give: () => T) => async () => {
   if (stellar.isDown) throw new Error("429");
@@ -31,14 +31,15 @@ mock.module("@flyby/sdk", { namedExports: { ...sdk, lasting: async () => {}, nee
 const XLM = Asset.native().contractId("Test");
 /** What asks of the account that signed in is the real one, over a Stellar that may not answer. */
 const real = await import("./trust.ts");
+const { FROZEN } = await import("./why.ts");
 mock.module("./trust.ts", { namedExports: {
-  isXlm: real.isXlm, inTime: real.inTime, NEEDED_MS: real.NEEDED_MS, CONFIRM: real.CONFIRM, tied: real.tied, heldThere: answer(() => stellar.there), roomFor: answer(() => stellar.room),
+  isXlm: real.isXlm, inTime: real.inTime, NEEDED_MS: real.NEEDED_MS, CONFIRM: real.CONFIRM, tied: real.tied, checkFrozen: async () => { if (stellar.isFrozen) throw new Told(FROZEN); }, heldThere: answer(() => stellar.there), roomFor: (_net: unknown, to: string, token: string) => answer(() => stellar.asked.push(token) && (to === stellar.lacks ? undefined : stellar.room))(),
   payable: async (...how: Parameters<typeof real.payable>) => {
     stellar.asked.push(how[2]);
     await (stellar.ready ? stellar.ready() : real.payable(...how));
     return how[1].how === "wallet" && !real.isXlm(how[0], how[2]) ? answer(() => stellar.room)().catch(() => undefined) : undefined;
   },
-  isTrusting: (_net: unknown, to: string, token: string, sum: bigint) => answer(() => stellar.asked.push(token) && to !== stellar.lacks && (token === XLM ? stellar.has : stellar.room !== undefined && stellar.room >= sum))(),
+  isTrusting: (_net: unknown, to: string, token: string, sum: bigint) => answer(() => stellar.asked.push(token) && to !== stellar.lacks && (token === XLM ? stellar.has : typeof stellar.room === "bigint" && stellar.room >= sum))(),
   entryOf: answer(() => (stellar.has ? { balance: stellar.there, numSubEntries: 0, thresholds: { toBytes: () => [1, 0, 0, 0] }, signers: [], ext: { type: "v0" } } : undefined)),
 } });
 const { notRefused, onlyTheirs } = await import("./passkey.ts");
@@ -677,6 +678,19 @@ test("a passkey's account is made ready again while they type how much to add, o
   assert.equal(page.status(), "They said no");
 });
 
+test("a coin that its issuer has frozen isn't asked for, and the panel says who can change that", async () => {
+  let signed = 0;
+  const page = await open({ who: { address: me, how: "wallet", signer: async () => ({ address: me, signTransaction: async () => void signed++ }) }, coins: ["TESTUSD"] });
+  page.money.close();
+  await page.money.open("Add money");
+  await turns();
+  stellar.isFrozen = true;
+  page.type("money-amount", "1");
+  await go(page);
+  assert.match(page.status(), /^The issuer of this coin has frozen it in your account/);
+  assert.equal(signed, 0);
+});
+
 test("closing the panel stops a withdrawal also while an earlier one is looked up", async (t) => {
   const page = await open();
   let look = () => {};
@@ -847,16 +861,42 @@ test("what an account can't take yet is said to wait, with a way to let it in", 
   const WAITS = "is waiting, as your account on Stellar can't take it yet.";
   assert.equal(page.status(), `$50.00 ${WAITS}`);
   assert.ok(!says(/on its way/));
-  stellar.ready = async () => { asked++; throw new WalletError("no"); };
+  // The $50 has left, so whatever goes wrong now, nothing says that it hasn't.
+  for (const [e, says] of [
+    [new WalletError("no"), "You didn't approve it."],
+    [new Error("503"), "That didn't go through. Try again."],
+    [new Error("The transaction did not land in time"), "Stellar is busy and didn't take it in time. Try again."],
+    [new Error("The wallet did not sign this transaction for G on this network"), "Your wallet signed for another account or network. Set it to testnet and the account you logged in with."],
+    [new Error("Too many requests"), "Too many calls from your network. Wait a few seconds and try again."],
+    [new Told(FROZEN), FROZEN],
+  ] as const) {
+    stellar.ready = async () => { asked++; throw e; };
+    await press("Let my account take it");
+    await turns();
+    assert.equal(page.status(), says);
+  }
+  Object.defineProperty(navigator, "onLine", { value: false, configurable: true });
+  stellar.ready = async () => { asked++; throw new Error("fetch failed"); };
   await press("Let my account take it");
   await turns();
-  assert.deepEqual([asked, page.status()], [1, "You didn't approve it, so nothing was sent."]);
+  assert.equal(page.status(), "You're offline. Connect and try again.");
+  Reflect.deleteProperty(navigator, "onLine");
+  assert.equal(asked, 7);
   assert.ok(says(/^.*\$50\.00 is waiting, as your account on Stellar can't take it yet\. .*$/));
   // They approved it, and whoever issues the coin hasn't let the account have it.
   stellar.ready = async () => {};
   await press("Let my account take it");
   await turns();
   assert.match(page.status(), /^Stellar doesn't show yet that your account can take it\. If that stays so, whoever issues this coin has to allow your account first\.$/);
+  // Nothing they could approve ends a freeze.
+  stellar.room = "frozen";
+  stellar.asked.length = 0;
+  await later();
+  assert.equal(stellar.asked.length, 1, "Stellar is asked once for all of it");
+  assert.ok(says(/\$50\.00 is waiting for your account, as the issuer of this coin has frozen it there or doesn't let that account hold it\. Only the issuer can change that\./));
+  assert.ok(!says(/Let my account take it/));
+  stellar.room = undefined;
+  await later();
   stellar.ready = async () => { stellar.room = 1000n * TOKEN; };
   await press("Let my account take it");
   await turns();

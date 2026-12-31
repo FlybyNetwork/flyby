@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Account, Asset, contract, hash, Keypair, nativeToScVal, rpc, SorobanDataBuilder, StrKey, type Transaction, xdr } from "@stellar/stellar-sdk";
-import { dueTo, leave, leaveMessage, NETWORKS, NotOnePasskeys, passkeyOf, putSecret, standIn } from "@flyby/sdk";
+import { Account, Asset, contract, hash, Keypair, nativeToScVal, rpc, scValToNative, SorobanDataBuilder, StrKey, type Transaction, xdr } from "@stellar/stellar-sdk";
+import { checkTransfer, dueTo, leave, leaveMessage, NETWORKS, NotOnePasskeys, passkeyOf, putSecret, standIn } from "@flyby/sdk";
 
 test("a player signs what the hub checks", () => {
   // The hub's own test has the same value.
@@ -150,7 +150,9 @@ test("a missing trustline, or too little to open the account, is told with the f
   const [hub, dollars] = [1, 2].map((n) => StrKey.encodeContract(new Uint8Array(32).fill(n))) as [string, string], network = NETWORKS.testnet;
   const xlm = Asset.native().contractId(network.passphrase), to = Keypair.random().publicKey(), payer = Keypair.random(), seed = new Uint8Array(32).fill(7);
   const session = { network, hub, operator: 1, tokens: [dollars, xlm] }, sent: string[] = [];
-  let [due, isOpen, isTrusted, isDown, closed] = [50n, true, false, false, false];
+  let [due, isOpen, isTrusted, isFrozen, isDown, closed] = [50n, true, false, false, false, false];
+  /** What the token refuses to be paid out with, and what it says of the hub. */
+  let refusal = 0, ofHub: { isFree: boolean; has: bigint } | "silent" | undefined = { isFree: true, has: 10n ** 9n };
   /** What becomes of a press to close it: `lost` if somebody else was first. */
   let close = "";
   const refuses = (code: number) => ({ options: { contractId: hub }, simulation: { error: `HostError: Error(Contract, #${code})`, events: [{ event: {
@@ -159,10 +161,15 @@ test("a missing trustline, or too little to open the account, is told with the f
   t.mock.method(rpc.Server.prototype, "getLatestLedger", async () => ({ sequence: ledger }));
   t.mock.method(rpc.Server.prototype, "getLedgerEntries", async (key: { type: string }) => ({ entries: isOpen && key.type === "account"
     ? [{ val: { type: "account", account: { thresholds: { toBytes: () => [1, 0, 0, 0] }, signers: [] } } }] : [] }));
-  t.mock.method(contract.AssembledTransaction, "build", async ({ method, contractId }: { method: string; contractId: string }) => {
-    if (method === "balance") {
+  t.mock.method(contract.AssembledTransaction, "build", async ({ method, contractId, args }: { method: string; contractId: string; args?: xdr.ScVal[] }) => {
+    if (["authorized", "balance"].includes(method) && scValToNative(args![0]!) === hub) {
+      if (!ofHub) throw new Error("503");
+      if (ofHub === "silent") return new Promise(() => {});
+      return { result: method === "balance" ? ofHub.has : ofHub.isFree };
+    }
+    if (method === "authorized") {
       if (isDown) throw new Error("503");
-      return isTrusted ? { simulation: {} } : refuses(13);
+      return isTrusted ? { simulation: {}, result: !isFrozen } : refuses(13);
     }
     if (method === "standing") return { simulation: {}, result: { closed, close_from: closed ? null : sent.length ? 20 : null } };
     if (method === "account") return { result: { deposited: due, result: 0n, paid: 0n } };
@@ -170,14 +177,14 @@ test("a missing trustline, or too little to open the account, is told with the f
       closed = close === "lost";
       return { options: { contractId }, result: { unwrap: () => { throw new Error("TooEarly"); } } };
     }
-    if (method === "leave" && !isTrusted) return refuses(10);
+    if (/^leave/.test(method) && refusal) return refuses(refusal);
     return { result: { unwrap: () => due }, signAndSend: async () => (sent.push(method), { result: { unwrap: () => (method === "request_closing" ? 20 : due) } }) };
   });
   // The second look at a trustline comes after five seconds.
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const go = async () => {
+  const go = async (own: Uint8Array | null = seed) => {
     let isDone = false;
-    const left = leave(session, { seed, to, payer }).finally(() => (isDone = true));
+    const left = leave(session, { seed: own ?? undefined, to, payer }).finally(() => (isDone = true));
     left.catch(() => {});
     while (!isDone) {
       await new Promise((done) => setImmediate(done));
@@ -185,16 +192,23 @@ test("a missing trustline, or too little to open the account, is told with the f
     }
     return left;
   };
-  const none = "The account has no trustline for it yet, and can't be paid without one";
-  assert.deepEqual(await go(), { waitFor: { ledger: 20, seconds: 50 }, paid: [], failed: [{ token: dollars, why: none }] });
+  const none = { token: dollars, kind: "missing", why: "The account has no trustline for it yet, and can't be paid without one" };
+  // The player's own, and then what the hub holds for the account itself.
+  const both = (one: typeof none) => [one, { ...one, why: `${one.why}. What the hub holds for it waits there until then` }];
+  assert.deepEqual(await go(), { waitFor: { ledger: 20, seconds: 50 }, paid: [], failed: both(none) });
   assert.deepEqual(sent, ["request_closing"]);
   isOpen = false;
-  assert.deepEqual((await go()).failed, [{ token: dollars, why: none }, { token: xlm, why: "There is no account yet, and it takes 1 XLM or more to open it" }]);
+  assert.deepEqual((await go()).failed, [none, { token: xlm, kind: "reserve", why: "There is no account yet, and it takes 1 XLM or more to open it" }].flatMap(both));
   due = 10_000_000n;
-  assert.deepEqual((await go()).failed, [{ token: dollars, why: none }], "that opens it");
+  assert.deepEqual((await go()).failed, both(none), "that opens it");
   isDown = true;
   assert.deepEqual((await go()).failed, [], "Stellar doesn't say");
-  [isDown, isOpen, isTrusted] = [false, true, true];
+  [isDown, isOpen, isTrusted, isFrozen] = [false, true, true, true];
+  const frozen = both({ token: dollars, kind: "frozen", why: "The issuer has frozen it in that account or hasn't allowed the account yet, and it can't be paid until the issuer changes that" });
+  assert.deepEqual((await go()).failed, frozen);
+  // What only this account can have waits for it.
+  assert.deepEqual((await go(null)).failed, [frozen[1]]);
+  isFrozen = false;
   assert.deepEqual((await go()).failed, []);
 
   // Closed by somebody else at the same moment, it pays all the same. One that isn't closed doesn't.
@@ -202,7 +216,26 @@ test("a missing trustline, or too little to open the account, is told with the f
   await assert.rejects(go(), /TooEarly/);
   close = "lost";
   assert.deepEqual((await go()).failed, []);
-  // Stellar's token calls a trustline that is full a balance outside its limits.
-  isTrusted = false;
-  assert.equal((await go()).failed[0]!.why, "The token refused: the account's trustline has no room for it");
+  // Stellar's token has one error for a trustline that is full and a hub that is short, and one for either being frozen.
+  const whole = { isFree: true, has: due }, asked = async (code: number, of: typeof ofHub) => {
+    [refusal, ofHub] = [code, of];
+    return (await go()).failed.filter(({ token }) => token === dollars);
+  };
+  // What the hub holds for the account itself, and then the player's own.
+  const says = (why: string, kind?: string) => [kind ? `${why}. What the hub holds for it waits there until then` : why, why].map((why) => ({ token: dollars, why, ...(kind && { kind }) }));
+  assert.deepEqual(await asked(10, whole), says("The token refused: the account's trustline has no room for it", "full"));
+  assert.deepEqual(await asked(11, whole), says("The issuer has frozen it in that account or hasn't allowed the account yet, and it can't be paid until the issuer changes that", "frozen"));
+  assert.deepEqual(await asked(13, whole), says("The token refused: the account has no trustline for it", "missing"));
+  assert.deepEqual(await asked(10, { ...whole, has: due - 1n }), says("The token refused: the hub has too little of it"));
+  assert.deepEqual(await asked(11, { ...whole, isFree: false }), says("The token refused: the hub may not use it"));
+  for (const [code, of] of [[10, undefined], [11, undefined], [11, "silent"]] as const) assert.deepEqual(await asked(code, of), says("The token refused: Stellar doesn't say whether that is the account's fault or the hub's"));
+
+  // A deposit takes from the account, so the hub can only be frozen.
+  const deposit = async (code: number, of: typeof ofHub) => {
+    ofHub = of;
+    return checkTransfer(network, refuses(code) as never, dollars).then(() => "", (e: Error & { kind?: string }) => [e.message, e.kind]);
+  };
+  assert.deepEqual(await deposit(10, { isFree: true, has: 0n }), ["The token refused: the balance is too low", undefined]);
+  assert.deepEqual(await deposit(11, { isFree: true, has: 0n }), ["The token refused: the account may not use it", "frozen"]);
+  assert.deepEqual(await deposit(11, { isFree: false, has: 0n }), ["The token refused: the hub may not use it", undefined]);
 });

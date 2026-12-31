@@ -898,7 +898,7 @@ async function waiting(t: TestContext, look: () => Promise<bigint>) {
   return { ended: () => ended, async pass(ms: number) { t.mock.timers.tick(ms); await turns(); } };
 }
 
-/** Cashes test dollars out while the trustline lookup gives `says`: the error's number, or 0. The memo lookup always answers.
+/** Cashes test dollars out while the trustline lookup gives `says`: the error's number, 0, or `FROZEN`. The memo lookup always answers.
  * `ended` is "sent", or why not. */
 async function cashOut(t: TestContext, says: () => Promise<number>, { to = Keypair.random().publicKey(), token = StrKey.encodeContract(new Uint8Array(32).fill(2)), memo = 0, ledger = async () => ({ entries: Array(memo) }), options = {} as { check?: boolean } } = {}) {
   t.mock.restoreAll();
@@ -911,8 +911,8 @@ async function cashOut(t: TestContext, says: () => Promise<number>, { to = Keypa
     seen.asked++;
     const code = await says();
     const all = { _parsed: true, id: "1", latestLedger: 1, events: [] };
-    return code ? { ...all, error: `HostError: Error(Contract, #${code})` } : {
-      ...all, minResourceFee: "1", transactionData: new SorobanDataBuilder(), result: { auth: [], retval: nativeToScVal(0n, { type: "i128" }) },
+    return code > 0 ? { ...all, error: `HostError: Error(Contract, #${code})` } : {
+      ...all, minResourceFee: "1", transactionData: new SorobanDataBuilder(), result: { auth: [], retval: nativeToScVal(code !== FROZEN) },
     };
   });
   t.mock.timers.enable({ apis: ["setTimeout"] });
@@ -944,7 +944,7 @@ test("a cash-out is not sent while Stellar doesn't say whether the address needs
   assert.match(other.seen.ended, /^not taken: Stellar doesn't say whether this address can be paid, so nothing was sent/);
 });
 
-const NO_TRUSTLINE = 13;
+const NO_TRUSTLINE = 13, FROZEN = -1;
 const silent = () => new Promise<never>(() => {});
 const offline = async () => { throw new Error("offline"); };
 
@@ -953,6 +953,18 @@ test("a cash-out to an account without a trustline is not sent, and says what to
   assert.equal(seen.ended, "", "it looks again first");
   await pass(5000);
   assert.match(seen.ended, /^not taken: G\w+ has no trustline for TESTUSD, so nothing was sent. Its owner has to add one .* `check: false`/);
+});
+
+test("a cash-out to an account whose trustline is frozen is not sent, and says who can change that, unless it isn't by the second look", async (t) => {
+  const { seen, pass } = await cashOut(t, async () => FROZEN);
+  assert.equal(seen.ended, "");
+  await pass(5000);
+  assert.match(seen.ended, /^not taken: G\w+ has a frozen trustline for TESTUSD, so nothing was sent. .* only the issuer can change that. With `check: false`/);
+  let code = FROZEN;
+  const freed = await cashOut(t, async () => code);
+  code = 0;
+  await freed.pass(5000);
+  assert.equal(freed.seen.ended, "sent");
 });
 
 test("a trustline that one server of Stellar's shows late does not stop a cash-out", async (t) => {

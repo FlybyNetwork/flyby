@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import * as sdk from "@flyby/sdk";
-import { Address, Asset, hash, Keypair, StrKey, xdr } from "@stellar/stellar-sdk";
+import { Address, Asset, contract as stellar, hash, Keypair, StrKey, xdr } from "@stellar/stellar-sdk";
 import { device, text } from "../../apps/pretend.passkey.ts";
 
 test("money goes only to an account that can send it on, and to a passkey's only once that passkey has signed for it here", async (t) => {
@@ -232,12 +232,50 @@ test("money goes only to an account that can send it on, and to a passkey's only
   await press();
   assert.match(says.textContent, /^The operator has until about .* to answer\. Come back then with the same file\. For now only a part of your money could go there\. That account is locked: no key can move money out of it any more\. Use another address\.$/);
   // What the account can't take yet can still be put right.
-  fails = [{ token: hub, why: "The account has no trustline for it yet, and can't be paid without one" }];
+  fails = [{ token: hub, kind: "missing", why: "" }];
   await press();
   assert.match(says.textContent, /^The operator has until about .* with the same file\. As your account is now, your token C\w{3}…\w{4} couldn't go there\. Your account can't hold it yet\. Add a trustline for it in your wallet, then come back\.$/);
   left.pop();
+  fails = [{ token: hub, kind: "frozen", why: "" }];
+  await press();
+  assert.match(says.textContent, /^The operator has until about .* with the same file\. As your account is now, your token C\w{3}…\w{4} couldn't go there\. The issuer of this coin has frozen it in your account on Stellar, .* Your own money can go to another account of yours\.$/);
+  assert.doesNotMatch(says.textContent, /connection|only a part/);
+  left.pop();
   isSilent = true;
-  fails = [{ token: hub, why: "The token refused: the account's trustline has no room for it" }];
+  // Closed, it is the token that refuses, and this is how the SDK reads that.
+  const holder = StrKey.encodeContract(new Uint8Array(32).fill(9));
+  let canHub = true;
+  t.mock.method(stellar.AssembledTransaction, "build", async ({ method }: { method: string }) => ({ result: method === "balance" ? 10n ** 9n : canHub }));
+  const refused = async (code: number): Promise<sdk.Leaving["failed"]> => {
+    const by = { event: { contractId: Buffer.from(StrKey.decodeContract(hub)).toString("hex"), body: { v0: { topics: [xdr.ScVal.scvSymbol("error")] } } } };
+    const tx = { options: { contractId: holder }, simulation: { error: `HostError: Error(Contract, #${code})`, events: [by] } };
+    const e = await sdk.checkTransfer(sdk.NETWORKS.testnet, tx as never, hub, 1n).then(() => assert.fail(), (e: Error & { kind?: sdk.Trouble }) => e);
+    return [{ token: hub, why: e.message, kind: e.kind }];
+  };
+  for (const [code, means, can] of [[11, /frozen it in your account.* Your own money can go to another account of yours\.$/, true], [13, /Add a trustline for it/, true], [14, /send at least 1 XLM/, true],
+    [11, /The hub on Stellar can't move this coin now: .* Another account doesn't change that\. Try again later\.$/, false]] as const) {
+    canHub = can;
+    fails = await refused(code);
+    kept[person] = 30_000_000n;
+    await enter(person);
+    await press();
+    assert.match(says.textContent, /hasn't arrived\./);
+    assert.match(says.textContent, means);
+    assert.doesNotMatch(says.textContent, /connection|nothing was sent/);
+    assert.equal(/in your account/.test(says.textContent), can && code === 11);
+    left.pop();
+  }
+  // What only that account can have can't go to another.
+  fails = [{ token: hub, kind: "frozen", why: "The token refused: the account may not use it. What the hub holds for it waits there until then" }];
+  kept[person] = 30_000_000n;
+  await enter(person);
+  await press();
+  assert.match(says.textContent, /Only the issuer can change that\. What an app's contract kept for it waits in the hub until then\.$/);
+  left.pop();
+  canHub = true;
+  fails = await refused(10);
+  kept[person] = 30_000_000n;
+  await enter(person);
   await press();
   assert.match(says.textContent, /Your token C\w{3}…\w{4} hasn't arrived\. Your account has a limit for it that is too low\. Raise the limit in your wallet, then come back\.$/);
   left.pop();
@@ -303,13 +341,12 @@ test("money goes only to an account that can send it on, and to a passkey's only
   lost = "That address needs a memo, as an exchange's does, which this cannot carry. What the hub holds for it waits there until its entry config.memo_required is taken away";
   await press();
   assert.match(says.textContent, /So nothing was sent\. .* waits in the hub .* config\.memo_required away, then come back\./);
+  lost = "";
   // And an account that isn't open, with too little to open it.
-  for (const [why, word] of [["The token refused: there is no account yet, and it takes 1 XLM or more to open it", "Check it, or send at least 1 XLM, which opens it."],
-    ["The token refused: there is no account yet, and it takes 1 XLM or more to open it. What the hub holds for it waits there until then", "Check it, or send at least 1 XLM, which opens it. What an app's contract kept for it waits in the hub until then."]]) {
-    lost = why!;
-    await press();
-    assert.equal(says.textContent, `There's no account at that address yet. ${word}`);
-  }
+  fails = [{ token: hub, kind: "reserve", why: "The token refused: there is no account yet, and it takes 1 XLM or more to open it. What the hub holds for it waits there until then" }];
+  await press();
+  assert.match(says.textContent, /There's no account at that address yet\. Check it, or send at least 1 XLM, which opens it\. What an app's contract kept for it waits in the hub until then\.$/);
+  fails = [];
   left.length = 3;
   await enter(hub);
   go.disabled = false;

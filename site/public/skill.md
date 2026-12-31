@@ -256,8 +256,9 @@ of your Stellar contract that bring it home, `close` (asks for the release) and 
   `request_ledger` for a number that many share. Set a time limit with `take_back`.
   [More](https://flyby.network/docs/random/sealed/)
 - Prices: `quote` and `range`, for BTC/USD and XLM/USD
-- Tokens: `exit` to cash out. Without a trustline for the token, or with less than 1 XLM for an account that doesn't exist, the
-  payment waits until the account can take it. The client's `withdraw` checks for the trustline first, but not for the 1 XLM.
+- Tokens: `exit` to cash out. Without a trustline for the token, with one that its issuer has frozen, or with less than 1 XLM for an
+  account that doesn't exist, the payment waits until the account can take it. The client's `withdraw` checks for a missing or
+  frozen trustline first, but not for the 1 XLM.
 
 ## Client
 

@@ -33,6 +33,9 @@ test("whatever Stellar or its faucet did, it is said in words with something to 
     [new Error("Transaction failed! Cannot parse result."), /failed, so nothing changed\. Try again/],
     [new Error("The token refused: the balance is too low"), /too little for that. Try a smaller amount/],
     [new Error("The token refused: the account has no trustline for it"), /approve it in your wallet/],
+    [new Error("The token refused: the hub may not use it"), /^The hub on Stellar can't move this coin now: .* Try again later\.$/],
+    [new Error("The token refused: the account may not use it"), /frozen it .* Only the issuer can change that\. Nothing was sent\.$/],
+    [new NotTaken("GABC has a frozen trustline for TESTUSD, so nothing was sent"), /frozen it .* Only the issuer can change that\. Nothing was sent\.$/],
     [new NotTaken("Stellar doesn't say whether this address can be paid, so nothing was sent. Try again in a moment"), /Stellar didn't answer.*Nothing was sent. Try again/],
     // Of dollars as well as of XLM.
     [new Error("The hub refused: OverCap"), /^The session holds as much of this token as it may, so it can't take more/],

@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { before, test } from "node:test";
 import { Address, Asset, AuthClawbackEnabledFlag, AuthRevocableFlag, contract, Contract, Keypair, Operation, TransactionBuilder, type xdr } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
-import { clientOptions, friendbot, lacksTrustline, needsMemo, NETWORKS, openHub, openRpc, randomKeyOf, refill, sendOnce, signCall, signFor, type StellarSigner, uploadCode as upload } from "@flyby/sdk";
+import { checkTransfer, clientOptions, friendbot, lacksTrustline, needsMemo, NETWORKS, openHub, openRpc, randomKeyOf, refill, sendOnce, signCall, signFor, type StellarSigner, trustlineTrouble, uploadCode as upload } from "@flyby/sdk";
 import { Client as Counter } from "@flyby/sdk/bindings/stellar/counter/index.js";
 import { asOwner } from "../src/operator.ts";
 import { checkVersion, deployHub } from "../src/session.ts";
@@ -198,6 +198,7 @@ test("an account that takes no more of a token is told from a hub that has too l
   await Promise.all([full, frozen, fine].map((k) => send(k, Operation.changeTrust({ asset, ...(k === full && { limit: "0.0000005" }) }))));
   const coin: any = await contract.Client.from({ ...clientOptions(net, issuer), contractId: token });
   await (await coin.set_authorized({ id: frozen.publicKey(), authorize: false })).signAndSend();
+  assert.deepEqual(await Promise.all([full, frozen, fine, Keypair.random()].map((k) => trustlineTrouble(net, token, k.publicKey()))), [undefined, "frozen", undefined, "missing"]);
   (await (await hub.set_cap({ operator, token, cap: 1000n })).signAndSend()).result.unwrap();
   const deposit = { from: issuer.publicKey(), operator, token, player: randomBytes(32), amount: 100n };
   (await (await hub.deposit(deposit, clientOptions(net, issuer))).signAndSend()).result.unwrap();
@@ -218,6 +219,8 @@ test("an account that takes no more of a token is told from a hub that has too l
   await (await coin.mint({ to: from, amount: 95n })).signAndSend();
   await (await coin.set_authorized({ id: from, authorize: false })).signAndSend();
   assert.deepEqual([await why(fine), await why(frozen)], [11, 11], "the hub itself is frozen");
+  const more = async (key: Keypair) => checkTransfer(net, await hub.deposit({ ...deposit, from: key.publicKey(), amount: 1n }, clientOptions(net, key)), token).then(() => "fine", (e) => e.message);
+  assert.equal(await more(issuer), "The token refused: the hub may not use it");
   await (await coin.set_authorized({ id: from, authorize: true })).signAndSend();
   assert.equal(await why(fine), "paid");
 });

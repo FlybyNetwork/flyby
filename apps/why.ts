@@ -10,6 +10,8 @@ export const isSure = (e: unknown) => e instanceof NotTaken || refusal(e);
 const CROWDED = "Too many calls from your network, so nothing was sent. Wait a few seconds and try again.";
 /** Of an account that XLM is sent to. */
 export const TOO_SMALL = "There's no account at that address yet. Check it, or send at least 1 XLM, which opens it.";
+/** Of a trustline. Nobody but the issuer can end it, so there is nothing to approve. */
+export const FROZEN = "The issuer of this coin has frozen it in your account on Stellar, or doesn't let your account hold it. Only the issuer can change that.";
 const ALONE = "You didn't approve it, so nothing was sent.";
 /** What the session, Stellar or a wallet may say, and what that means for whoever pressed. */
 const MEANS: [said: RegExp, means: string][] = [
@@ -34,8 +36,13 @@ const MEANS: [said: RegExp, means: string][] = [
   [/Transaction failed!|refused the transaction/, "Stellar took it, but it failed, so nothing changed. Try again."],
   [/cannot say whether/, "We don't know yet whether it went through. Look at what you have before you try again."],
   [/balance is too low/, "Your account on Stellar has too little for that. Try a smaller amount."],
+  [/has a frozen trustline|the account may not use it/, `${FROZEN} Nothing was sent.`],
+  [/the hub (may not use it|has too little of it)/, "The hub on Stellar can't move this coin now: its issuer has frozen it there, or the hub has too little of it. Another account doesn't change that. Try again later."],
   [/no trustline/, "Your account on Stellar can't hold this token yet. Try again, and approve it in your wallet."],
 ];
+
+/** The same beside something that did go out, or was asked for. */
+export const forRest = (text: string) => text.replace(/, (?:so|and) nothing (?:was|is) sent(?: to it)?\./, ".").replace(/ Nothing was sent\./, "");
 
 const isReplaced = (e: unknown) => !refusal(e) && /Another session/.test(String(e));
 /** What to say of a call without an answer, where a page has words of its own for it. After the session was replaced, what it did never shows. */

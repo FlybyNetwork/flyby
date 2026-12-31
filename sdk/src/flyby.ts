@@ -7,7 +7,7 @@ import { blocksIn, type Client, connect, FaucetEmpty, gas, isCrowded, NoAnswer, 
 import { type MessageSigner, signKey } from "./keys.ts";
 import { ANSWER_MS, type Reach, reachOf } from "./reach.ts";
 import {
-  addressOf, checkAllowed, checkHub, checkPayee, clientOptions, type ContractSigner, fromEngine, isCall, isLocked, type Kept, lacksTrustline, lateBy, needsMemo, openHub, openRpc, sendSurely, signFor, type StellarNetwork,
+  addressOf, checkAllowed, checkPayee, checkTransfer, clientOptions, type ContractSigner, fromEngine, isCall, isLocked, type Kept, lateBy, needsMemo, openHub, openRpc, sendSurely, signFor, trustlineTrouble, type StellarNetwork,
   type StellarSigner, toEngine,
 } from "./stellar.ts";
 
@@ -429,7 +429,7 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
         await takes();
         const timeoutInSeconds = seconds + (await lateBy(openRpc(network)));
         const tx = await hub.deposit(args, { ...clientOptions(network, payer), timeoutInSeconds });
-        checkHub(tx);
+        await checkTransfer(network, tx, token);
         checkAllowed(tx, token, args.from, status.hub, amount);
         return signFor(tx, from);
       };
@@ -443,8 +443,9 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
     },
 
     /** Sends a player's tokens back out to any Stellar account that can receive them. One that needs a memo, such as an exchange's, is refused, and
-     * one that no key can move money out of. Throws `NotTaken` if the account has no trustline for the token, unless `status.tokens` does
-     * not have that token. With `check: false` that is not looked up, and the tokens wait until it has one. Less than 1 XLM to an account that
+     * one that no key can move money out of. Throws `NotTaken` if the account has no trustline for the token, or one that its issuer has
+     * frozen, unless `status.tokens` does not have that token. With `check: false` that is not looked up, and the tokens wait until it has a
+     * good one. Less than 1 XLM to an account that
      * does not exist waits too, until it exists or this player is owed 1 XLM there. An address that starts with C is not looked at: only pay one
      * whose contract can send the money on, as many can't. For a passkey's account ask `passkeyOf` first. */
     async withdraw(wallet: Wallet, token: ContractAddress, to: string, amount: bigint, { check = true } = {}) {
@@ -452,7 +453,7 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
       if (to === status.hub) throw new Error("The hub cannot give back what is cashed out to it");
       if (status.tokens.some(({ stellar }) => stellar === to)) throw new Error("A token's own contract cannot give back what is sent to it");
       const known = check && status.tokens.find((t) => t.engine === toBase58(token));
-      const lacks = known && lacksTrustline(status.network, known.stellar, to);
+      const trouble = known && trustlineTrouble(status.network, known.stellar, to);
       const looks = (tries: number): Promise<[hasMemo: boolean, isStuck: boolean]> => Promise.all([needsMemo(status.network, to), isLocked(status.network, to)]).catch(async (cause) => {
         if (tries === 1) throw new NotTaken("Stellar doesn't say whether this address can be paid, so nothing was sent. Try again in a moment", { cause });
         await new Promise((done) => setTimeout(done, 1000));
@@ -463,8 +464,10 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
         throw new Error("This address needs a memo, which a cash-out cannot carry. Use a wallet of your own instead of an exchange's address");
       }
       if (isStuck) throw new Error("This account is locked: no key can move money out of it any more. Use another one");
-      if (known && await lacks) {
-        throw new NotTaken(`${to} has no trustline for ${known.symbol}, so nothing was sent. Its owner has to add one on Stellar first. With \`check: false\` the tokens are sent now and wait for it`);
+      const why = known && await trouble;
+      if (why) {
+        const [lacks, needs] = why === "missing" ? ["has no trustline for", "Its owner has to add one on Stellar first"] : ["has a frozen trustline for", "The issuer has frozen it or hasn't allowed that account yet, and only the issuer can change that"];
+        throw new NotTaken(`${to} ${lacks} ${known.symbol}, so nothing was sent. ${needs}. With \`check: false\` the tokens are sent now and wait for it`);
       }
       const exit = FlybyToken.v0_1.exit.invocation(token, gas(), { to: toEngine(to), amount });
       return shown(token, await run(wallet, exit));

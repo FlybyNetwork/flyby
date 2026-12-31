@@ -6,7 +6,7 @@ import { TOKEN } from "./engine.ts";
 import { engineAddress } from "./flyby.ts";
 import { playerOf } from "./keys.ts";
 import { NotOnePasskeys, passkeyOf } from "./passkey.ts";
-import { checkHub, checkPayee, isLocked, lacksTrustline, needsMemo, openHub, openRpc, type StellarNetwork, type StellarSigner } from "./stellar.ts";
+import { checkHub, checkPayee, checkTransfer, isLocked, needsMemo, openHub, openRpc, trustlineTrouble, type StellarNetwork, type StellarSigner, type Trouble } from "./stellar.ts";
 
 /** Which session, and the addresses of its tokens on Stellar. All of it is in the session's status, which is gone with the operator. */
 export interface Left {
@@ -73,8 +73,10 @@ export interface Leaving {
   waitFor?: { ledger: number; seconds: number };
   paid: { token: string; amount: bigint }[];
   /** What could not be paid, and why. The rest was paid all the same, and calling again tries these once more. With `waitFor` it's what couldn't be now,
-   * as there's time to change that: a missing trustline, or too little to open the account. It keeps nobody from the rest, and is empty if Stellar doesn't say. */
-  failed: { token: string; why: string }[];
+   * as there's time to change that: a missing or frozen trustline, or too little to open the account. It keeps nobody from the rest, and is empty if Stellar doesn't say.
+   * `kind` is there if it's the account that can't take it. A token can be there twice: for the user's own money, which another account can have, and for
+   * what the hub holds for this address alone. */
+  failed: { token: string; why: string; kind?: Trouble }[];
 }
 
 /** Why money that could go anywhere must not go there, also if Stellar can't say. */
@@ -87,20 +89,27 @@ async function whyNotOwn(network: StellarNetwork, to: string) {
   }
 }
 
+const FROZEN = "The issuer has frozen it in that account or hasn't allowed the account yet, and it can't be paid until the issuer changes that";
+/** Of what can go to no other account. */
+const KEPT = "What the hub holds for it waits there until then";
 /** What would be due to an account that can't take it as it is now. */
 async function notYet(session: Left, { seed, to }: Pick<LeaveOptions, "seed" | "to">): Promise<Leaving["failed"]> {
   if (!StrKey.isValidEd25519PublicKey(to)) return [];
   const { network, tokens } = session;
   const parts = await Promise.all([...(seed ? [{ seed }] : []), { to }].map((whose) => dueTo(session, whose)));
-  const why = await Promise.all(tokens.map(async (token, i) => {
+  const all = await Promise.all(tokens.map(async (token, i): Promise<Leaving["failed"] | undefined> => {
     const most = parts.reduce((most, part) => (part[i]!.amount > most ? part[i]!.amount : most), 0n);
     if (!most) return;
-    if (await lacksTrustline(network, token, to)) return "The account has no trustline for it yet, and can't be paid without one";
+    // The player's own can go elsewhere, so it is told apart, as after the closing.
+    const refused = (kind: Trouble, why: string) => parts.flatMap((part, n) => (part[i]!.amount ? [{ token, kind, why: seed && !n ? why : `${why}. ${KEPT}` }] : []));
+    const kind = await trustlineTrouble(network, token, to);
+    if (kind === "missing") return refused(kind, "The account has no trustline for it yet, and can't be paid without one");
+    if (kind) return refused(kind, FROZEN);
     if (most >= TOKEN || token !== Asset.native().contractId(network.passphrase)) return;
     const account = xdr.LedgerKey.account(new xdr.LedgerKeyAccount({ accountId: Keypair.fromPublicKey(to).xdrAccountId() }));
-    if (!(await openRpc(network).getLedgerEntries(account)).entries.length) return "There is no account yet, and it takes 1 XLM or more to open it";
+    if (!(await openRpc(network).getLedgerEntries(account)).entries.length) return refused("reserve", "There is no account yet, and it takes 1 XLM or more to open it");
   }));
-  return tokens.flatMap((token, i) => (why[i] ? [{ token, why: why[i] }] : []));
+  return all.flatMap((one) => one ?? []);
 }
 
 /** A ledger closes every five seconds or so. */
@@ -165,7 +174,7 @@ export async function leave(session: Left, { seed, to, payer }: LeaveOptions): P
         const tx = own
           ? await hub.leave({ operator, token, key: key!.rawPublicKey(), to, signature: key!.sign(leaveMessage(session, token, player, to)) })
           : await hub.leave_to({ operator, token, to });
-        checkHub(tx);
+        await checkTransfer(network, tx, token, dueOf(now));
         paid.push({ token, amount: (await tx.signAndSend()).result.unwrap() });
       } catch (e) {
         // The answer can get lost although the money arrived.
@@ -173,10 +182,8 @@ export async function leave(session: Left, { seed, to, payer }: LeaveOptions): P
         if (before !== undefined && got > before) paid.push({ token, amount: got - before });
         // One that cannot be paid must not hold up the others.
         else {
-          const said = e instanceof Error ? e.message : String(e);
-          // Stellar's token says that of any balance outside its limits, and the hub has enough.
-          const why = said === "The token refused: the balance is too low" ? "The token refused: the account's trustline has no room for it" : said;
-          failed.push({ token, why: !own && /1 XLM or more to open/.test(why) ? `${why}. What the hub holds for it waits there until then` : why });
+          const { kind } = Object(e) as { kind?: Trouble }, why = kind === "frozen" ? FROZEN : e instanceof Error ? e.message : String(e);
+          failed.push({ token, why: !own && kind ? `${why}. ${KEPT}` : why, ...(kind && { kind }) });
         }
       }
     }
