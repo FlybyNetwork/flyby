@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { after, test } from "node:test";
@@ -59,6 +59,25 @@ test("npm run new makes an app from the starter and from every template", () => 
     has(copied());
     rmSync(join(copied(), "apps/trial"), { recursive: true });
   }
+});
+
+test("the tests that go through our apps pass over one that somebody made", () => {
+  copied();
+  // All that is in git, but as in a downloaded archive, without git itself.
+  const all = join(at, "all"), files = execFileSync("git", ["ls-files", "-z"], { cwd: root, env, encoding: "utf8" }).split("\0");
+  for (const file of files) if (file && existsSync(join(root, file))) cpSync(join(root, file), join(all, file), { recursive: true, verbatimSymlinks: true });
+  symlinkSync(join(root, "node_modules"), join(all, "node_modules"));
+  make(all);
+  cpSync(join(all, "apps/trial"), join(all, "apps/plain"), { recursive: true });
+  rmSync(join(all, "apps/trial"), { recursive: true });
+  make(all, "--from", "stream");
+  const { NODE_TEST_CONTEXT: _, ...clean } = env;
+  const { status, stdout } = spawnSync(process.execPath, ["--test", "--test-reporter", "tap", "--experimental-test-module-mocks",
+    // These two ask git.
+    "--test-skip-pattern", "a file with keys stays out", "--test-skip-pattern", "the image takes along no log",
+    ...["lists", "buttons", "keypad", "plain", "pressed", "preview"].map((name) => `apps/${name}.test.ts`)], { cwd: all, env: clean, encoding: "utf8" });
+  assert.equal(status, 0, stdout);
+  assert(Number(/^# pass (\d+)$/m.exec(stdout)?.[1]) > 20, stdout);
 });
 
 test("the lines that the pages count are those that the offer and the counter have", () => {

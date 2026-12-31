@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { globSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { parseSync } from "vite";
+import { OWN } from "./own.ts";
 
 type Node = { type: string; start: number; end: number; [key: string]: unknown };
 const isNode = (one: unknown): one is Node => !!one && typeof (one as Node).type === "string";
@@ -41,7 +42,7 @@ test("no page shows what an error says, but for what was written for people", ()
   assert.deepEqual(shown("try {} catch (e) { if (e.message === 'Closed' || /x/.test(String(e))) say(e instanceof Told ? e.message : 'No.'); throw new Error(e.message); }"), []);
   // Holdfast still shows some. The exchange only compares it, but keeps it in a variable first.
   // owed.ts belongs to the setup, in a terminal.
-  const pages = globSync("{*,*/src/*,../site/src/*}.ts", { cwd: import.meta.dirname }).filter((file) => !/test\.ts$|^(why|owed)\.ts$|^(exchange|holdfast)\//.test(file));
+  const pages = globSync(["*.ts", `{${OWN}}/src/*.ts`, "../site/src/*.ts"], { cwd: import.meta.dirname }).filter((file) => !/test\.ts$|^(why|owed)\.ts$|^(exchange|holdfast)\//.test(file));
   assert.ok(pages.length > 60 && pages.includes("signin.ts") && pages.includes("roulette/src/player.ts") && pages.includes("../site/src/fly.ts"));
   for (const page of pages) {
     const code = readFileSync(new URL(page, import.meta.url), "utf8");
