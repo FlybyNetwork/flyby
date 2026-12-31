@@ -121,9 +121,11 @@ function show(feed: (typeof feeds)[number]) {
   /** Since when Stellar has been asked without an answer that is of use, and what is wrong. */
   let asking: number | undefined;
   let trouble = "Stellar isn't answering";
+  /** Whether the oracle's last answer had no price. */
+  let isEmpty = false;
   async function ask() {
     while (open) {
-      if (document.hidden) asking = undefined;
+      if (document.hidden) [asking, isEmpty] = [undefined, false];
       else {
         asking ??= performance.now();
         let failed = "The oracle's address didn't load. Trying again";
@@ -136,6 +138,7 @@ function show(feed: (typeof feeds)[number]) {
           if (!open) return;
           asking = undefined;
           trouble = "Stellar isn't answering";
+          isEmpty = !last;
           if (last) {
             posted = { price: Number(last.price) / 1e8, seconds: Number(last.second) };
             tell({ price: last.price * 10n ** 6n, seconds: posted.seconds });
@@ -146,7 +149,7 @@ function show(feed: (typeof feeds)[number]) {
             // The first step was there before this page: it starts when its price was new.
             const ago = before ? 0 : Math.min(SPAN_MS, Math.max(0, Date.now() - posted.seconds * 1000));
             if (before?.price !== posted.price) stair.push({ at: performance.now() - ago, price: posted.price });
-          } else $("slow-note").textContent = "The oracle doesn't have this one";
+          } else if (!posted) $("slow-note").textContent = "The oracle has no price for this one right now";
         } catch {
           trouble = failed;
           if (open && !posted) $("slow-note").textContent = failed;
@@ -179,7 +182,8 @@ function show(feed: (typeof feeds)[number]) {
     if (posted) {
       $("slow").textContent = dollars(posted.price);
       const age = Math.max(0, Math.round(Date.now() / 1000 - posted.seconds));
-      $("slow-note").textContent = `${asking && now - asking > SILENT_MS ? `${trouble}. Price from` : "From"} ${age} ${age === 1 ? "second" : "seconds"} ago`;
+      const from = asking && now - asking > SILENT_MS ? `${trouble}. Price from` : isEmpty ? "The oracle has no current price. The last one is from" : "From";
+      $("slow-note").textContent = `${from} ${age} ${age === 1 ? "second" : "seconds"} ago`;
     }
     const all = [...run, ...stair].map((m) => m.price);
     if (!all.length) return;
