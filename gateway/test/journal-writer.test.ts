@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { opened } from "../src/journal-writer.ts";
+import { countFrom } from "../src/written.ts";
 
 function journal(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), "flyby-"));
@@ -16,6 +17,7 @@ function journal(t: TestContext) {
     rmSync(dir, { recursive: true });
   });
   reader.exec("PRAGMA journal_mode = WAL; CREATE TABLE signature (call BLOB NOT NULL, signature BLOB NOT NULL, PRIMARY KEY (call, signature)) WITHOUT ROWID");
+  countFrom(reader);
   const count = () => reader.prepare("SELECT COUNT(*) AS n FROM signature").get()!.n;
   const logged = () => statSync(`${file}-wal`).size;
   return { file, count, logged };

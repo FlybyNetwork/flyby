@@ -22,10 +22,12 @@ import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import { engineAddress, NETWORKS, openHub, openRpc, TOKEN } from "@flyby/sdk";
 import { goBack, ledgerOf } from "./backup.ts";
 import { asOwner } from "./operator.ts";
+import { checkOptions, takesOnly } from "./options.ts";
 import { hubCalls, lacksCall } from "./stellar.ts";
 import { load, save } from "./text.ts";
 
-const { values, positionals: [what, given] } = parseArgs({
+const { values, tokens, positionals: [what, given] } = parseArgs({
+  tokens: true,
   allowPositionals: true,
   options: {
     network: { type: "string", default: "testnet" },
@@ -41,6 +43,10 @@ const { values, positionals: [what, given] } = parseArgs({
 /** npm starts this in the gateway's folder, and a file is named from where the operator is. */
 const named = (path: string) => resolve(process.env.INIT_CWD ?? ".", path);
 const LEDGERS_AN_HOUR = 720;
+const COMMON = ["network", "dir", "rpc"];
+const ITS = [...COMMON, "hub", "operator"];
+/** The options of each command. All others take the owner's key too. */
+const TAKES: Record<string, string[]> = { "new-key": [], "before-going-back": COMMON, show: ITS, rest: [...ITS, "from", "to"] };
 
 function need<T>(value: T | undefined | false | null | "", why: string): T {
   if (!value) throw new Error(why);
@@ -50,6 +56,8 @@ const whole = (text: string | undefined, why: string) => Number(need(/^\d{1,9}$/
 const account = (text: string | undefined) => need(StrKey.isValidEd25519PublicKey(text ?? "") && text, `Name an account as G…, not ${text}`);
 
 async function main() {
+  checkOptions(tokens);
+  takesOnly(tokens, ["show", "accept", "before-going-back"].includes(what!) ? 1 : 2, TAKES[what!] ?? [...ITS, "key"]);
   if (what === "new-key") {
     const file = named(need(given, "Name the file for the new key"));
     if (existsSync(file)) throw new Error(`${file} is there already`);
@@ -68,6 +76,26 @@ async function main() {
   const operator = values.operator ? whole(values.operator, "Give --operator its number") : need(saved?.operator, "Give the operator's number with --operator");
   const reader = openHub(net, contractId);
   const token = (symbol: string) => need(saved?.tokens.find((t) => t.symbol === symbol)?.stellar ?? (StrKey.isValidContract(symbol) && symbol), `This session has no ${symbol}`);
+  const amount = () => {
+    const [, symbol, most] = need(/^([A-Z0-9]+)=(\d{1,15})$/.exec(given ?? ""), `Write it as XLM=5000, not ${given}`);
+    return { symbol: symbol!, most: BigInt(most!) };
+  };
+  const isHere = saved?.hub === contractId && saved.operator === operator;
+  if (what === "limit" || what === "cap") {
+    const { symbol, most } = amount(), address = token(symbol);
+    // Deposits of any token may be turned away.
+    const isShut = what === "cap" && !most;
+    const why = isShut ? ". If it hasn't, a limit of 0 stops none of its deposits" : what === "cap" ? ". Whatever is deposited of a token that the session doesn't know stays on the hub until the operator is closed" : "";
+    if (isHere && !saved.tokens.some((t) => t.stellar === address)) {
+      if (!isShut) throw new Error(`This session has no token ${symbol}${why}`);
+      console.warn(`This session has no token ${symbol}, so a limit of 0 stops none of its deposits`);
+    }
+    if (!isHere) {
+      // Only a hint: a session that began with a limit of zero has a token of which the hub knows nothing yet.
+      const { cap, deposited } = (await reader.pool({ operator, token: address })).result;
+      if (!cap && !deposited) console.warn(`Whether the session has the token ${symbol} can't be checked from here, only in its folder${why}`);
+    }
+  }
 
   if (what === "show") {
     const [{ owner }, next, sender, paused, records, { sequence }, standing] = await Promise.all([
@@ -128,10 +156,6 @@ async function main() {
   const send = async <T>(call: (hub: ReturnType<typeof openHub>) => Parameters<Awaited<ReturnType<typeof asOwner>>["send"]>[0]) => {
     const signed = await asOwner(net, contractId, key);
     return (await signed.send(call(signed.hub))) as T;
-  };
-  const amount = () => {
-    const [, symbol, most] = need(/^([A-Z0-9]+)=(\d{1,15})$/.exec(given ?? ""), `Write it as XLM=5000, not ${given}`);
-    return { symbol: symbol!, most: BigInt(most!) };
   };
   switch (what) {
     case "pause": {

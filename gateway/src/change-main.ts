@@ -9,8 +9,10 @@ import { parseArgs } from "node:util";
 import { NETWORKS } from "@flyby/sdk";
 import { finish, gather, propose } from "./change.ts";
 import { checkForCouncil } from "./node.ts";
+import { checkOptions, takesOnly, whole } from "./options.ts";
 
-const { values, positionals: [step, ...lines] } = parseArgs({
+const { values, tokens, positionals: [step, ...lines] } = parseArgs({
+  tokens: true,
   allowPositionals: true,
   options: {
     network: { type: "string", default: "testnet" },
@@ -23,6 +25,11 @@ const { values, positionals: [step, ...lines] } = parseArgs({
     anyway: { type: "boolean", default: false },
   },
 });
+checkOptions(tokens, ["add", "drop"]);
+const COMMON = ["network", "dir"];
+if (step === "propose") takesOnly(tokens, 1, [...COMMON, "key", "add", "drop", "threshold", "instead"]);
+if (step === "gather") takesOnly(tokens, Infinity, [...COMMON, "key"]);
+if (step === "finish") takesOnly(tokens, 1, [...COMMON, "anyway"]);
 const { network } = values;
 if (network !== "local" && network !== "testnet") throw new Error(`Unknown network ${network}`);
 const net = NETWORKS[network];
@@ -34,7 +41,7 @@ const left = ({ more, can, accept }: { more: number; can: string[]; accept: stri
 // With any other the gateway refuses to start, once the hub has the new keys already.
 if (step === "finish" || (step === "propose" && values.add.length)) await checkForCouncil(network);
 if (step === "propose") {
-  const { text, line, ...rest } = await propose(dir, net, { ...values, threshold: values.threshold ? Number(values.threshold) : undefined });
+  const { text, line, ...rest } = await propose(dir, net, { ...values, threshold: whole("threshold", values.threshold) });
   console.log(`${text}\nTell each of them yourself what this is about, and have them run, in the folder where they start their member:\n  npm run member -- --approve ${line}\nOr with Docker:\n  docker exec -it flyby-member node gateway/src/member-main.ts --dir /data --approve ${line}`);
   left(rest);
   // One who has to agree to nobody else, such as the only signer.

@@ -2,10 +2,11 @@
 
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Keypair, rpc, type Transaction } from "@stellar/stellar-sdk";
@@ -16,6 +17,7 @@ import { Payments } from "../src/payments.ts";
 import { checkChain, checkClock, clockFault, clockOff, checkRecords, neededFrom, startSession } from "../src/session.ts";
 import { fromText, load, save, toText } from "../src/text.ts";
 import { bothClocks } from "./clocks.ts";
+import { signedCall } from "./signed.ts";
 
 const { SUCCESS, NOT_FOUND } = rpc.Api.GetTransactionStatus;
 
@@ -683,6 +685,159 @@ test("a session without its records of money does not start, and any other does"
   check();
   rmSync(file);
   check();
+});
+
+/** A session's folder at work, and what its gateway does to the files that are compared. */
+async function atWork(t: TestContext) {
+  const { dir } = world(t);
+  const seeds = Object.fromEntries(["owner", "payer", "signer", "engine"].map((name, i) => [name, Buffer.alloc(32, i + 1).toString("hex")]));
+  const accounts = [seeds.owner!, seeds.payer!].map((seed) => Keypair.fromRawEd25519Seed(Buffer.from(seed, "hex")).publicKey());
+  const [file, owed, signed] = ["session.json", "payments-P1.db", "journal.db"].map((name) => join(dir, name)) as [string, string, string];
+  save(join(dir, "keys.json"), seeds);
+  save(numbersIn(dir).own, Object.fromEntries(accounts.map((account) => [account, 5n])));
+  save(file, { port: "P1", progress: { block: 9n } });
+  const [engine, body] = ["http://127.0.0.1:1", await signedCall()];
+  new Payments(owed, undefined, realClock).close();
+  await new Journal(signed, engine).close();
+  let total = 0n;
+  const start = () => {
+    checkRecords(dir, accounts);
+    const saved = load(file);
+    const [payments, journal] = [new Payments(owed, undefined, realClock), new Journal(signed, engine, undefined, saved.written?.journal)];
+    return {
+      owe: () => payments.owe([{ token: "T", player: new Uint8Array(32) as never, to: "G", total: ++total, amount: 1n }]),
+      // It is kept before it is sent, and nothing listens there.
+      sign: async () => {
+        assert.match(await journal.fetch(engine, { body }).then(() => "", (e) => String(e)), /fetch failed|ECONNREFUSED/);
+      },
+      write: () => save(file, { ...saved, written: { payments: payments.written, journal: journal.written } }),
+      stop: async () => (payments.close(), journal.close()),
+    };
+  };
+  const names = [owed, signed];
+  /** All files as they are at this moment, as a kill leaves them or a copy by hand has them. */
+  const image = () => {
+    const to = mkdtempSync(join(dir, "image-"));
+    for (const name of readdirSync(dir)) if (!name.startsWith("image-")) cpSync(join(dir, name), join(to, name));
+    return to;
+  };
+  /** Puts one of these files back as it was, with what SQLite keeps beside it. */
+  const bringBack = (from: string, name: string, to = dir) => {
+    for (const end of ["", "-wal", "-shm"]) {
+      rmSync(join(to, basename(name) + end), { force: true });
+      if (existsSync(join(from, basename(name) + end))) cpSync(join(from, basename(name) + end), join(to, basename(name) + end));
+    }
+  };
+  return { dir, file, owed, signed, names, accounts, start, image, bringBack, check: (at = dir) => checkRecords(at, accounts) };
+}
+
+test("a session doesn't start with payments or signatures that are older than its own file, and names the older one", async (t) => {
+  const { dir, owed, signed, start, image, bringBack, check } = await atWork(t);
+  const running = start();
+  await running.sign();
+  running.write();
+  const early = image();
+  check(early);
+  running.owe();
+  await running.sign();
+  running.write();
+  await running.stop();
+  check();
+  const late = image();
+  const older = (name: string) => new RegExp(`${basename(name)} is older than .*session\\.json.*doesn't start.*Delete nothing here`);
+  for (const [name, other] of [[owed, signed], [signed, owed]] as const) {
+    bringBack(early, name);
+    assert.throws(() => check(), (e: Error) => older(name).test(e.message) && !e.message.includes(basename(other)));
+    await assert.rejects(startSession({ dir } as Parameters<typeof startSession>[0]), older(name));
+    bringBack(late, name);
+    check();
+  }
+  assert(!existsSync(join(dir, "chain")));
+});
+
+test("wherever a kill comes, a healthy session starts again", async (t) => {
+  const { start, image, check } = await atWork(t);
+  for (let again = 0; again < 3; again++) {
+    const running = start();
+    for (const step of [running.owe, running.sign, running.write, running.write, running.sign, running.owe, running.write, running.owe]) {
+      await step();
+      check(image());
+    }
+    // Once as after a stop, and then as after a kill, before anything was written.
+    if (!again) await running.stop();
+    else t.after(running.stop);
+  }
+  check();
+});
+
+test("after writes that failed, as on a full disk, a healthy session starts again", async (t) => {
+  const { names, start, image, check } = await atWork(t);
+  const running = start();
+  t.after(running.stop);
+  running.owe();
+  await running.sign();
+  for (const name of names) {
+    const db = new DatabaseSync(name);
+    t.after(() => db.close());
+    db.exec("CREATE TRIGGER full BEFORE UPDATE ON written BEGIN SELECT RAISE(FAIL, 'database or disk is full'); END");
+  }
+  assert.throws(running.owe, /disk is full/);
+  await assert.rejects(running.sign(), /could not be kept: .*disk is full/);
+  running.write();
+  check(image());
+});
+
+test("a session from an earlier version starts, and its files are compared from then on", async (t) => {
+  const { file, owed, signed, names, start, image, bringBack, check } = await atWork(t);
+  await start().stop();
+  // As that version left them.
+  for (const name of names) {
+    const db = new DatabaseSync(name);
+    db.exec("DROP TABLE written");
+    db.close();
+  }
+  check();
+  const before = image();
+  const running = start();
+  running.owe();
+  await running.sign();
+  check(image());
+  running.write();
+  // That version goes on in between: it keeps what it doesn't know, and counts nothing.
+  await running.stop();
+  save(file, { ...load(file), progress: { block: 12n } });
+  check();
+  for (const name of [owed, signed]) {
+    const now = image();
+    bringBack(before, name, now);
+    // A journal without any signature is one that the operator made anew.
+    if (name === owed) assert.throws(() => check(now), /payments-P1\.db is older/);
+    else check(now);
+  }
+});
+
+test("a journal that the operator made anew, as the old one is lost, is taken and compared again", async (t) => {
+  const { signed, start, image, bringBack, check } = await atWork(t);
+  let running = start();
+  for (let i = 0; i < 5; i++) await running.sign();
+  running.write();
+  await running.stop();
+  for (const end of ["", "-wal", "-shm"]) rmSync(signed + end, { force: true });
+  const made = new DatabaseSync(signed);
+  // As the operator's page says it.
+  made.exec("CREATE TABLE signature (call BLOB NOT NULL, signature BLOB NOT NULL, PRIMARY KEY (call, signature)) WITHOUT ROWID");
+  made.close();
+  running = start();
+  await running.sign();
+  // Killed before the session's file was written again.
+  check(image());
+  const early = image();
+  await running.sign();
+  running.write();
+  await running.stop();
+  check();
+  bringBack(early, signed);
+  assert.throws(() => check(), /journal\.db is older/);
 });
 
 test("a session starts only on the chain its files were written beside, however long another one is", async () => {

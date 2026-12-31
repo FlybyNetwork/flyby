@@ -6,14 +6,18 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { NETWORKS, openRpc } from "@flyby/sdk";
 import { ledgerOf, restoreCopy, saveCopy } from "./backup.ts";
+import { checkOptions, takesOnly } from "./options.ts";
 import { load } from "./text.ts";
 
-const { values, positionals: [what, given] } = parseArgs({
+const { values, positionals: [what, given], tokens } = parseArgs({
   allowPositionals: true,
+  tokens: true,
   options: { network: { type: "string", default: "testnet" }, dir: { type: "string" }, rpc: { type: "string" } },
 });
 
 async function main() {
+  checkOptions(tokens);
+  takesOnly(tokens, 2, ["network", "dir", "rpc"]);
   const { network } = values;
   if (network !== "local" && network !== "testnet") throw new Error(`Unknown network ${network}`);
   if (!["save", "restore"].includes(what!) || !given) throw new Error("Write npm run backup -- save <copy>, or restore <copy>");

@@ -22,6 +22,7 @@ import { type Compared, ENDS, verdict } from "../src/verdict.ts";
 import { OnStellar, witness } from "../src/witness.ts";
 import { joined } from "./joined.ts";
 import { registered } from "./registered.ts";
+import { push, SAYS, signedCall } from "./signed.ts";
 
 /** Two engines, the first with a journal, that make a block only when told to. */
 async function engines(t: TestContext) {
@@ -149,12 +150,7 @@ test("a journal that takes no more signatures is told of after a minute, and one
   });
   const other = new DatabaseSync(join(dir, "journal.db"));
   t.after(() => other.close());
-  let body = "";
-  const client = await connect("http://127.0.0.1:1", { fetch: async (_, request) => {
-    const { id, method } = JSON.parse(body = String(request!.body));
-    return new Response(JSON.stringify({ jsonrpc: "2.0", id, result: SAYS[method] }), { status: method === "sendTransaction" ? 500 : 200 });
-  } });
-  await assert.rejects(openWallet(client, Ed25519Signer.fromSeed(Buffer.alloc(32, 7))).execute({ invocation: push(), gasLimit: gas(), expiryBlocks: 100n }));
+  const body = await signedCall();
   assert.match(body, /sendTransaction/);
   /** What comes of a call. Nothing listens there, so one whose signature was kept fails later. */
   const send = () => journal.fetch("http://127.0.0.1:1", { body }).then(() => "", (e) => String(e));
@@ -206,13 +202,6 @@ for (const [what, count, bytes] of [["more calls", 1100, 0], ["longer calls", 30
     kept.exec("DELETE FROM signature WHERE call = (SELECT call FROM signature LIMIT 1)");
     await assert.rejects(async () => whole(await journal.blocks(from + 1, 1), (height, call) => journal.blocks(height, 1, call)), /The signature of \w+ is lost/);
   });
-
-const SAYS: Record<string, object> = {
-  getVersionInfo: { implementation: "test", wireFormat: "14.0.0", supportedMethods: ["getVersionInfo", "getNetworkInfo", "getChainTip", "sendTransaction", "faucet_requestAirdrop"] },
-  getNetworkInfo: { networkHash: "1".repeat(32) },
-  getChainTip: { blockHeight: "1000", blockHash: "1".repeat(32) },
-};
-const push = () => FlybyFeed.v0_1.push.invocation(contractAddress(new Uint8Array(32).fill(9)), gas(), { price: 1n, seen: 0n, until: 0n });
 
 test("a call of our own whose connection breaks is not sent again, while a question is asked again", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "flyby-journal-"));

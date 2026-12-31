@@ -404,7 +404,7 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
 
     /** Moves tokens from a Stellar account, by its key, a wallet or a passkey, to a player on the engine. With `kept`,
      * a retry finishes an earlier deposit instead of making a second one. It stands
-     * for one deposit: clear it once that is done, before you make another. */
+     * for one deposit: clear it once that is done, before you make another. Throws `NotTaken` for a token that isn't in `status.tokens`. */
     async deposit(
       from: Keypair | StellarSigner | ContractSigner, token: string, player: ContractAddress, amount: bigint, kept?: Kept,
     ) {
@@ -425,6 +425,8 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
         if (now.closing) throw new NotTaken("This session is closing and takes no more deposits");
         hasRoom(now);
         if (now.cashOuts.held) throw new NotTaken("This session pays nobody out for now, so it takes no deposits either");
+        // The hub may take it all the same, and then holds it until the operator is closed.
+        if (!now.tokens.some(({ stellar }) => stellar === token)) throw new NotTaken(`This session knows no token ${token}, so nothing was sent. Give the \`stellar\` address of one in \`status.tokens\``);
       };
       const sign = async () => {
         if (earlier) kept!.anew?.();

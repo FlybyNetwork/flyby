@@ -5,13 +5,31 @@
 <p class="lede">Newest first. A <a href="/docs/project/#versions">version</a> has all that is below it, and its files are <a href="https://github.com/FlybyNetwork/flyby/releases">on GitHub</a>. After an update, rebuild your contracts and deploy them again.</p>
 <section id="1-january-2027">
 <h2>1 January 2027</h2>
+<p>The gateway, its commands and the SDK now refuse some mistakes that they used to take without a word.</p>
+<details>
+<summary>Affects your code (3)</summary>
 <ul>
-<li>There is a sixth template, <a href="/docs/templates/board/">one board for everybody</a>: all visitors press on one shared record, and a timer in the contract ends each round. In the repository <code>npm run new -- garden --from board</code> makes an app from it.</li>
+<li><a href="/docs/reference/typescript/"><code>deposit</code></a> throws <code>NotTaken</code> for a token that isn't in <code>status.tokens</code>, as the session couldn't give it to anyone.</li>
 <li><a href="/docs/reference/typescript/"><code>flyby.withdraw</code></a> also throws <code>NotTaken</code> if the token's issuer has frozen the account's trustline, or hasn't allowed it yet. <code>lacksTrustline</code> is <code>true</code> then too, and the new <code>trustlineTrouble</code> says which it is: <code>missing</code> or <code>frozen</code>. Only the issuer can end a freeze, so ask for another account. If Stellar is too busy to say, the withdrawal goes on as before. In our apps, one that has just asked for a new trustline stops instead until Stellar shows it.</li>
 <li>What <code>leave</code> couldn't pay has a <code>kind</code> if it's the account that can't take it: <code>missing</code>, <code>frozen</code>, <code>full</code> or <code>reserve</code>. During the wait too, <code>failed</code> can now name a token twice: once for the user's own money, which can go to another account, and once for what the hub holds for that address alone.</li>
-<li><a href="/docs/reference/http/#status"><code>GET /status</code></a> says how much waits to be paid out: <code>unpaid</code>, in <code>cashOuts</code>, for each token in its smallest unit. <code>unpaidAge</code> says how many seconds old that is. The <a href="/status/#money">status page</a> shows the sum beside the hub's books.</li>
-<li>While no session answers, the pages of the <a href="/docs/templates/budget/#limits">budget</a> and <a href="/docs/templates/stream/#limits">stream</a> templates have buttons that take a record back with Stellar alone, and one that saves the file for the money. For a copy, take over <code>out.ts</code>, <code>join.ts</code>, <code>wayout.ts</code>, <code>account.ts</code>, <code>closing.ts</code> and <code>moved.ts</code> from <code>apps</code>, and from the template <code>src/out.ts</code>, <code>src/main.ts</code>, <code>src/style.css</code> and <code>index.html</code>, for a stream also <code>src/payer.ts</code>. The <code>name</code> in <code>joinOrLeave</code> has to be your app's own. The buttons come once the session missed three tries in a row, or another one has answered in its place for about a minute. The <a href="/docs/templates/dice/#lost">dice</a> page now waits for that with its two as well.</li>
 </ul>
+</details>
+<details>
+<summary>New (3)</summary>
+<ul>
+<li>There is a sixth template, <a href="/docs/templates/board/">one board for everybody</a>: all visitors press on one shared record, and a timer in the contract ends each round. In the repository <code>npm run new -- garden --from board</code> makes an app from it.</li>
+<li>While no session answers, the pages of the <a href="/docs/templates/budget/#limits">budget</a> and <a href="/docs/templates/stream/#limits">stream</a> templates have buttons that take a record back with Stellar alone, and one that saves the file for the money. For a copy, take over <code>out.ts</code>, <code>join.ts</code>, <code>wayout.ts</code>, <code>account.ts</code>, <code>closing.ts</code> and <code>moved.ts</code> from <code>apps</code>, and from the template <code>src/out.ts</code>, <code>src/main.ts</code>, <code>src/style.css</code> and <code>index.html</code>, for a stream also <code>src/payer.ts</code>. The <code>name</code> in <code>joinOrLeave</code> has to be your app's own. The buttons come once the session missed three tries in a row, or another one has answered in its place for about a minute. The <a href="/docs/templates/dice/#lost">dice</a> page now waits for that with its two as well.</li>
+<li><a href="/docs/reference/http/#status"><code>GET /status</code></a> says how much waits to be paid out: <code>unpaid</code>, in <code>cashOuts</code>, for each token in its smallest unit. <code>unpaidAge</code> says how many seconds old that is. The <a href="/status/#money">status page</a> shows the sum beside the hub's books.</li>
+</ul>
+</details>
+<details>
+<summary>For operators (3)</summary>
+<ul>
+<li>A session doesn't start with a <code>payments-….db</code> or <code>journal.db</code> that is <a href="/docs/operator/#missing-files">older than its <code>session.json</code></a>, and names the file. <code>save</code> and <code>restore</code> refuse it too. A session has to run once with this version before they can tell.</li>
+<li><a href="/docs/operator/#cap"><code>npm run operator -- cap</code></a> refuses a token that the session doesn't know, where the session's <code>session.json</code> is there to say so. Elsewhere it says if it can't tell, and goes on. A limit of 0 is taken for any token. <code>npm run operator -- limit</code> refuses such a token too, with any amount.</li>
+<li>The gateway and <code>npm start</code> refuse an option that is given twice or has nothing behind it, an empty place in <code>--council</code> or <code>--apps</code>, and a second <code>--feed</code> or <code>--cap</code> for the same name. Only <code>--keep-hours=</code> still keeps all blocks, and <code>npm start</code> takes <code>--council=</code> for no council. The commands for the operator, for a council's change and for a copy of the session refuse the same, and any word or option that they would ignore, as in <code>cap XLM=0 TESTUSD=0</code>. The gateway also refuses <code>--threshold</code> without <code>--council</code>, a <code>--port</code> above 65534, and anything but a whole number from 1 for <code>--port</code>, <code>--block-ms</code>, <code>--threshold</code>, <code>--app-fees</code> and <code>--cash-outs</code>. <code>npm start</code> checks the last two and <code>--cap</code> before it fetches or starts anything.</li>
+</ul>
+</details>
 </section>
 <section id="v0-1-0">
 <h2>0.1.0</h2>

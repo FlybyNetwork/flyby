@@ -58,6 +58,9 @@ test("a file of the core that comes to need an app, the site or the wallets is n
     const reads = (file: string) => text(file) + (file === "gateway/src/main.ts" ? code : "");
     assert.throws(() => coreFiles(all, reads), { message: `gateway/src/main.ts needs contracts/${contract}, which the core's archive doesn't have. See core.ts` });
   }
+  // Also a file that a test reads.
+  const reads = (file: string) => text(file) + (file === "gateway/test/line.test.ts" ? 'readFileSync(join(root, "live/member.sh"))' : "");
+  assert.throws(() => coreFiles(all, reads), /^Error: gateway\/test\/line\.test\.ts needs live\/member\.sh/);
   // Also through a file that comes along.
   const read = (file: string) => text(file) + (file === "apps/ending.ts" ? 'import "./dice/src/dice.ts";' : "");
   assert.throws(() => coreFiles(all, read), /^Error: apps\/ending\.ts needs apps\/dice\/src\/dice\.ts/);

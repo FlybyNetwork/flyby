@@ -388,6 +388,18 @@ test("a page left open while the session was replaced signs no deposit to the ol
   await assert.rejects(flyby.deposit(from, "TOKEN", contract, 1n), /pays nobody out for now/);
 });
 
+test("a deposit of a token that the session doesn't know is never signed, as nobody could take it out again while the session runs", async (t) => {
+  const [xlm, dollar] = ["XLM", "TESTUSD"].map((symbol) => ({ symbol, stellar: `C${symbol}`, engine: symbol }));
+  const says = { operator: 3, tokens: [xlm!], cashOuts: {} };
+  const { url } = await gateway(t, () => {}, says);
+  const flyby = await openFlyby(url);
+  let signed = 0;
+  const from = { address: Keypair.random().publicKey(), signTransaction: async () => { throw (signed++, new Error("signed")); } };
+  // Another's, a mistaken symbol, and the token's address on the session.
+  for (const wrong of [dollar!.stellar, "XLM", xlm!.engine]) await assert.rejects(flyby.deposit(from, wrong, contract, 1n), (e: Error) => e instanceof NotTaken && /knows no token/.test(e.message), wrong);
+  assert.equal(signed, 0);
+});
+
 test("one answer that is lost does not end a wait", async () => {
   let asked = 0;
   await until(1, async () => {
@@ -843,7 +855,7 @@ test("a call without an answer says why", async () => {
 /** A deposit by way of a Stellar server that asks for this fee, or for someone else to be paid. */
 async function deposit(t: TestContext, asks: { theft?: boolean; fee?: string; approve?: (says: Parameters<typeof gateway>[2] & {}) => void }) {
   const [hub, token, thief] = [1, 2, 3].map((n) => StrKey.encodeContract(new Uint8Array(32).fill(n))) as [string, string, string];
-  const says = { operator: 3, hub, cashOuts: {}, closing: false };
+  const says = { operator: 3, hub, cashOuts: {}, closing: false, tokens: [{ symbol: "XLM", stellar: token, engine: "" }] };
   const { url } = await gateway(t, () => {}, says);
   const flyby = await openFlyby(url);
   const key = Keypair.random();

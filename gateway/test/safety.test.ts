@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock, test } from "node:test";
@@ -19,7 +19,7 @@ import { checkSealed, clientOptions, dueTo, engineAddress, friendbot, fund, gas,
 import { ledgerOf, restoreCopy, saveCopy } from "../src/backup.ts";
 import { asOwner } from "../src/operator.ts";
 import { sentIn, toStellar, withPayers } from "../src/sent.ts";
-import { startSession } from "../src/session.ts";
+import { accountsIn, checkRecords, startSession } from "../src/session.ts";
 import { allOf, readEvents } from "../src/tail.ts";
 import { toText } from "../src/text.ts";
 import { whole } from "../src/whole.ts";
@@ -72,6 +72,10 @@ test("an owner limits, pauses and hands over, the session outlives a long absenc
   const exit = (amount: bigint) => run(wallet(), FlybyToken.v0_1.exit.invocation(xlm!.engine, gas(), { to: toEngine(user.publicKey()), amount: amount * TOKEN }));
   await deposit(9000n);
   await until("the credit", async () => (await has()) === 9000n);
+
+  const names = readdirSync(dir).filter((name) => /^(payments-|journal\.db)/.test(name));
+  const early = join(root, "early");
+  for (const name of names) cpSync(join(dir, name), join(early, name));
 
   const first = Keypair.fromRawEd25519Seed(Buffer.from(JSON.parse(readFileSync(join(dir, "keys.json"), "utf8")).owner, "hex"));
   const owner = await asOwner(net, id, first);
@@ -127,6 +131,13 @@ test("an owner limits, pauses and hands over, the session outlives a long absenc
   assert.deepEqual((await drawn(2n)).key, before.key);
 
   await stop();
+  // One file from before the payouts among the others.
+  for (const older of ["payments-", "journal.db"]) {
+    const mixed = join(root, `mixed-${older}`);
+    cpSync(dir, mixed, { recursive: true });
+    for (const name of names.filter((name) => name.startsWith(older))) cpSync(join(early, name), join(mixed, name));
+    assert.throws(() => checkRecords(mixed, accountsIn(mixed)), (e: Error) => [...e.message.matchAll(/([\w.-]+) is older than/g)].map(([, name]) => name!.startsWith(older)).join() === "true");
+  }
   const [copy, ledger] = [join(root, "copy"), ledgerOf(openRpc(net))];
   await saveCopy(dir, copy, ledger);
   // A deposit that comes while it is off, and Stellar's server forgets all that was.
