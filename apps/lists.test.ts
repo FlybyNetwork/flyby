@@ -178,28 +178,48 @@ test("an app that runs without the site leads to the public one", async () => {
 });
 
 test("the site's links lead to the apps that run, and those to the others say that they weren't started", () => {
-  /** A link as a page has it: a name, a card with the name in bold, a picture alone, or words of a sentence. */
-  const link = (app: string, textContent: string, { strong = "", isFoot = false, isInText = false } = {}) => {
-    const has = (textContent: string) => ({ textContent, append(more: string) { this.textContent += more; } });
-    const bold = strong ? has(strong) : null;
-    return { ...has(textContent), dataset: { app }, style: { cssText: "" }, bold, querySelector: () => bold, closest: () => (isFoot ? {} : null), matches: () => !isInText } as unknown as HTMLAnchorElement & { bold: { textContent: string } | null };
-  };
-  const shown = (apps: Record<string, string>) => {
-    const links = [link("dice", "The live game", { isInText: true }), link("dice", "Open Dice"), link("budget", "Try Budget"), link("dice", "Dice Bank your pot", { strong: "Dice" }), link("dice", " \n "), link("dice", "Dice", { isFoot: true }), link("budget", "Budget", { isFoot: true })];
-    const lede = { textContent: "All of these are live." };
-    lead({ querySelectorAll: () => links, querySelector: () => lede } as unknown as Document, apps);
-    return { lede: lede.textContent, links: links.map((a) => [a.href, a.ariaDisabled, a.bold?.textContent ?? a.textContent]) };
-  };
-  assert.deepEqual(shown({ budget: "https://budget" }), {
-    lede: "Open one and try it with test money. This start left out Dice. A plain npm start has them all.",
-    links: [["https://dice.flyby.network", undefined, "The live game"], [undefined, "true", "Open Dice (not started)"], ["https://budget", undefined, "Try Budget"], [undefined, "true", "Dice (not started)"], [undefined, "true", " \n "], [undefined, "true", "Dice (not started)"], ["https://budget", undefined, "Budget"]],
+  const has = (textContent: string) => ({ textContent, append(more: string) { this.textContent += more; } });
+  /** The links of a real page, with as much of a browser's page around them as this needs. */
+  const linksOf = (html: string, isFoot = false) => [...filled(html).matchAll(/<a(?: class="([^"]*)")? data-app="(\w+)">(.*?)<\/a>(<\/)?/gs)].map(([, classes = "", app, inner, ends]) => {
+    const [, strong] = /<strong>(.*?)<\/strong>/.exec(inner!) ?? [], bold = strong ? has(strong) : null;
+    const is: Record<string, boolean> = { "footer a": isFoot, ".app": classes.split(" ").includes("app") };
+    const matches = (selector: string) => selector.split(", ").some((one) => is[one] ?? assert.fail(`This page can't tell ${one}`));
+    return { ...has(inner!.replace(/<[^>]+>/g, "").trim()), dataset: { app }, style: { cssText: "" }, bold, nextSibling: ends ? null : {}, querySelector: () => bold, closest: () => (isFoot ? {} : null), matches } as unknown as HTMLAnchorElement & { bold: typeof bold };
   });
-  assert.match(shown({}).lede, /left out Dice and Budget\. /);
+  const shown = (path: string, apps: Record<string, string>) => {
+    const html = text(path), links = linksOf(html), foot = linksOf(FOOTER, true), lede = has("as it was"), draws = has("as it was");
+    assert.equal(links.length, html.match(/data-app="/g)!.length, path);
+    lead({ querySelectorAll: () => [...links, ...foot], querySelector: (what: string) => (what === "#draws td" ? draws : lede) } as unknown as Document, apps);
+    const said = (all: typeof links) => all.map((a) => `${a.bold?.textContent ?? a.textContent} > ${a.ariaDisabled ? "nothing" : a.href}`);
+    return { links: said(links), foot: said(foot), lede: lede.textContent, draws: draws.textContent };
+  };
+  const all = Object.fromEntries(apps.map((name) => [name, `https://${name}.test`])), some = { budget: all.budget!, tapline: all.tapline! };
+  const isOut = (title: string) => !["Budget", "Tapline"].includes(title);
+
+  const list = shown("site/apps/index.html", some);
+  assert.deepEqual(list.links, APPS.flatMap(([name, title]) => ["", title, `Open ${title}`].map((words) => (isOut(title) ? `${words && `${words} (not started)`} > nothing` : `${words} > https://${name}.test`))));
+  assert.deepEqual(list.foot, APPS.map(([name, title]) => (isOut(title) ? `${title} (not started) > nothing` : `${title} > https://${name}.test`)));
+  assert.match(list.lede, /^Open one and try it with test money\. This start left out Holdfast, .+, Coin flip and Dice\. A plain npm start has them all\.$/);
+  assert.equal(list.draws, "None since you opened this page. Rolls in Dice would show here, but this start left it out.");
+  assert.match(shown("site/apps/index.html", {}).lede, /^This start left out Tapline, /);
+
+  // "Try Budget" stands after a sentence, and the card with its name further down.
+  for (const path of ["site/index.html", "site/use/index.html"]) {
+    const { links } = shown(path, some);
+    assert.ok(links.includes("Try Budget > https://budget.test") && links.includes("Try Stream (not started) > nothing") && links.includes(`Play ${CELL} (not started) > nothing`), path);
+    assert.deepEqual(links.filter((link) => link.includes("flyby.network")), [], path);
+  }
+  // Those in a sentence keep its words.
+  assert.deepEqual(shown("site/prices/index.html", some).links, ["Tapline > https://tapline.test", "Up or down > https://predict.flyby.network"]);
+  assert.deepEqual(shown("site/docs/project/index.html", some).links, ["live game > https://holdfast.flyby.network"]);
+  assert.deepEqual(shown("site/security/limits/index.html", some).links, ["Exchange > https://exchange.flyby.network"]);
+
   // As on a server, where all run.
-  assert.deepEqual(shown({ budget: "https://budget", dice: "https://dice" }), {
-    lede: "All of these are live.",
-    links: [["https://dice", undefined, "The live game"], ["https://dice", undefined, "Open Dice"], ["https://budget", undefined, "Try Budget"], ["https://dice", undefined, "Dice"], ["https://dice", undefined, " \n "], ["https://dice", undefined, "Dice"], ["https://budget", undefined, "Budget"]],
-  });
+  for (const path of ["site/index.html", "site/apps/index.html", "site/explorer/index.html"]) {
+    const { links, foot, lede, draws } = shown(path, all);
+    assert.deepEqual([lede, draws, foot], ["as it was", "as it was", APPS.map(([name, title]) => `${title} > https://${name}.test`)], path);
+    assert.ok(links.every((link) => / > https:\/\/\w+\.test$/.test(link) && !link.includes("not started")), path);
+  }
 });
 
 test("every page of every app has our mark on its tab and in its foot, and a developer's own app neither", async () => {
