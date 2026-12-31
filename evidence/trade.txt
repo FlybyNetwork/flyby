@@ -1,0 +1,29 @@
+One trade on Exchange from the offer to the market's record on Stellar, on 31 December 2026: on a new session of our own on Stellar's test
+network, on a PC with an AMD Ryzen 7 9850X3D, Linux under WSL2. Both accounts are the script's own, and only our market maker was there besides.
+Other work ran on that PC and the calls came from the same machine, so the milliseconds are no measure of speed. That session is gone.
+Its blocks can't be looked up, but the transaction on Stellar at the end can.
+
+$ node evidence/trade.ts
+2026-12-31T09:45:24.858Z, book G5KPo8TWYfBsiumT5hXjN14J6S728Qfm5CeGAFxgCdi9 at operator 1 of the hub CAVXDDDGIWJVRQ2GPIFZ5V3OHZRV2HYGNWG4IGFOHQWVCHWPKGGXN4EI
+Its record on Stellar: CB42JUAU7KWHOB4SLPBVJ6SAY2EIIQVZ6QW2YVTXGFXYRLNUMMDSJ6V3
+Seller 33Qd6XvD4LphVgQZ6q5fQQNkmsvoqFp8R9rFp3sR3Zfa
+Buyer  EwMFJf1Bahe3fNPicJWfER8y1FUXrwWBLSmp86eMXRRr
+
+Best offers before: $0.1081300 to buy and $0.1082500 to sell
+1. The seller offers 10 XLM at $0.1081900: block 1754, 38 ms, offer 49
+   68zXoJPrKCiWBEbDMhrrSrmCYcCN8sw8iqjz68H39fNe
+2. The buyer orders 10 XLM at up to that: block 1756, 29 ms, got 10 XLM for $1.0819000
+   AVEQPUhdBQNbnRzMXCiNniRMCmhTVSdaNE7ofTkwMk8d
+   What the book told everyone:
+   block 1756: the buyer bought 10 XLM at $0.1081900, from offer 49 of the seller
+3. What each has more or less than before:
+   Seller -10.0000000 XLM, +1.0819000 TESTUSD
+   Buyer  +10.0000000 XLM, -1.0819000 TESTUSD
+4. The book's count on the session: 0 trades before, 1 after, the last at $0.1081900
+5. Its record on Stellar, 53 s later: 0 trades before, 1 after, the last at $0.1081900, 10.0000000 XLM since the save before
+   The market holds 24788.9600000 XLM and owes 24788.9600000 to open offers, and 880.3979878 and 880.3979878 TESTUSD
+   https://testnet.steexp.com/tx/8c6537503b1131c17e095df142b9187ff51dfe69b7b32ae58ef98cb6277a6213
+ok: the buyer took the seller's whole offer
+ok: the seller gave the XLM and got the dollars
+ok: the buyer got the XLM and gave the dollars
+ok: Stellar has the session's count and price
