@@ -76,7 +76,7 @@
 
       <section class="shop">
         <h2>Purchases</h2>
-        <p class="small">The programs buy Bitcoin's price from a shop, one second for 0.01 XLM. No second comes twice. They pay only while the shop answers.</p>
+        <p class="small">The programs buy Bitcoin's price from a shop, one second for 0.01 XLM. No second comes twice. They wait while the shop is closed or has 10 purchases still to answer.</p>
         <p id="got" class="small"></p>
         <p id="none" class="small">Nothing bought yet. The programs start by themselves once a budget is open.</p>
         <ol id="orders" aria-label="Purchases, newest first"></ol>
@@ -150,7 +150,7 @@
         <h2>What you have to trust</h2>
         <ul>
           <li>One operator runs the session. Stellar holds the tokens, and what's left at the end needs the operator's signature to come back. If it goes silent, save the file from “Your money” first. Then reload this page and end the budget here. If there's still no session about an hour later, a button takes its record back on Stellar. You get <a href="http://localhost:5172/security/#money">what's left of the money</a> separately, about a day after asking. For that you need that file and the account that opened the budget. While no session answers, this page has a button for the file too, once you're logged in. What was spent in the last few minutes may still count as yours.</li>
-          <li>Stellar gets only the sum from the operator. It can't check the single payments, whom they went to, or that the sum is true.</li>
+          <li>The operator tells Stellar how much each program paid, and to whom. Stellar refuses what you didn't sign for. It can't check the single payments, or that what it's told is true.</li>
           <li>The shop is paid before it answers, and nothing makes it answer.</li>
           <li>Anyone can read these prices on the session for free. The shop stands in for one that sells data.</li>
           <li>This is an unaudited prototype on a test network. Use test money only.</li>
