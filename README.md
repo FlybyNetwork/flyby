@@ -22,31 +22,22 @@ team](https://flyby.network/status/#councils). Until they sign with us, we sign 
 ## Who it's for
 
 - **Instead of a call to Stellar for each step:** 50 price changes, one after the other, took [5.3 seconds](evidence/single-offer.txt) on a session, and
-  would take about 4 minutes at one a ledger. Fees are low on Stellar already. What a session saves is time.
+  would take about 4 minutes at one a ledger. What a session saves is time, as fees are low on Stellar already.
 - **Instead of your own server:** the rules are a public contract, [anyone can run a session's blocks again](https://flyby.network/docs/council/#witness)
   in its first seven days, and a contract on Stellar holds the money. You still have to trust the operator. [The three ways compared](https://flyby.network/use/#compare)
 - **With a contract you already have:** one of Stellar's examples sends its prices to a session with 149 lines added and 1 removed in the contract,
   and its own test still passes ([the diff](evidence/single-offer.diff), which also has the new tests and two dependencies). The contract for the session has 120 lines, and 42 of them are new. [Do the same with yours](https://flyby.network/docs/from-soroban/)
 
 **Exchange**, [our order book for XLM](https://exchange.flyby.network), is the app to look at first. Nearly all its offers are from our own market maker,
-and [anybody can run one beside it](apps/exchange/README.md#join-the-book). Say you move your offers four times a second. On Stellar 1 in 20 of those
-moves can take effect before the next one, and in a session all of them can, while few others trade. From a home an offer took
-[65 to 69 ms](evidence/offers.txt), and 3.2 seconds in Stellar's own order book, at the median.
+and [anybody can run one beside it](apps/exchange/README.md#join-the-book).
 
-- **What that's worth** to a market maker depends on how close to the price it quotes. [In our model](https://flyby.network/use/exchange/#how-often) of two
-  days of XLM's prices, those moves saved it money at 0.02% from the price and further out, against takers who are only as quick as the maker.
-  At 0.005% and 0.01% they could cost more or less.
-- **Many at once:** each block of a session takes one call that changes Exchange's order book, and one such call can take back all of an account's
-  offers and place up to 16 new ones. On a PC, sending straight to the engine and waiting for each answer, one maker alone got
-  [66 such calls a second](evidence/book-rate.txt) on a quick disk. With 10 people who each moved an offer without a pause, 72 ran a second, 1 to 3 of them the
-  maker's, whose every call moved tokens. When the PC's disk was slower, [44 ran in all](evidence/book-long.txt).
-  On the quick disk a call took 86 to 93 ms at the median, and 221 to 266 ms for the maker. Our market maker's calls usually move no tokens. While
-  the disk got slower, it got [16 to 18 a second, of 44 to 61 in all](evidence/book-rule.txt).
-- **Room in the book:** Exchange keeps up to 32 offers on each side. When a side is full, the offer that promises the least makes way, which is the
-  smallest for its distance from the price. An account with more than 8 offers there loses one of its own. [Its other limits](apps/exchange/README.md)
+- **Quicker offers:** from a home an offer took [65 to 69 ms](evidence/offers.txt), and 3.2 seconds in Stellar's own order book, at the median.
+- **One call a block:** each block takes one call that changes the book, and in our runs on a PC's disk
+  [44 to 72 of them ran a second](apps/exchange/README.md#many-at-once) in all.
 - **An ordinary exchange** has more traders and coins, and is ready for real money. [What each does better](https://flyby.network/use/exchange/#ordinary)
-- **Payments:** in [Budget](https://budget.flyby.network) programs buy data, one payment after another, and a contract refuses each one that goes over
-  the limits that the owner signed.
+
+In [Budget](https://budget.flyby.network) programs buy data, one payment after another, and a contract refuses each one that goes over the limits
+that the owner signed.
 
 The rest of our [eleven apps](https://flyby.network/apps/) are reference apps. Their money is test money, and
 [some of their players are our bots](https://flyby.network/docs/project/#real). [Stellar by itself is better](https://flyby.network/use/#choose)
@@ -78,14 +69,12 @@ This starts a session on Stellar testnet, the site and Tapline. `npm start` alon
 every page, and `Ctrl-C` stops them.
 
 - You need Node 22.18 or newer. `npm start` fetches the engine for Linux on x86-64 and for Macs with an Apple chip. On an
-  [older or other system](https://flyby.network/docs/operator/#our-engine) it needs [Rust](https://rustup.rs). Or use only Docker and `docker compose up`.
-  On a Mac with an Intel chip only Docker works for this, but
-  [a project of your own](https://flyby.network/docs/quickstart/#your-own-project) on our session doesn't need it.
+  [older or other system](https://flyby.network/docs/operator/#our-engine) it needs [Rust](https://rustup.rs).
+- Or use only Docker and `docker compose up`. On a Mac with an Intel chip that's the only way.
 - With all apps it takes 8 GB of memory, well over 10 GB of free disk, and right after the start about 6 processor threads.
 - Don't leave it on for days. It keeps its whole history, [about 2 GB a day](evidence/at-rest.txt) idle and far more in use, and on an ext4 disk the
-  engine stops for good after [a day at full speed](https://flyby.network/docs/operator/#disk). `npm start -- --keep-hours=12` lets
-  [old events and receipts go](https://flyby.network/docs/operator/#old-blocks). It needs our build of the engine, which the Docker image doesn't have.
-- It needs no environment variables ([two are optional](https://flyby.network/docs/local/#three-ways)) and no keys. Testnet's faucet pays.
+  engine stops for good after [a day at full speed](https://flyby.network/docs/operator/#disk).
+- It needs no environment variables and no keys. Testnet's faucet pays.
 - Ports 5172, 8787 and 8788 have to be free. The apps are at 5171, 5173, 5175 to 5179 and 5181 to 5184.
 
 [More on running it](https://flyby.network/docs/local/)

@@ -87,11 +87,13 @@ test("each figure about calls that change the book is the recorded one", () => {
   const equal = range([...text("evidence/book-share.txt").matchAll(/equal share is ([\d.]+)%/g)].map(([, n]) => Number(n)));
   // Of the maker beside 10 people, in the runs on a disk: all calls, and the maker's own.
   const beside10 = [...text("evidence/book-rate.txt").matchAll(/^== run \d, disk,[^]*?^The maker beside 10 people.*\n([^]*?)^== run/gm)].map(([, said]) => [...said!.matchAll(/took (\d+) ms at the median/g)].map(([, n]) => Number(n)));
+  const all = (where: string) => [...rates, ...shares, ...rules].filter((it) => it.where === where).map((it) => it.all);
   const waits = (which: number) => beside10.map((it) => it[which]!);
   const said: [where: string, words: string, sentences: string[]][] = [
-    ["README.md", flat("README.md"), [`one maker alone got ${rate(alone, "disk")} such calls a second on a quick disk. ${mixed()}. On the quick disk a call took ${range(waits(0))} ms at the median, and ${range(waits(1))} ms for the maker. ${ours}.`]],
+    ["README.md", flat("README.md"), [`on a PC's disk ${range([...all("disk"), Number(quick.all), Number(slow.all)])} of them ran a second in all`]],
     ["Exchange's README", flat("apps/exchange/README.md"), [
-      `one maker alone got ${rate(alone, "disk")} calls a second on a quick disk, each with all ${offers} offers. ${mixed()}. ${ours}.`, `placed the same offers again got ${none} of 100 calls`,
+      `one maker alone got ${rate(alone, "disk")} calls a second on a quick disk, each with all ${offers} offers. ${mixed()}.`,
+      `on the quick disk a call took ${range(waits(0))} ms at the median, and ${range(waits(1))} ms for the maker.`, `**Our market maker's calls** ${ours.slice("Our market maker's calls ".length)}.`, `placed the same offers again got ${none} of 100 calls`,
     ]],
     ["Limits", flat("site/docs/reference/limits/index.html"), [
       `one maker alone changed Exchange's book ${rate(alone, "disk")} times a second on a quick disk. ${mixed("calls ")}, as the engine waits for the disk with each block. ${ours}.`,
