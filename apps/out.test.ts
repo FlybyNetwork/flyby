@@ -214,21 +214,25 @@ for (const name of ["budget", "stream"] as const) {
   });
 }
 
-test("a page that a link opens has the file for whoever is logged in, and no buttons for a record", async () => {
-  [app, parts, tries, answers, word] = ["stream", new Map(), 0, false, undefined];
-  [had, lent] = [{ [me]: 1 }, new Map([[`${me} 0`, { operator: 3, delegation: 1n }]])];
-  logIn(me);
-  Object.assign(location, { search: "?stream=3-0" });
-  const page = "./stream/src/main.ts?link";
-  void import(page);
-  await until(() => file()?.hidden === false, "the file can be saved");
-  await some();
-  assert.deepEqual([says(), can("ask"), can("take")], [`Can't reach the session. Trying again.${SECRET}`, false, false]);
-  file()!.press();
-  assert.deepEqual(files.splice(0), ["saved stream 3 2", "noted stream 3 2"]);
-  Object.assign(location, { search: "" });
-  await leaves();
-});
+for (const [of, label, saved] of [["3-0", "Save the file for your money", "stream 3 2"], ["2-0", "Save the file of session 2", "stream-2 2 1 partial"]] as const) {
+  test(`a page that a link to ${of} opens has the file of that session for whoever is logged in, and no buttons for a record`, async () => {
+    [app, parts, who, tries, answers, word] = ["stream", new Map(), undefined, 0, false, undefined];
+    [had, lent] = [{ [me]: 1 }, new Map([[`${me} 0`, { operator: 3, delegation: 1n }]])];
+    Object.assign(location, { search: `?stream=${of}` });
+    const page = `./stream/src/main.ts?${of}`;
+    void import(page);
+    await until(() => says() === "Can't reach the session. Trying again. If this stream pays you, log in to save the file for your money.", "it says what a log-in is for");
+    logIn(me);
+    await until(() => file()?.hidden === false, "the file can be saved");
+    await some();
+    assert.deepEqual([says(), can("ask"), can("take")], [`Can't reach the session. Trying again.${SECRET}`, false, false]);
+    assert.deepEqual((part("said").children as Element[]).map(({ textContent }) => textContent), [label]);
+    file()!.press();
+    assert.deepEqual(files.splice(0), [`saved ${saved}`, `noted ${saved.replace("-2", "")}`]);
+    Object.assign(location, { search: "" });
+    await leaves();
+  });
+}
 
 test("one that can be taken back comes first, then one that nobody asked for, however many there were", async () => {
   const { lentBy } = await import("./out.ts"), { budgets } = await import("./budget/src/out.ts");

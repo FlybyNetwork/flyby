@@ -50,12 +50,14 @@ const { joined, network: net } = joinOrLeave({
   who: () => signIn.who,
   // A link shows a stream, and whoever is paid by it needs the file as well.
   owner: () => (watched ? undefined : signIn.who),
+  // The pay is where the link says, also once the page is for a later session.
+  ...(operator && { operator: Number(operator) }),
   records: streams,
   what: "your stream's record",
   lent: "End your stream here, and take its record back in about an hour. Its money comes separately.",
   ask: "ask",
   take: "take",
-  idle: (isAway) => (!isAway || watched || signIn.who ? "" : "If you have a stream open, log in to end it."),
+  idle: (isAway) => (!isAway || signIn.who ? "" : watched ? "If this stream pays you, log in to save the file for your money." : "If you have a stream open, log in to end it."),
 });
 /** Before the player's keys are read. */
 const signIn = startSignIn({

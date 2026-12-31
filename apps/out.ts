@@ -213,10 +213,11 @@ function moneyOf(taken: Taken[]) {
 const SECRET = "The file is also for what's kept for your Stellar address. Keep it to yourself: whoever has it can use your money here.";
 
 /** Joins the session as `join` does, for a page whose player signs in. While it's away, they get home what they lent, and can save the file
- * that gets their money. `name` is what the app's keys start with, and `owner` whose records they are, if that isn't `who`. `network` comes with the session, or after the first
+ * that gets their money. `name` is what the app's keys start with, and `owner` whose records they are, if that isn't `who`.
+ * `operator` is of the session that the page was opened for, if that may be another one. `network` comes with the session, or after the first
  * try that failed. `idle` is said while nothing is lent, and `ended` hears that one was ended or
  * taken back, or may have been. */
-export function joinOrLeave({ name, who, owner = who, records, idle, ended = () => {}, ...says }: { name: string; who: () => SignedIn | undefined; owner?: () => SignedIn | undefined; records: (on: On) => Numbered; idle: (isAway: boolean) => string; ended?: (on: On) => void } & Pick<Says, "what" | "lent" | "ask" | "take">) {
+export function joinOrLeave({ name, who, owner = who, operator, records, idle, ended = () => {}, ...says }: { name: string; who: () => SignedIn | undefined; owner?: () => SignedIn | undefined; operator?: number; records: (on: On) => Numbered; idle: (isAway: boolean) => string; ended?: (on: On) => void } & Pick<Says, "what" | "lent" | "ask" | "take">) {
   let out: ReturnType<typeof waysOut> | undefined, loan: ReturnType<typeof lentBy> | undefined;
   let status: Contracts | undefined;
   let isKnown!: (network: StellarNetwork) => void;
@@ -254,7 +255,7 @@ export function joinOrLeave({ name, who, owner = who, records, idle, ended = () 
       draw: (free) => { for (const id of [says.ask, says.take]) $(id).hidden = !free.includes(id); },
     });
     const text = out.tell(isAway), isIn = isAway && !!who();
-    offer(isIn ? [on.operator, ...lent.operators] : []);
+    offer(isIn ? [operator ?? on.operator, ...lent.operators] : []);
     return [text || idle(isAway), isIn ? SECRET : ""].filter(Boolean).join(" ");
   }, name).then(async (there) => {
     for (const file of files.values()) file.remove();
