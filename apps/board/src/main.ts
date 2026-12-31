@@ -108,28 +108,30 @@ async function save(ended: number) {
 
 /** What the last press that failed was told. */
 let trouble = "";
-let player: ReturnType<typeof flyby.wallet> | undefined;
+let wallet: Promise<ReturnType<typeof flyby.wallet>> | undefined;
 let funded: Promise<void> | undefined;
 /** Kept in this browser. Only who presses needs one, and the faucet's tokens for calls. */
 async function ready() {
-  player ??= flyby.wallet(keysFor(contracts.home).player);
-  funded ??= fund(flyby, player.account.address).catch((e) => {
+  // Once for all presses, also while the browser has no room for the keys yet.
+  const player = await (wallet ??= keysFor(contracts.home, (why) => say(trouble = why)).then(({ player }) => flyby.wallet(player)));
+  const used = funded ??= fund(flyby, player.account.address).catch((e) => {
     funded = undefined;
     throw e;
   });
-  await funded;
-  return player;
+  await used;
+  return { player, used };
 }
 
 async function press(blue: boolean) {
   if (!view || delegation === undefined || sent >= AT_ONCE) return;
   sent++;
-  const isReady = ready(), used = funded;
+  let used: typeof funded;
   try {
-    const player = await isReady;
+    const its = await ready();
+    used = its.used;
     // Only now, as the faucet may take a while the first time, and a press for a round that has ended counts for nothing.
     if (!view) return;
-    await run(player, Board.v0_1.press.invocation(app, gas(), { delegation, round: view.round, blue }));
+    await run(its.player, Board.v0_1.press.invocation(app, gas(), { delegation, round: view.round, blue }));
     if ($("notice").textContent === trouble) say("");
   } catch (e) {
     // The next press gets more, unless one is at it already.

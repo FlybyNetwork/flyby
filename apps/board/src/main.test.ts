@@ -32,6 +32,9 @@ const calls: { delegation: bigint; round: bigint; blue: boolean }[] = [];
 let saved = { red: 1, blue: 1, even: 0 };
 let [funds, refuses] = [0, ""];
 let faucet: Promise<void> | undefined;
+/** Until then the browser doesn't keep the player's keys. */
+const room = Promise.withResolvers<void>();
+let wallets = 0;
 let answers = Promise.withResolvers<void>();
 let shown: () => Promise<void> = async () => {};
 /** Of the wait for Stellar that is on: asks once more, or gives up. */
@@ -60,7 +63,7 @@ mock.module("@flyby/sdk", { namedExports: {
 } });
 mock.module("../../join.ts", { namedExports: { join: async () => ({ contracts: { app: "APP", home: "HOME" }, flyby: {
   status: { operator: 3 }, client: {},
-  wallet: () => ({ account: { address: "ME" } }),
+  wallet: () => { wallets++; return { account: { address: "ME" } }; },
   watch: ({ read, show }: { read: () => Promise<unknown>; show: (state: unknown) => void }) => {
     shown = async () => show(await read());
     void shown();
@@ -74,7 +77,11 @@ mock.module("./board.ts", { namedExports: { Board: { v0_1: {
 } } } });
 mock.module("../../buttons.ts", { namedExports: { $: part, able: (button: Part, can: boolean) => { button.disabled = !can; }, whyNot: (e: Error) => e.message } });
 mock.module("../../lent.ts", { namedExports: {
-  keysFor: () => ({ player: new Uint8Array(32) }),
+  keysFor: async (_: string, say: (why: string) => void) => {
+    say("No room for the keys");
+    await room.promise;
+    return { player: new Uint8Array(32) };
+  },
   recordOf: async () => {
     asked.push(locked);
     if (isDown) throw new Error("fetch failed");
@@ -120,11 +127,16 @@ test("a page that opens before the board is there finds it once it is", async ()
 test("presses go out at once, five at a time, and for the round that is shown", async () => {
   for (let i = 0; i < 7; i++) press(i % 2 ? "blue" : "red");
   await settle();
+  assert.deepEqual([calls.length, funds, text("notice")], [0, 0, "No room for the keys"]);
+  room.resolve();
+  await settle();
+  assert.equal(wallets, 1);
   assert.deepEqual(calls, [false, true, false, true, false].map((blue) => ({ delegation: 7n, round: 4n, blue })));
   assert.equal(funds, 1);
   here.set(7n, board({ red_rounds: 2n, blue_rounds: 1n, round: 4n, red: 3n, blue: 2n, ms_left: 29_500n }));
   answers.resolve();
   await settle();
+  assert.equal(text("notice"), "");
   assert.deepEqual([text("reds"), text("blues"), part("mark").style.left], ["3", "2", "48%"]);
   time += 10_000;
   tick();
