@@ -58,6 +58,8 @@ Others have built on Flyby too:
 - [Endless Defense](https://endless-defense.vercel.app), also by mxn-11: a tower defense whose waves never end. The field runs in the browser, and the contract on the session
   holds gold, lives and score, takes the price of each tower and settles each wave. The score goes to Stellar when the player saves it ([code](https://github.com/mxn-11/endless-defense))
 - [Pull the Cord](https://pullthecord-flyby.vercel.app) by orjinameh: a game where a thief takes coins from a safe and the owner pulls a cord to catch them ([code](https://github.com/orjinameh/pull-the-cord))
+- [Downtick](https://playdowntick.vercel.app) by fxjrin: an auction where the price falls, and whoever buys first wins what it fell by, in points. Both contracts and the
+  page are written in the language [Blood](https://github.com/anomalyco/blood), with [a library of their own](https://github.com/bloodstellar/flyby) in place of our Rust SDK ([code](https://github.com/fxjrin/downtick))
 
 These are their own projects, on our public session. We don't check them or run their pages.
 
