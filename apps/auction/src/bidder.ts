@@ -176,6 +176,8 @@ export class Bidder extends Account {
     if (!all.length) return found;
     this.#known.set(auction, all);
     const about = { addresses: [this.app], topics: { auction } };
+    let isOld = false;
+    const older = () => { isOld = true; };
     // From the newest back to the first bid, before which nothing was opened.
     await past(client, [BidEvent.filter(about), OpenEvent.filter(about), RefuseEvent.filter(about)], (event) => {
       const [bid, open, refused] = [BidEvent.decode(event), OpenEvent.decode(event), RefuseEvent.decode(event)];
@@ -183,10 +185,10 @@ export class Bidder extends Account {
       if (open) amounts.set(String(open.fields.bidder), open.fields.amount);
       if (refused) back.set(String(refused.fields.bidder), refused.fields.kept);
       return true;
-    }, () => sealed.size >= all.length);
+    }, () => sealed.size >= all.length, undefined, older, undefined, older);
     // Each bid is opened or given back by then. An event that is still on its way is looked for again, one from too far back is not: what
-    // came of a bid is newer than the bid.
-    if (wasOver && [...sealed.keys()].every((who) => amounts.has(who) || back.has(who))) this.#over.set(auction, found);
+    // came of a bid is newer than the bid, and an empty list from which nothing was left out is behind.
+    if (wasOver && (sealed.size || isOld) && [...sealed.keys()].every((who) => amounts.has(who) || back.has(who))) this.#over.set(auction, found);
     return found;
   }
 

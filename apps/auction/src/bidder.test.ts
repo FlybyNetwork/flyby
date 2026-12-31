@@ -242,7 +242,8 @@ test("the bids of a finished lot are read once, and again only while what became
   }
   const [sealed, opened, back] = [[event(BidEvent, 6, { seal: 6 }), event(BidEvent, 5, { seal: 5 })], event(OpenEvent, 5, { amount: 31n }), event(RefuseEvent, 6)];
   let [events, asked, over, nextCursor] = [sealed, 0, false, null as string | null];
-  Object.assign(flyby.client, { getEvents: async () => (asked++, { events, nextCursor }) });
+  let oldestIndexedBlockHeight = 1n;
+  Object.assign(flyby.client, { getEvents: async () => (asked++, { events, nextCursor, oldestIndexedBlockHeight }) });
   t.mock.method(Auction.v0_1.bidders, "view", (async () => ({ value: [5, 6].map(address) })) as never);
   t.mock.method(Auction.v0_1.sale, "view", (async () => ({ value: { over } })) as never);
   t.mock.method(Auction.v0_1.bidOf, "view", (async () => ({ value: null })) as never);
@@ -258,8 +259,7 @@ test("the bids of a finished lot are read once, and again only while what became
   assert.equal(await times(3), 3, "more could still come");
   over = true;
   await bidder.look(4n);
-  events = [sealed[1]!];
-  assert.equal(await times(2), 2, "the session's list of events is behind");
+  for (events of [[], [sealed[1]!]]) assert.equal(await times(2), 2, "the session's list of events is behind");
   events = [opened, ...sealed];
   assert.equal(await times(2), 2, "one that was given back is not there yet");
   events = [opened, back, ...sealed];
@@ -277,6 +277,12 @@ test("the bids of a finished lot are read once, and again only while what became
   [events, asked, nextCursor] = [[], 0, "more"];
   for (let i = 0; i < 3; i++) assert.equal((await later.bids(4n)).length, 2);
   assert.equal(asked, 20);
+  // Or it has let go of the blocks.
+  const latest = new Bidder(flyby, { home, app });
+  await latest.look(4n);
+  [asked, nextCursor, oldestIndexedBlockHeight] = [0, null, 7n];
+  for (let i = 0; i < 3; i++) assert.equal((await latest.bids(4n)).length, 2);
+  assert.equal(asked, 1);
   // One bid is that old, and the end isn't.
   const partly = new Bidder(flyby, { home, app });
   await partly.look(4n);
