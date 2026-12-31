@@ -181,11 +181,15 @@ test("each signed call counts for its account: the operator's programs, a listed
     await fund(operator, wallet.account.address, 20n * TOKEN);
     await feedOf(wallet);
   }
-  const told = await (await fetch(`${url}/calls`)).json();
+  let told: any;
   const callersIn = (group: "ours" | "bots" | "others") => told[group].newest.map((c: { account: string }) => c.account);
+  // Our engine tells of a call's block just after its receipt, and the call counts from then on. The last one was other's.
+  await shows(async () => {
+    told = await (await fetch(`${url}/calls`)).json();
+    return callersIn("others").includes(nameOf(other!));
+  }, true, "the last call counts");
   assert(callersIn("ours").includes(nameOf(own!)));
   assert.deepEqual([...new Set(callersIn("bots"))], [nameOf(bot!)]);
-  assert(callersIn("others").includes(nameOf(other!)));
   assert(!callersIn("others").includes(nameOf(own!)) && !callersIn("others").includes(nameOf(bot!)));
   const { accounts } = await (await fetch(`${url}/status?accounts`)).json();
   assert(accounts.ours.includes(nameOf(own!)) && accounts.ours.includes(nameOf(key)));
