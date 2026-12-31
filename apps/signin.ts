@@ -676,7 +676,7 @@ export function startSignIn(options: SignInOptions): SignIn {
     const isOpen = () => asking === now;
     // Without it they are in all the same.
     const arrival = await (async () => options.arrival?.())().catch((e) => void console.warn(e));
-    if (arrival && !(await arrival.isHere().catch(() => false)) && isOpen()) {
+    if (arrival && !arrival.isAside && !(await arrival.isHere().catch(() => false)) && isOpen()) {
       try {
         sessionStorage.setItem(arriving, String(Date.now()));
       } catch {
@@ -708,12 +708,12 @@ export function startSignIn(options: SignInOptions): SignIn {
     if (now.dialog) now.dialog.end();
     else closed();
     // The session may be back in seconds, and nobody loads the page again for that.
-    if (!arrival) greet();
+    if (!arrival || arrival.isAside) greet(!!arrival);
   }
 
   let greeting: AbortController | undefined;
-  /** Brings the money to one who is signed in already with the first sign that somebody is there. */
-  function greet() {
+  /** Brings the money to one who is signed in already with the first sign that somebody is there, or at once if they just were. */
+  function greet(isAround = false) {
     if (!options.arrival) return;
     greeting?.abort();
     const mine = (greeting = new AbortController()), { signal } = mine;
@@ -733,6 +733,7 @@ export function startSignIn(options: SignInOptions): SignIn {
       }
     };
     for (const sign of ["pointermove", "pointerdown", "keydown"]) addEventListener(sign, seen, { signal });
+    if (isAround) void seen();
     if (!matchMedia("(pointer: coarse)").matches) return;
     // A finger gives no sign before it taps, so there someone who stays is enough.
     const stays = () => void setTimeout(seen, 1000);

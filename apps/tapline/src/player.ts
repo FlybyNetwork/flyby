@@ -63,6 +63,8 @@ export class Player extends Account {
   override arrival(beside: HTMLElement, isComing = () => false): Arrival {
     return {
       beside,
+      // A phone, as in "style.css". There the squares are all below the dialog, and a tap waits for the dollars by itself.
+      isAside: globalThis.matchMedia?.("(max-width: 639px), (max-height: 480px)").matches,
       amount: 1000,
       text: (amount) => `$${amount.toLocaleString("en")}`,
       isHere: async () => isComing() || (await this.funds()).held >= LEAST,
