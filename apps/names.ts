@@ -198,18 +198,13 @@ async function agree() {
   if (!isOn) return;
   const who = whoPlays();
   const [here, usual] = [known.get(mine!.account), defaultOf(mine!.account)];
-  // What a region refused for good is no name for the account either.
-  const own = refused?.until === Infinity && chosen() === refused.name ? undefined : chosen();
-  // They had one before they last logged out, or signed up. The key's own usual one is what a guest has who wanted none, and one who emptied
-  // theirs wants none, whatever a region still has.
-  const had = own !== "" && here && here !== usual && here !== defaultName(mine!.account) ? here : own;
+  // They had one before they last logged out, or signed up. The key's own usual one is what a guest has who wanted none.
+  const had = here && here !== usual && here !== defaultName(mine!.account) ? here : chosen();
   if (who && who.name === undefined && had) {
     signedIn({ ...who, name: had });
     tell();
   }
-  const wanted = who ? who.name ?? had : own;
-  // They chose one in another app since.
-  if (who?.name && own === "") localStorage.removeItem(CHOSEN);
+  const wanted = who ? who.name ?? had : chosen();
   if (!who && wanted === undefined) return;
   const name = wanted || usual;
   if (name === here || (name === refused?.name && Date.now() < refused.until)) return;
