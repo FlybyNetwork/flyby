@@ -30,8 +30,9 @@ export class Posting {
   #since?: bigint;
   #nextAt = 0;
   #answerAt = 0;
-  /** While one is under way the books stay at its block, or it would never end. */
-  #round?: { due?: number };
+  /** While one is under way only cash-outs move the books on, or it would never end. What they bring can take the places of the `wins` that
+   * were due when it began, so after `due` accounts it goes on for those, with at most `more` transactions. */
+  #round?: { due?: number; wins?: Set<string>; more: number };
   #isKnown = false;
   /** The hub counts otherwise than we thought, so all of it is read again. */
   #isOff = false;
@@ -87,15 +88,17 @@ export class Posting {
         // Not up to the newest: somebody can fill a session faster than it is counted.
         const block = await this.#books.count(this.#block());
         if (block < this.#since) throw new Error(`Results are counted up to block ${block} of ${this.#since}`);
-        this.#round = {};
+        this.#round = { more: 1 };
         await this.#look();
         if (this.#state.closed) return false;
       } else if (!this.#isKnown) await this.#look();
       const round = this.#round;
       if (this.#now() - this.#news.from >= this.#everyMs) this.#news = { left: MOST_NEW, from: this.#now() };
-      const { changes, due, block } = await this.#books.next({ mostNew: this.#news.left, without: this.#overpaid, most: this.#most });
+      const { changes, due, wins, block } = await this.#books.next({ mostNew: this.#news.left, without: this.#overpaid, most: this.#most });
       round.due ??= due;
-      if (!changes.length || round.due <= 0) {
+      const missing = (round.wins ??= new Set(wins));
+      const isLate = round.due <= 0;
+      if (!changes.length || (isLate && !(round.more > 0 && wins.some((id) => missing.has(id))))) {
         this.#round = undefined;
         const rest = (this.#cost / MOST_A_DAY) * DAY_MS;
         this.#nextAt = this.#now() + Math.max(this.#everyMs, rest);
@@ -106,6 +109,7 @@ export class Posting {
       }
       await this.#post(changes, block, signal);
       round.due -= changes.length;
+      round.more += isLate ? -1 : 1;
       this.#news.left -= changes.filter((c) => c.isNew).length;
       return true;
     } catch (e) {
@@ -205,6 +209,7 @@ export class Posting {
       throw e;
     }
     await this.#books.told(number, changes);
+    for (const c of changes) this.#round?.wins?.delete(idOf(c));
     this.#most = Math.min(MOST, this.#most * 2);
     this.#state = { posted: this.#now(), putOff: this.#state.putOff };
   }

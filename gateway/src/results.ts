@@ -321,8 +321,9 @@ export class Books {
       .all(after?.token ?? "", after?.player ?? "", most) as Row[]).map(changeOf);
   }
 
-  /** What to post next, and how many are due in all. `waiting` has the ids of those who wait for it, and `without` of those whom the hub
-   * refuses. Reads only what changed: anyone can make millions of accounts. */
+  /** What to post next, how many are due in all, with the tiny losses that a win needs, and the ids of the `wins` that all losses cover.
+   * `waiting` has the ids of those who wait for it, and `without` of those whom the hub refuses. Reads only what changed: anyone can make
+   * millions of accounts. */
   next({ waiting = new Set(), mostNew = MOST, without, most }: Next = {}) {
     this.#settle();
     const rows = [
@@ -337,7 +338,9 @@ export class Books {
     for (const id of without ?? []) changes.delete(id);
     const all = [...changes.values()];
     const room = new Map([...this.#tokens.values()].map((token) => [token, -this.#note(`said ${token}`)]));
-    return { changes: pick(all, room, waiting, mostNew, most), due: all.filter(isWorth).length };
+    const whole = pick(all, room, waiting, mostNew, Infinity);
+    const wins = whole.filter((c) => by(c) > 0n).map(idOf);
+    return { changes: pick(all, room, waiting, mostNew, most), due: new Set([...all.filter(isWorth), ...whole]).size, wins };
   }
 
   find(id: string): Change | undefined {
@@ -459,7 +462,7 @@ export function openBooks(url: string, file: string, tokens: Token[]) {
     /** Goes on for up to half a second, and returns the block it has come to. That can be a later one, if it was there before. */
     count,
     /** As of the block it has come to, which goes with them: another question may have moved it on. */
-    next: (how: Next) => ask<{ changes: Change[]; due: number; block: bigint }>({ what: "next", how }),
+    next: (how: Next) => ask<{ changes: Change[]; due: number; wins: string[]; block: bigint }>({ what: "next", how }),
     told: (number: bigint, results: OnHub[], everything?: boolean) => ask<void>({ what: "told", number, results, everything }),
     /** Counts like `count`, and once it has come to that block and no further, names the first of these that isn't so. In one go, or another question could move it on in between. */
     check: (height: bigint, results: { token: string; player: string; result: bigint }[]) => ask<{ at: bigint; wrong?: { token: string; player: string } }>({ what: "check", height, results }),
