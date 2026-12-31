@@ -14,7 +14,7 @@ import { past } from "../../past.ts";
 import { type SignIn, startSignIn } from "../../signin.ts";
 import { Bets } from "./bets.ts";
 import { type Board, Chart, firstOnSale, isSelling, type Mark, PAST, payAt, refusedFor, renewed, ROWS } from "./chart.ts";
-import { chosen, COLUMN, COLUMNS, columnAt, DOLLAR, dollars, exactly, fillIn, followBoth, Heights, inUnits, LEAD, leastFor, linkTo, marketIn, MOST_PAYOUT, oddsOf, PAIRS, PATIENCE, playedOn, remember, SLIPS, STAKES, WAIT } from "./market.ts";
+import { chosen, COLUMN, COLUMNS, columnAt, DOLLAR, dollars, exactly, followBoth, Heights, inUnits, LEAD, leastFor, linkTo, marketIn, MOST_PAYOUT, oddsOf, PAIRS, PATIENCE, playedOn, readMissed, remember, SLIPS, STAKES, WAIT } from "./market.ts";
 import { cameBack, logInFirst } from "./enter.ts";
 import { Book } from "./feed.ts";
 import { isCut, LOOKS, type Market } from "./odds.ts";
@@ -754,12 +754,10 @@ async function open() {
     for (const event of recent.reverse()) if (event.topics.player.join() !== me && Number(event.fields.column) >= now) seen(event);
   };
   /** The line from before this page listened, or while it was away. */
-  const fill = async (at: number) => {
-    const now = Math.floor(at / 1000);
-    // One that cannot be read leaves a gap in the line, and not all of it out.
-    const kept = await Promise.all(Array.from({ length: PAST }, (_, i) => barsOf([now - PAST + i]).catch(() => [])));
-    fillIn(prices, kept.flat());
-  };
+  const fill = (at: number) => readMissed(prices, at, PAST, barsOf, async () => {
+    const { value } = await FlybyFeed.v0_1.quote.view({ client, address: feed, args: undefined });
+    return value ? { at: Number(value.at / 1_000_000n), price: Number(value.price) / 1e8 } : undefined;
+  });
   let heard = performance.now();
   const follow = (other?: string) => flyby.follow({
     contracts: [feed, app, ...(other ? [engineAddress(other)] : [])],
@@ -777,7 +775,7 @@ async function open() {
           // The board goes by what the chart shows, which is after the next frame.
           if (!prices.length) {
             requestAnimationFrame(() => void ask());
-            void fill(at);
+            fill(at).catch(() => fill(at)).catch(console.warn);
             // Both need the session's time, which the first price tells.
             recall().then(seeOthers).catch(console.warn);
           }

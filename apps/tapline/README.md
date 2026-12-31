@@ -93,6 +93,8 @@ One operator runs the session and posts the prices. Read
   no slippage of 20% or less. With 20% any fall on the way was enough, and 3 of 10 taps came back
   [in our test](../../evidence/odds-bitcoin-testnet.txt).
 - **A column stays open while a tap on it isn't decided,** for up to an hour. Until then the pool can't use what is set aside for it.
+- **Right after a lost connection the page can show a square as touched that wasn't,** if the price moved unheard just before a column's
+  edge. The contract goes by its own prices, so no real bet is paid wrongly, but a practice square can win that way.
 - **The contract needs a price feed that has `seen_since`.** A session opened before that was added needs to be opened anew. If an
   earlier version made the market, only that one can settle its bets, so end the session with it first. Otherwise `npm start` and the keeper
   refuse, and change nothing.

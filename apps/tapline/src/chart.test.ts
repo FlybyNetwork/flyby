@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test, type TestContext } from "node:test";
-import { type Board, Chart, eased, firstOnSale, follow, refusedFor, renewed, ROWS, squaresOn } from "./chart.ts";
-import { COLUMN, COLUMNS, Heights, leastFor, PAIRS, playedOn } from "./market.ts";
+import { type Board, Chart, eased, firstOnSale, follow, piecesOf, refusedFor, renewed, ROWS, squaresOn } from "./chart.ts";
+import { Book } from "./feed.ts";
+import { COLUMN, COLUMNS,Heights, leastFor, PAIRS, playedOn } from "./market.ts";
 import { multiplier } from "./odds.ts";
 import { countdown } from "./panel.ts";
 
@@ -110,7 +111,7 @@ test("a square that is not on sale beside others that are shows a dash, the pric
     // The second time all has faded in.
     for (let i = 0; i < 2; i++) {
       Object.assign(chart, { drawn: performance.now() - 200 });
-      chart.draw({ now, prices: [{ at: now, price }], board: board(column, pays), marks: [].values(), marked: () => false, others: [].values(), lead: 1000 } as unknown as Parameters<Chart["draw"]>[0]);
+      chart.draw({ now, prices: [{ at: now - 100, price: 60_005 }, { at: now, price }], board: board(column, pays), marks: [].values(), marked: () => false, others: [].values(), lead: 1000 } as unknown as Parameters<Chart["draw"]>[0]);
     }
     return words;
   };
@@ -135,10 +136,90 @@ test("a square that is not on sale beside others that are shows a dash, the pric
     return calls.filter((name) => name === "moveTo").length;
   };
   const whole = moves([9, 8, 7, 6, 5, 4, 3, 2, 1, 0]);
-  assert.equal(moves([9, 8, 7, 4.2, 3, 2, 1, 0]), whole, "nearly three seconds are no gap");
-  assert.equal(moves([9, 8, 7, 3.8, 3, 2, 1, 0]), whole + 1, "no line over a longer time without prices");
-  const lines = (ago: number) => (moves([9, 8, 7, 6, 5, 4, ago]), calls.filter((name) => name === "lineTo").length);
-  assert.equal(lines(3.2), lines(2.8) - 1, "nor on to now, once none has come for as long");
+  assert.equal(moves([9, 8, 7, 5.001, 5, 4, 3, 2, 1, 0]), whole, "nearly two seconds apart, but each second has one");
+  assert.equal(moves([9, 8, 7, 5, 4, 3, 2, 1, 0]), whole + 1, "no line over a second without a price");
+});
+
+test("the line touches what the prices of each second touch, and nothing else", (t) => {
+  browser(t);
+  type Path = [number, number][][];
+  let [clock, path, before] = [1000, [] as Path, [] as Path];
+  let line: Path | undefined;
+  t.mock.method(performance, "now", () => clock);
+  const does: Record<string, unknown> = {
+    measureText: () => ({ width: 8 }),
+    beginPath: () => { [before, path] = [path, []]; },
+    moveTo: (x: number, y: number) => path.push([[x, y]]),
+    // The first of a path only goes there.
+    lineTo: (x: number, y: number) => path.length ? path.at(-1)!.push([x, y]) : path.push([[x, y]]),
+    // The dot at its tip comes right after the line.
+    arc: () => { line ??= before; },
+  };
+  const pen: object = new Proxy({}, { get: (_, name) => does[String(name)] ?? (() => ({ addColorStop() {} })), set: () => true });
+  const canvas = { clientWidth: 1200, clientHeight: 600, style: {}, getContext: () => pen, addEventListener() {} };
+  const chart = new Chart(canvas as unknown as HTMLCanvasElement, PAIR, new Heights(PAIR.row), () => {});
+  const inside = chart as unknown as { size: { squares: { now: number; width: number } }; priceAt(y: number): number };
+
+  /** The stretches that cover these, each of [low, high]. */
+  const merged = (all: number[][]) => all.sort((a, b) => a[0]! - b[0]!).reduce<number[][]>((into, [low, high]) => {
+    const last = into.at(-1);
+    if (last && low! <= last[1]! + 0.01) last[1] = Math.max(last[1]!, high!);
+    else into.push([low!, high!]);
+    return into;
+  }, []);
+  const covers = (big: number[][], small: number[][]) => small.every(([low, high]) => big.some(([from, to]) => from! <= low! + 0.02 && to! >= high! - 0.02));
+
+  let seed = 7;
+  const random = () => (seed = (seed * 48_271) % 2_147_483_647) / 2_147_483_647;
+  const book = new Book(), prices: { at: number; price: number }[] = [];
+  const start = 340_000_000 * COLUMN * 1000;
+  let [price, next, checked, holes] = [60_005, start + 300, 0, 0];
+  for (let now = start; now < start + 240_000; now += 17) {
+    clock += 17;
+    for (; next <= now; next += Math.ceil(random() < 0.03 ? 1000 + random() * 3000 : random() < 0.3 ? 990 : random() * 250)) {
+      if (prices.length && Math.floor(next / 1000) - Math.floor(prices.at(-1)!.at / 1000) > 1) holes++;
+      price = Math.round((price + (random() - 0.5) * (random() < 0.1 ? 60 : 3)) * 100) / 100;
+      book.push(price * 1e8, next);
+      prices.push({ at: next, price });
+      while (prices[0]!.at < now - 30_000) prices.shift();
+    }
+    if (!prices.length) continue;
+    line = undefined;
+    chart.draw({ now, prices, marks: [], marked: () => false, lead: 1000 });
+    const { now: x0, width } = inside.size.squares;
+    const last = prices.at(-1)!, current = Math.floor(now / 1000 / COLUMN);
+    const drawn = line!.map((piece) => piece.map(([x, y]) => [now + ((x - x0) / width) * COLUMN * 1000, inside.priceAt(y)] as const));
+    for (const column of [current - 1, current]) {
+      const [from, to] = [column * COLUMN * 1000, (column + 1) * COLUMN * 1000];
+      const kept = Array.from({ length: COLUMN }, (_, i) => book.range(column * COLUMN + i, 1)).filter((one) => one.complete).map(({ low, high }) => [low / 1e8, high / 1e8]);
+      // Until the next price is there, the one in force goes on.
+      if (column === Math.floor((Math.floor(last.at / 1000) + 1) / COLUMN)) kept.push([last.price, last.price]);
+      const touched = drawn.flatMap((piece) => piece.slice(1).flatMap(([at, price], i) => {
+        const [before, was] = piece[i]!;
+        const [left, right] = [Math.max(before, from), Math.min(at, to)];
+        // From the end of a second to the start of the next is no way.
+        if (at - before < 1.5 || right - left < 0.1) return [];
+        const ends = [left, right].map((ms) => was + ((price - was) * (ms - before)) / (at - before));
+        return [[Math.min(...ends), Math.max(...ends)]];
+      }));
+      const [has, may] = [merged(touched), merged(kept)];
+      assert.ok(covers(may, has), `at ${now - start}, column from ${from - start}: ${JSON.stringify(has)} is in ${JSON.stringify(may)}`);
+      if (column < current && from > start && now - to > 1000) {
+        assert.ok(covers(has, may), `at ${now - start}, column from ${from - start}: ${JSON.stringify(has)} has ${JSON.stringify(may)}`);
+        checked++;
+      }
+    }
+  }
+  assert.ok(checked > 1000 && holes > 10, `${checked} looks, ${holes} holes`);
+});
+
+test("a price's change is in the second that it came in, and a second without one has no line", () => {
+  const line = (now: number, ...all: [number, number][]) => piecesOf(all.map(([at, price]) => ({ at, price })), now).map((piece) => piece.map(({ at, price }) => [at, price]));
+  assert.deepEqual(line(5100, [4100, 1], [5100, 2]), [[[4100, 1], [4999, 1], [5000, 1], [5100, 2], [5100, 2]]], "a column's edge");
+  assert.deepEqual(line(6400, [4100, 1], [6200, 2]), [[[4100, 1], [4999, 1]], [[6200, 2], [6400, 2]]]);
+  assert.deepEqual(line(5600, [4100, 1]), [[[4100, 1], [4999, 1], [5000, 1], [5600, 1]]], "it goes on while the next price may come");
+  assert.deepEqual(line(6100, [4100, 1]), [[[4100, 1], [4999, 1], [5000, 1], [5999, 1]]], "or may be on its way");
+  assert.deepEqual(line(6300, [4100, 1]), [[[4100, 1], [4999, 1]]]);
 });
 
 test("an open square says what it cost and what it pays, and what one more tap pays now if there is room", (t) => {
