@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { SILENT_MS } from "../../../gateway/src/prices.ts";
-import { askedIn, chosen, COLUMN, COLUMNS, DOLLAR, exactly, fillIn, followBoth, Heights, inUnits, KEPT, LEAD, leastFor, linkTo, marketIn, mostAsked, PAIRS, SLIPS, STAKES, WAIT } from "./market.ts";
+import { askedIn, chosen, COLUMN, COLUMNS, DOLLAR, exactly, fillIn, followBoth, Heights, inUnits, KEPT, LEAD, leastFor, linkTo, marketIn, mostAsked, PAIRS, readMissed, remember, SLIPS, STAKES, WAIT } from "./market.ts";
 
 test("sales end at the same time on every board, and before anybody can know a price of the column", () => {
   for (const pair of Object.values(PAIRS)) assert.ok(!("lead" in pair), `${pair.name} has no time of its own`);
@@ -135,6 +135,54 @@ test("what the page missed is filled in from the contract, before what it heard 
   assert.deepEqual(prices.filter(({ price }) => price === 9).map((p) => p.at), [20_100, 20_900, 27_300], "what it heard stays");
   assert(at.every((one, i) => !i || one - at[i - 1]! < 2000), "no hole is left");
   assert.equal(new Set(at).size, at.length);
+});
+
+/** Reads what was missed at 5.4 s and three seconds back, of which these reads fail. */
+function reads(...failing: (number | "latest")[]) {
+  const asked: (number | "latest")[] = [], fails = new Set(failing);
+  const ask = <T>(what: number | "latest", answer: T) => {
+    asked.push(what);
+    return fails.has(what) ? Promise.reject(new Error(`no ${what}`)) : Promise.resolve(answer);
+  };
+  const read = (prices: ReturnType<typeof points>, now = 5400) =>
+    readMissed(prices, now, 3, ([second]) => ask(second!, second! < 6 ? [bar(second!, 5, second === 4 ? 9 : 6)] : []), () => ask("latest", { at: 5300, price: 6 }));
+  return { asked, fails, read };
+}
+const whole = points([1200, 5], [2250, 5], [2750, 6], [3250, 6], [3750, 5], [4250, 5], [4750, 9], [4999, 6], [5075, 5], [5300, 6]);
+
+test("what was missed is read up to the running second, after the price in force", async () => {
+  const { asked, fails, read } = reads("latest");
+  const quiet = points([1200, 5]);
+  await assert.rejects(read(quiet), /no latest/);
+  assert.deepEqual(asked, ["latest", 2, 3, 4, 5, 6]);
+  const opened = points([5300, 6]);
+  await assert.rejects(read(opened), /no latest/);
+  assert.equal(opened[0]!.at, 2250, "without it the line goes up to the newest price that was heard");
+  fails.clear();
+  await read(quiet);
+  assert.deepEqual(quiet, whole);
+});
+
+test("a second that can't be read at first doesn't keep the others off the line, and is on it after another try", async () => {
+  const { fails, read } = reads(3);
+  const prices = points([1200, 5]);
+  await assert.rejects(read(prices), /no 3/);
+  assert.deepEqual(prices, whole.filter(({ at }) => Math.floor(at / 1000) !== 3));
+  fails.clear();
+  await read(prices);
+  assert.deepEqual(prices, whole);
+
+  fails.add(3);
+  await assert.rejects(read(prices), /no 3/);
+  await read(prices, 7100);
+  assert.deepEqual(prices, whole, "one that can never be read is left out as time goes on");
+});
+
+test("a price that was still on its way as the one in force was read takes its place before it", () => {
+  const prices = points([1200, 1]);
+  fillIn(prices, [], { at: 5400, price: 6 });
+  for (const [at, price] of [[4900, 4], [5300, 5], [5400, 6], [5600, 7]] as const) remember(prices, at, price);
+  assert.deepEqual(prices.map(({ at }) => at), [1200, 4900, 5300, 5400, 5400, 5600]);
 });
 
 test("a page that is up when the other board opens follows both from then on", async (t) => {

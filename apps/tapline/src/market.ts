@@ -136,12 +136,17 @@ export function outcome(range: (from: number, seconds: number) => Range, column:
 /** Adds a price to those the chart draws. Hidden pages draw nothing, so old ones go here. */
 export function remember(prices: { at: number; price: number }[], at: number, price: number) {
   prices.push({ at, price });
+  // The one in force may have been read before those that led to it came in.
+  if (prices.length > 1 && prices.at(-2)!.at > at) prices.sort((a, b) => a.at - b.at);
   while (prices[0]!.at < at - 30_000) prices.shift();
 }
 
+/** What the contract kept of a second, in its units. */
+export interface Bar { second: number; low: number; high: number }
+
 /** Adds what the contract kept of some seconds, oldest first and in its units, to the prices that this page heard, and `latest`, the price in force.
  * Of each second the lowest and the highest are missing, unless one was heard that is as far out. */
-export function fillIn(prices: { at: number; price: number }[], bars: { second: number; low: number; high: number }[], latest?: { at: number; price: number }) {
+export function fillIn(prices: { at: number; price: number }[], bars: Bar[], latest?: { at: number; price: number }) {
   if (latest && !prices.some(({ at }) => at === latest.at)) {
     prices.push(latest);
     prices.sort((a, b) => a.at - b.at);
@@ -164,6 +169,18 @@ export function fillIn(prices: { at: number; price: number }[], bars: { second: 
     if (before && before.at >= from - 1000 && before.price !== start) added.unshift({ at: from - 1, price: start });
     prices.splice(place, 0, ...added);
   }
+}
+
+/** Reads the `past` seconds before `now` and the running one, and adds what was missed of them. If a read failed it adds the others
+ * and then fails, to be asked again: a later `now` leaves out a second that can never be read. */
+export async function readMissed(prices: { at: number; price: number }[], now: number, past: number, barsOf: (seconds: number[]) => Promise<Bar[]>, latest: () => Promise<{ at: number; price: number } | undefined>) {
+  // Before the seconds, or it could be of one that had no price yet as it was read.
+  const [last] = await Promise.allSettled([latest()]);
+  const from = Math.floor(now / 1000) - past;
+  // The clock is a little behind, so there is one more.
+  const kept = await Promise.allSettled(Array.from({ length: past + 2 }, (_, i) => barsOf([from + i])));
+  fillIn(prices, kept.flatMap((one) => (one.status === "fulfilled" ? one.value : [])), last.status === "fulfilled" ? last.value : undefined);
+  for (const one of [last, ...kept]) if (one.status === "rejected") throw one.reason;
 }
 
 /** How high the rows of each column are, in the feed's units. They are set as a column opens, by how much the price moves. */
