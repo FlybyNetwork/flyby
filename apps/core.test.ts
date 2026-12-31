@@ -203,7 +203,7 @@ test("every version is the same, and the changelog has notes on it", () => {
   assert.deepEqual([version, packages[""].version, packages.sdk.version], Array(3).fill(about.version), "package-lock.json: run npm install");
   // Not the contracts' crates: theirs is in the names of their interfaces, such as Counter.v0_1, and another one would break apps.
   assert.doesNotMatch(notesOf(about.version), /<|&\w+;|\]\(\//);
-  assert.equal(notesOf("1.2.3", '<section id="v1-2-3">\n<h2>1.2.3</h2>\n<p>What&nbsp;is &lt;new&gt;.</p>\n<ul>\n<li><a href="/docs/x/#y"><code>open</code></a> is <a href="https://a.b/">there</a>.</li>\n<li>More.</li>\n</ul>\n</section>\n<section id="old">'),
-    "What is <new>.\n\n- [`open`](https://flyby.network/docs/x/#y) is [there](https://a.b/).\n- More.");
+  assert.equal(notesOf("1.2.3", '<section id="v1-2-3">\n<h2>1.2.3</h2>\n<p>What&nbsp;is &lt;new&gt;.</p>\n<ul>\n<li><a href="/docs/x/#y"><code>open</code></a> is <a href="https://a.b/">there</a>.</li>\n<li>More.</li>\n</ul>\n<p>After it:</p>\n<ul>\n<li>Last.</li>\n</ul>\n</section>\n<section id="old">'),
+    "What is <new>.\n\n- [`open`](https://flyby.network/docs/x/#y) is [there](https://a.b/).\n- More.\n\nAfter it:\n\n- Last.");
   assert.throws(() => notesOf("9.9.9"), /no section on 9\.9\.9/);
 });
