@@ -212,6 +212,10 @@ test("a page whose stream is refused hears so until it has one, also when a line
   flyby.onCrowded((is) => late!.push(is));
   let gone = 0;
   flyby.onCrowded(() => gone++)();
+  // Two parts of a page may give the same function.
+  const both: boolean[] = [], same = (is: boolean) => void both.push(is);
+  const [end] = [flyby.onCrowded(same), flyby.onCrowded(same)];
+  end();
   await sleep(1800);
   assert.deepEqual([told, late, shown], [[true], [true], 1]);
   stop();
@@ -220,6 +224,7 @@ test("a page whose stream is refused hears so until it has one, also when a line
   await sleep(1000);
   assert.deepEqual([told, late, events, connected], [[true, false], [true, false], 1, 1]);
   assert.equal(gone, 1, "it was told once, and then taken away");
+  assert.deepEqual(both, [true, true, false], "the end of one leaves the other");
 });
 
 for (const [status, why] of [[429, "Too many streams from one place"], [503, "This session is full: it shows no more pages live right now"]] as const)
