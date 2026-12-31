@@ -205,7 +205,7 @@ test("the practice goes on when the counter is there, until they press to use th
   assert.deepEqual([page.at("there"), page.at("here")].map((at) => at.textContent), ["0", "–"]);
   resolve();
   await sleep(20);
-  assert.deepEqual([controls(page), page.at("arrived").textContent, page.at("use").textContent], [["practice", "use"], "Your counter is on Flyby.", "Use it"]);
+  assert.deepEqual([controls(page), page.at("arrived").textContent, page.at("use").textContent], [["practice", "use"], "Your counter is on Flyby.", "Go to your counter"]);
   assert.equal(document.activeElement, page.at("try"));
   await page.press("try");
   assert.equal(page.at("practised").textContent, "4");
