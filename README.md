@@ -14,7 +14,7 @@ Flyby lets a Stellar contract change many times a second. On Stellar itself a ch
 
 It's an unaudited prototype on testnet, and [one operator has to be trusted](#trust). To try it, [open one of the apps](https://flyby.network/apps/) on our public session.
 
-**A council checks the operator.** Its members run every block again on their own servers, and refuse to sign if theirs comes out differently. Once it's on,
+**A council comes next.** Its members run every block again on their own servers, and refuse to sign if theirs comes out differently. Once it's on,
 a commit or a payout needs signatures of its members as well as the operator's. In our test the operator signed a theft of every deposit. The four members
 refused, and [so did Stellar](evidence/council.txt). Four members are joining our public session in Europe now, [two of them run by people outside our
 team](https://flyby.network/status/#councils). Until they sign with us, we sign alone. [Run a member](https://flyby.network/docs/council/#run) with one command.
