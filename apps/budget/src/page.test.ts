@@ -324,10 +324,10 @@ test("an outside program that pays nothing has spent it all, is at the limit, or
   now = { ...running(), left: TOKEN / 200n };
   await again();
   assert.equal(text("pace"), "Less is left than the 0.01 XLM that a purchase costs, so your program can't buy anything more.");
-  // All of it can be spent now, and no less is shown than was signed.
+  // One purchase can be made of it.
   now = { ...running(), left: 150_000n, programs: [one({ per_minute: 150_000n })] };
   await again();
-  assert.deepEqual([text("left"), text("can"), text("now")], ["0.015", "0.015", "of 0.015 XLM it can spend now"]);
+  assert.deepEqual([text("left"), text("can"), text("now")], ["0.015", "0.01", "of 0.015 XLM it can spend now"]);
   now = { ...running(), programs: [one({ per_minute: 199_000n, full_at: at(1) })] };
   await again();
   assert.equal(text("can"), "0.01");
@@ -354,7 +354,7 @@ test("one tab spends at a time, and one that was stopped can start again", async
   await until(() => spending > 0);
   await wait(10);
   assert.equal(spending, 1);
-  assert.equal(text("run"), "Stop the program");
+  assert.equal(text("run"), "Pause buying here");
 });
 
 test("it counts the payments it hears of, and not those from while it slept", async () => {
@@ -432,12 +432,20 @@ test("Stellar is asked about the budget that was read, also if another tab opens
 });
 
 test("money that is added takes away that the budget is spent", async () => {
-  await visit({ ...running(), left: TOKEN }, mine);
+  await visit({ ...running(), left: TOKEN, spent: TOKEN }, mine);
   await part("run").click();
   refuses = "NotEnough";
   await until(() => /Less is left than a purchase costs/.test(text("pace")));
   await part("add").click();
-  assert.deepEqual([text("pace"), text("notice")], ["", "The money is in. Start the program to go on."]);
+  assert.deepEqual([text("pace"), text("notice")], ["", "The money is in. Press Resume buying."]);
+});
+
+test("a budget that never bought is started and not resumed", async () => {
+  await visit(waiting(), mine);
+  does.fund = async () => { now = running(); };
+  await part("add").click();
+  await again();
+  assert.deepEqual([text("run"), text("notice")], ["Start buying", "The money is in. Press Start buying."]);
 });
 
 const until = async (is: () => boolean) => { while (!is()) await wait(5); };
@@ -643,14 +651,14 @@ test("while a tab's program spends a budget the tab shows, stops and ends that o
   await part("open").click();
   await until(() => spending === 1);
   await again();
-  assert.deepEqual([programs, text("run"), text("pace")], [[7n], "Stop the program", "It runs while this page is open."]);
+  assert.deepEqual([programs, text("run"), text("pace")], [[7n], "Pause buying here", "It runs while this page is open."]);
   does.end = async () => { others[7] = over(); };
   await part("end").click();
   await until(() => spending === 0);
   assert.deepEqual(ended, [7n]);
   // Then the newest of this browser.
   await until(() => text("until") === "Closes in");
-  assert.deepEqual([text("run"), text("pace"), works("end")], ["Start the program", "", true]);
+  assert.deepEqual([text("run"), text("pace"), works("end")], ["Start buying", "", true]);
 });
 
 test("each press goes to the budget on the page with its own terms, also if another tab opened one since", async () => {
@@ -1211,11 +1219,27 @@ test("the page shows what each program of a budget spent and can spend, and neve
   await visit(three(), { ...mine, keys: [1, 2, 3].map(address) });
   await again();
   const each = () => part("each").children.map(({ children }) => children.slice(1).map(({ textContent }) => textContent));
-  assert.deepEqual([part("each").hidden, each()], [false, [["Program 1", "2", "1.00 now", "Stop"], ["Program 2", "0.5", "0.00 now", "Stop"], ["Program 3", "0.5", "2.00 now", "Stop"]]]);
+  assert.deepEqual([part("each").hidden, each()], [false, [["Program 1", "2", "1.00 now", "Stop for good"], ["Program 2", "0.5", "0.00 now", "Stop for good"], ["Program 3", "0.5", "2.00 now", "Stop for good"]]]);
   assert.deepEqual([text("left"), text("can"), text("now")], ["2", "2.00", "of 4.5 XLM they can spend now"]);
   now = running();
   await again();
   assert.equal(part("each").hidden, true, "with one program the figures above say it");
+});
+
+test("what can be spent now is what single programs can buy with, and the page says when the next one can go", async () => {
+  const slow = (...waits: number[]) => ({ ...running(), left: 3n * TOKEN / 100n, spent: TOKEN / 50n, total: TOKEN / 20n, programs: waits.map((wait, i) => one({ agent: address(i + 1), per_minute: TOKEN / 100n, spent: TOKEN / 100n, full_at: at(wait) })) });
+  await visit(slow(24.5, 24.6), { ...mine, keys: [1, 2].map(address) });
+  await again();
+  assert.deepEqual([text("can"), text("now")], ["0.00", "of 0.02 XLM they can spend now, 0.01 more in 25 s"]);
+  now = slow(0, 24.5);
+  await again();
+  assert.deepEqual([text("can"), text("now")], ["0.01", "of 0.02 XLM they can spend now, 0.01 more in 25 s"]);
+  now = slow(0, 0);
+  await again();
+  assert.deepEqual([text("can"), text("now")], ["0.02", "of 0.02 XLM they can spend now"]);
+  now = { ...slow(24.5, 24.6), ends: at(20) };
+  await again();
+  assert.equal(text("now"), "of 0.02 XLM they can spend now", "none comes before it ends");
 });
 
 test("all programs of a budget that run here start and stop together, also once one of them is refused", async () => {
@@ -1223,8 +1247,9 @@ test("all programs of a budget that run here start and stop together, also once 
   await part("run").click();
   await until(() => spending === 3);
   await again();
-  assert.deepEqual([text("run"), text("pace")], ["Stop the programs", "They run while this page is open."]);
+  assert.deepEqual([text("run"), text("pace")], ["Pause buying here", "They run while this page is open."]);
   await part("run").click();
+  assert.equal(text("notice"), "Buying here has paused.");
   await until(() => spending === 0);
   await again();
   await part("run").click();
@@ -1247,19 +1272,19 @@ test("an owner stops one program for good, and the others go on with what's left
   };
   stops.length = 0;
   await part("stop2").click();
-  assert.deepEqual([asked, stops], ["Stopping program 2 on Stellar: approve it in your wallet.", [[7n, address(2)]]]);
+  assert.deepEqual([asked, stops], ["Stopping program 2 for good on Stellar: approve it in your wallet.", [[7n, address(2)]]]);
   assert.equal(text("notice"), "Program 2 is stopped for good. What's left is for the others.");
   await until(() => spending === 2);
   await again();
   const each = part("each").children.map(({ children }) => [children[3]!.textContent, children[4]!.hidden]);
   assert.deepEqual(each, [["1.00 now", false], ["stopped", true], ["2.00 now", false]]);
-  assert.deepEqual([text("run"), text("can"), text("now")], ["Stop the programs", "2.00", "of 4 XLM they can spend now"]);
+  assert.deepEqual([text("run"), text("can"), text("now")], ["Pause buying here", "2.00", "of 4 XLM they can spend now"]);
   // It's not asked of them again, and once none is left nothing runs.
   now = { ...three(), programs: three().programs.map((one) => ({ ...one, per_minute: 0n })) };
   refused = [0, 1, 2];
   await until(() => spending === 0);
   await again();
-  assert.equal(text("run"), "Start the programs");
+  assert.equal(text("run"), "Resume buying");
   assert.match(text("pace"), /^You stopped them all\. End the budget/);
   assert.ok(!works("run"));
 });
@@ -1269,7 +1294,7 @@ test("a stop that the session didn't act on leaves the program running, and the 
   does.stop = async () => ({ how: "refused" });
   await part("stop2").click();
   assert.match(waited, /^Stellar has your request\. Waiting/);
-  assert.match(text("notice"), /^Program 2 isn't stopped: .* Press Stop again in a minute\. .* program 2 can go on within its limit/);
+  assert.match(text("notice"), /^Program 2 isn't stopped: .* Press Stop for good again in a minute\. .* program 2 can go on within its limit/);
   assert.ok(!part("each").children[1]!.children[4]!.hidden);
   // It may also be on its way still.
   does.stop = async () => ({ isNew: false });

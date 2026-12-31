@@ -362,7 +362,9 @@ test("what cannot work is said in plain words, and nothing is sent", async () =>
 test("the bids are turned over one after the other, the lowest first, and only then is there a winner", async (t) => {
   let now = 0;
   t.mock.method(performance, "now", () => now);
+  sales["11"] = open();
   others["11"] = [{ address: toBase58(player(5)), name: "a9Qx", isMine: false }, { name: "You", isMine: true }, { name: "Bn4k", isMine: false }];
+  await choose("Lot 1");
   await again();
   const shown = () => (ticks.forEach((tick) => tick()), part("#clock").textContent);
   assert.match(shown(), /^(1:00|0:59)/);
