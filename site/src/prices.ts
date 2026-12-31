@@ -149,7 +149,7 @@ function show(feed: (typeof feeds)[number]) {
             // The first step was there before this page: it starts when its price was new.
             const ago = before ? 0 : Math.min(SPAN_MS, Math.max(0, Date.now() - posted.seconds * 1000));
             if (before?.price !== posted.price) stair.push({ at: performance.now() - ago, price: posted.price });
-          } else if (!posted) $("slow-note").textContent = "The oracle has no price for this one right now";
+          } else if (!posted) $("slow-note").textContent = "The oracle has no price for this one";
         } catch {
           trouble = failed;
           if (open && !posted) $("slow-note").textContent = failed;

@@ -289,7 +289,7 @@ test("an answer without a price leaves the last one, and says so until there is 
   saved = empty;
   await pass(3000);
   assert.equal(text("slow-note"), "The oracle has no current price. The last one is from 28 seconds ago");
-  assert(!part("slow-note").said.includes("The oracle has no price for this one right now"));
+  assert(!part("slow-note").said.includes("The oracle has no price for this one"));
   saved = async () => ({ result: { ...save, price: 12_500_000n, second: save.second + 29n } });
   await pass(3000);
   assert.deepEqual([text("slow"), text("slow-note")], ["$0.12500", "From 2 seconds ago"]);
@@ -312,5 +312,5 @@ test("without any price from the oracle, the page says so", async () => {
   saved = async () => ({ result: undefined });
   await open();
   await pass(4000);
-  assert.deepEqual([text("slow"), text("slow-note")], ["–", "The oracle has no price for this one right now"]);
+  assert.deepEqual([text("slow"), text("slow-note")], ["–", "The oracle has no price for this one"]);
 });
