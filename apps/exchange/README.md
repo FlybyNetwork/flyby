@@ -30,7 +30,8 @@ Stellar's own order book is the better one for real money: validators check each
 
 A friend's market maker that runs our program is marked as that once `friends.json` has its account on the session, as in `["4vJ9..."]`: a list
 of addresses in base58. Each build of the page takes the list from `apps/exchange/data/friends.json`, or from `public/` if that can't be used.
-Open pages read the served one, `dist/exchange/friends.json`, about every 15 seconds.
+Open pages read the served one, `dist/exchange/friends.json`, about every 15 seconds. On a new book the friend's market maker starts in a new folder with
+a new key, so put its new account in the list then.
 
 ## Join the book
 
