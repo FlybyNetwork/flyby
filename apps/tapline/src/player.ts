@@ -60,17 +60,22 @@ export class Player extends Account {
 
   /** For the sign-in: the test dollars that everybody starts with, or gets anew once too few are left for a tap.
    * Whoever has some on their way from Stellar is not new. */
-  override arrival(beside: HTMLElement, isComing = () => false): Arrival {
+  override arrival(beside: HTMLElement, isComing = () => false, failed: (e: unknown) => void = () => {}): Arrival {
+    // A phone, as in "style.css". There the squares are all below the dialog, and a tap waits for the dollars by itself.
+    const isAside = globalThis.matchMedia?.("(max-width: 639px), (max-height: 480px)").matches;
     return {
       beside,
-      // A phone, as in "style.css". There the squares are all below the dialog, and a tap waits for the dollars by itself.
-      isAside: globalThis.matchMedia?.("(max-width: 639px), (max-height: 480px)").matches,
+      isAside,
       amount: 1000,
       text: (amount) => `$${amount.toLocaleString("en")}`,
       isHere: async () => isComing() || (await this.funds()).held >= LEAST,
       bring: async (at) => {
         at(0, SHORT);
-        await this.ready();
+        await this.ready().catch((e) => {
+          // The dialog says why by itself.
+          if (isAside) failed(e);
+          throw e;
+        });
         at(1, SHORT);
       },
     };

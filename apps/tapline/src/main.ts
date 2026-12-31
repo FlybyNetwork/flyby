@@ -45,7 +45,7 @@ let purse: ReturnType<typeof startMoney> | undefined;
 try {
   signIn = startSignIn({
     app: "tapline", name: "Tapline",
-    arrival: async () => (await joined).arrival($("balance"), () => !!purse?.coming()),
+    arrival: async () => (await joined).arrival($("balance"), () => !!purse?.coming(), (e) => notice(whyNotReady(e))),
     network: () => network, button: $("account"),
     keeps: "Your dollars and your squares are kept by this browser. Withdraw before you clear its data.",
     stays: () => {
@@ -219,8 +219,6 @@ for (const news of ["storage", "pageshow"]) {
 }
 
 const breaks = new Breaks();
-/** They may have money from before that nothing on this page tells of. */
-let isBack = false;
 /** Whether they were shown how far the odds may fall: who played before that was the rule has to see it once too. */
 const TOLD = "tapline-falls";
 let isTold = false;
@@ -242,7 +240,7 @@ function tapped() {
 function showWay() {
   $("try").hidden = isIn();
   $("stake").hidden = !isIn();
-  if (isIn()) $("start").hidden = (isBack && isTold) || bets.running.length > 0;
+  if (isIn()) $("start").hidden = (player?.hasTapped && isTold) || bets.running.length > 0;
   showOpen();
 }
 $("real").onclick = () => void (signIn ? logInFirst(signIn, notice) : notice(whyNone));
@@ -657,7 +655,6 @@ function startPlayer(flyby: Flyby, app: ContractAddress, signIn: SignIn) {
   );
   document.addEventListener("visibilitychange", wins.show);
   toldPlayer(player);
-  isBack = player.hasTapped;
   purse = startMoney({
     flyby, me: player, signIn, name: "tapline", coins: ["TESTUSD"], say: notice,
     // Also XLM, from when the game was played in that: the panel shows it while they have some.

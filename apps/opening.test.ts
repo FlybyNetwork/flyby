@@ -8,6 +8,7 @@ import { StrKey } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
 import { address, anything, localStorage, session, Store } from "./pretend.ts";
 import * as signin from "./signin.ts";
+import { Player } from "./tapline/src/player.ts";
 import { Tapline } from "./tapline/src/tapline.ts";
 
 /** How many pages were opened. Each stops once the next one is. */
@@ -194,6 +195,44 @@ for (const [how, says] of [["blocks the site's data", BLOCKED], ["is full", ROOM
   reloads = 0;
   for (const tell of tells) tell(undefined);
   assert.equal(reloads, 1);
+});
+
+test("on a phone Tapline says why the dollars don't come, and its first words stay away from whoever has tapped", async (t) => {
+  const was = [globalThis.matchMedia, flyby.faucet, answers] as const;
+  t.after(() => {
+    signs = undefined;
+    [globalThis.matchMedia, flyby.faucet, answers] = was;
+    localStorage.removeItem("tapline-falls");
+  });
+  Object.assign(globalThis, { matchMedia: () => ({ matches: true, addEventListener() {} }) });
+  answers = async () => flyby;
+  flyby.faucet = async () => { throw new sdk.FaucetEmpty("The faucet has no test dollars right now"); };
+  t.mock.method(Tapline.v0_1.config, "view", (async () => ({ value: { lead: 5n, row: 10n ** 9n } })) as never);
+  t.mock.method(Player.prototype, "funds", async () => ({ held: 0n, may: 0n }));
+  let hasTapped = false;
+  t.mock.getter(Player.prototype, "hasTapped", () => hasTapped);
+  let given!: signin.SignInOptions, tells: () => void = () => {};
+  signs = (options) => {
+    given = options;
+    return anything({ who: { address: "G", how: "wallet" }, wanted: () => undefined, onChange: (tell: () => void) => { tells = tell; } });
+  };
+  globalThis.fetch = (async (path: string) => {
+    if (path.endsWith(".json")) return Response.json({ app: named(7), hub: "hub", operator: 1 });
+    throw new TypeError("fetch failed");
+  }) as typeof fetch;
+  localStorage.setItem("tapline-falls", "1");
+  place.search = "";
+  parts.clear();
+  void import(`./tapline/src/main.ts?${++visits}`);
+  for (let i = 0; i < 100 && !given; i++) await sleep(10);
+  await assert.rejects((await given.arrival!()).bring(() => {}), sdk.FaucetEmpty);
+  assert.equal(part("notice").textContent, "The test faucet is empty right now. Try again in a few minutes.");
+  tells();
+  assert.equal(part("start").hidden, false);
+  hasTapped = true;
+  // The dollars are there, and no square is open any more.
+  tells();
+  assert.equal(part("start").hidden, true);
 });
 
 test("Tapline's fair page asks once for a board that isn't there", async () => {
