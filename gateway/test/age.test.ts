@@ -35,9 +35,9 @@ test("the sum of what waits is as old as the newest block whose cash-outs are in
     payments.close();
     rmSync(dir, { recursive: true });
   });
-  const goOn = async (seconds: number) => {
+  const goOn = async (seconds: number, makes = true) => {
     for (; seconds > 0; seconds--) {
-      tip++;
+      if (makes) tip++;
       if (!stands) indexed = tip - late;
       await clock.sleep(1000);
       t.mock.timers.tick(1000);
@@ -88,5 +88,16 @@ test("the sum of what waits is as old as the newest block whose cash-outs are in
   t.mock.timers.setTime(Date.now() - 3_600_000);
   await goOn(125);
   isOld(120);
+
+  // The newest block is indexed, but isn't in the sum before the next one, so only the one before it counts, however old that is.
+  late = 0n;
+  await goOn(5);
+  isNew();
+  await goOn(30, false);
+  await goOn(1);
+  await goOn(3, false);
+  isOld(35);
+  await goOn(5);
+  isNew();
   assert.deepEqual(events.filter(({ kind }) => kind !== "retrying"), []);
 });
