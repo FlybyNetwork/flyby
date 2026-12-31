@@ -29,8 +29,8 @@ export function linkNow(link: NonNullable<Status["link"]>): [good: boolean | nul
   const own = recordsRefused(link);
   if (reset) return [false, "Stellar's network has begun again, and this session's hub is gone with all in it"];
   if (heard >= SLOW_S) return [false, `Nothing heard from Stellar for ${heard} s`];
-  if (index) return [false, `The session is ${index} s behind in reading its own events, so new commits and cash-outs wait`];
-  if (read >= SLOW_S) return [false, `The session hasn't read its own events for ${read} s, so new commits and cash-outs wait`];
+  if (index) return [false, `The session is ${index} s behind in reading its own events, so new commits and withdrawals wait`];
+  if (read >= SLOW_S) return [false, `The session hasn't read its own events for ${read} s, so new commits and withdrawals wait`];
   if (seconds >= SLOW_S) return [false, `${waiting.toLocaleString("en")} commits waiting, and none has landed for ${seconds} s`];
   if ((results?.failing ?? 0) >= SLOW_S) return [false, `The session's results haven't reached Stellar for ${results!.failing} s`];
   const isLate = longest >= SLOW_S;

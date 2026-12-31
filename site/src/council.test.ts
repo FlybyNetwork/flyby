@@ -72,6 +72,7 @@ test("it says whom one has to trust with nobody, one, and four members", () => {
 test("a row says whose a member is and what it does", () => {
   const row = (more: Partial<CouncilReport>, on = true) => seatText(seatOf(told(keys[0]!, more, on), place), 5010, now);
   assert.deepEqual(row({ ...ours, name: "US server", where: "Portland", signed: { what: "commit", time: now - 120_000 } }), ["US server", "The operator, Flyby", "Portland", "On, at block 5,000", "A commit, 2 minutes ago"]);
+  assert.equal(row({ ...ours, signed: { what: "cash-out", time: now - 120_000 } }).at(-1), "A withdrawal, 2 minutes ago");
   assert.equal(row(theirs)[1], "Ada, by its own word");
   assert.equal(row({})[1], "Not the operator, by its own word");
   assert.equal(row({}, false)[3], "Off, last heard 1 second ago, at block 5,000");
