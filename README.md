@@ -6,7 +6,7 @@ Flyby is for any app where many people or programs act on the same thing at once
 pay, pay by use, live auctions, games and live events. The app answers in a fraction of a second, and a contract on Stellar holds the money.
 Flyby lets a Stellar contract change many times a second. On Stellar itself a change takes effect with a ledger, about every five seconds.
 
-1. **Lock.** Your contract on Stellar locks one of its records, such as an order book or a budget.
+1. **Lock.** Your contract on Stellar locks one of its records, such as a market's totals or a budget.
 2. **Change.** A second contract of yours changes it in a *session*, a fast chain beside Stellar.
 3. **Commit.** The session's operator signs the record's new state and saves it on Stellar when you ask, at most once a ledger.
    Your contract on Stellar [can refuse a state that breaks its rules](https://flyby.network/docs/stellar/#check), even with the operator's signature.
@@ -75,6 +75,7 @@ every page, and `Ctrl-C` stops them.
 - Don't leave it on for days. It keeps its whole history, [about 2 GB a day](evidence/at-rest.txt) idle and far more in use, and on an ext4 disk the
   engine stops for good after [a day at full speed](https://flyby.network/docs/operator/#disk).
 - It needs no environment variables and no keys. Testnet's faucet pays.
+- Holdfast shows plain shapes here, as we may not pass on the models we bought. The live game has them.
 - Ports 5172, 8787 and 8788 have to be free. The apps are at 5171, 5173, 5175 to 5179 and 5181 to 5184.
 
 [More on running it](https://flyby.network/docs/local/)
@@ -131,7 +132,7 @@ Our public session's contracts, [as it names them now](live/contracts.ts):
 |---|---|
 | A new block on our server, while people use the session | [about every 10 ms](https://flyby.network/docs/concepts/#pace) |
 | An offer on Exchange, placed from a home | [65 and 69 ms](evidence/offers.txt), the medians of two runs |
-| A tap on Tapline, from a home, until it is in a block | [70 ms](evidence/taps.txt) at the median |
+| A tap on Tapline, from a home, until it is in a block | [70 ms](evidence/taps.txt) at the median, for 39 of 40 taps. One didn't count |
 | The same tap, until its odds are fixed by the first price seen after it | [483 ms](evidence/taps.txt) at the median |
 | Locking our counter's record on testnet | [0.079 XLM](evidence/fees.txt), 0.115 as the first on a hub, and [2.75](https://flyby.network/docs/project/#costs) the first time with its code |
 | `docker compose up` in a fresh clone on a 2016 laptop with 4 cores, until every page was up | [10 minutes and 27 seconds](evidence/first-start.txt) |
@@ -193,7 +194,7 @@ Moving a contract's state to a faster chain and back isn't our idea:
 - [Caravel](https://github.com/wmendes/caravel), Stellar testnet: app chains that run Soroban code. Validators run every block again and sign checkpoints.
 - [SoroDOOM](https://github.com/kalepail/sorodoom), Stellar testnet: a game whose Soroban contract runs off the ledger. The replay and a hash of the final state are on Stellar.
 
-In what we read of these five, no contract of the app's own checks each commit on the chain, as
+In what we read of these five, no contract of the app's own checks each new state on the chain, as
 [`flyby_check`](https://flyby.network/docs/stellar/#check) can here. State channels come closest: in
 [Nitro](https://github.com/statechannels/go-nitro/blob/main/docs/protocol-tutorial/0020-execution-rules.md) and
 [Perun](https://github.com/hyperledger-labs/perun-eth-contracts/blob/main/contracts/App.sol), on Ethereum, an app's contract can refuse a

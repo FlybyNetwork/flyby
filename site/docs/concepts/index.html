@@ -14,7 +14,7 @@
 <div><dt>Operator</dt><dd>Whoever runs the session. They order the calls and sign the commits. <a href="/security/">You trust them</a>.</dd></div>
 <div><dt>Council</dt><dd>Others who rerun every block and sign if it matches. <a href="/docs/council/">It's optional</a>.</dd></div>
 <div><dt>Hub</dt><dd>The contract on Stellar that holds locked records and deposited tokens. It takes only the operator's commits, in order, once each.</dd></div>
-<div id="check"><dt>Check</dt><dd>A function in your contract on Stellar that says which changes your app allows. The hub asks it before each commit, if you locked the record that way. It checks the rules you wrote down, and doesn't show that the session worked right. <a href="/docs/stellar/#check">Write one</a>.</dd></div>
+<div id="check"><dt>Check</dt><dd>A function in your contract on Stellar that says which changes your app allows. The hub asks it before each new state, if you locked the record that way. It checks the rules you wrote down, and doesn't show that the session worked right. <a href="/docs/stellar/#check">Write one</a>.</dd></div>
 <div><dt>Port</dt><dd>The hub's other half, on the session. Records arrive and commits leave through it.</dd></div>
 <div><dt>Gateway</dt><dd>The program that connects the two chains and serves apps over HTTP.</dd></div>
 <div><dt>Delegation</dt><dd>The code's word for a lock. Its number names the record until it's released.</dd></div>

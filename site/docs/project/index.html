@@ -25,11 +25,11 @@
 <p>The contracts, the transactions and the prices are real, on Stellar's testnet. The money is test money, and many of the players and offers are our own programs.</p>
 <details>
 <summary>Each stand-in</summary>
-<p>The hub, the apps' contracts and every transaction are on Stellar's testnet. Prices are real, each made from eleven exchanges and <a href="/docs/prices/">checked against two other sources</a>. These are stand-ins:</p>
+<p>The hub, the apps' contracts and every lock, commit, deposit and withdrawal are on Stellar's testnet. Trades and moves are on the session. Prices are real, each made from eleven exchanges and <a href="/docs/prices/">checked against two other sources</a>. These are stand-ins:</p>
 <ul>
 <li><b>Money:</b> XLM from testnet's faucet, and test dollars that we issue. We fill the banks of Tapline, Roulette and Up or down.</li>
 <li><b>Players:</b> we run bots in Holdfast, Sealed bids, %CELL%, Roulette and Coin flip.</li>
-<li><b>Offers:</b> all of them on Exchange are our own market maker's until others come.</li>
+<li><b>Offers:</b> nearly all of them on Exchange are our own market maker's until others come.</li>
 <li><b>Budget's shop:</b> a program of ours that sells free prices. The buyer runs in the page, unless you <a href="/docs/templates/budget/">run your own</a>.</li>
 <li><b>Lots in Sealed bids:</b> nothing is delivered.</li>
 <li><b>Holdfast's looks:</b> a copy of the repository shows plain shapes for the soldiers, hands and guns, as we may not pass on the models, moves and sounds we bought. The <a data-app="holdfast">live game</a> shows them.</li>
@@ -38,13 +38,12 @@
 </section>
 <section id="costs">
 <h2>What it costs</h2>
-<p>So far only test XLM, for Stellar's fees. A deposit cost 0.033 XLM and a lock of our counter's record 0.079, and whoever locks or deposits pays that. The operator pays for commits and releases.</p>
+<p>So far only test XLM, for Stellar's fees. A deposit cost 0.033 XLM and a lock of our counter's record 0.079, and whoever locks or deposits pays that. The operator pays for commits and releases. On our public session that's us.</p>
 <details>
 <summary>Each fee, and a server of your own</summary>
 <ul>
-<li><b>Stellar's fees</b> on testnet: 0.033 XLM for a deposit, 0.059 for a player's first and 0.091 for the first on a hub. Locking our counter's record cost 0.079, the hub's first lock 0.115, and larger records cost more. <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/fees.txt">Those eight transactions</a> are from 29 December 2026, and Stellar's price for storage moves. A commit cost 0.0006 to 0.042, nine of ten under 0.001, and a release 0.0010 to 0.0035. The first lock with new contract code also pays to keep that code on Stellar: 2.75 XLM for our counter's. An app's commits go out once a ledger at most, so one of 0.00064 XLM in every ledger makes about 11 XLM a day.</li>
+<li><b>Stellar's fees</b> on testnet: 0.033 XLM for a deposit, 0.059 for a player's first and 0.091 for the first on a hub. Locking our counter's record cost 0.079, the hub's first lock 0.115, and larger records cost more. <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/fees.txt">Those eight transactions</a> are from 29 December 2026, and Stellar's price for storage moves. On our earlier hubs, on 28 and 29 December, a commit cost 0.0006 to 0.042, nine of ten under 0.001, and a release 0.0010 to 0.0035. The first lock with new contract code also pays to keep that code on Stellar: 2.75 XLM for our counter's. An app's commits go out once a ledger at most, so one of 0.00064 XLM in every ledger makes about 11 XLM a day.</li>
 <li><b>Most of a deposit's fee</b> keeps a note of it on the hub, so that a session can catch up after a long absence. The hub keeps one of each lock too. Hubs from before this change keep no such notes: a deposit there costs 0.0011 XLM, and a lock 0.018 to about 0.10.</li>
-<li><b>Who pays them:</b> whoever locks or deposits pays for that, and the operator pays for commits and releases. On our public session that's us.</li>
 <li><b>A server of your own</b>, if you don't want to use ours. Ours has 8 cores. A session keeps about 2&nbsp;GB a day when idle, and far more in use.</li>
 <li><b>Trust:</b> your users trust whoever runs the session, and what they won in the last minutes is lost if that one goes silent. So it isn't for real money.</li>
 </ul>
@@ -55,6 +54,7 @@
 <p>Still missing, with no date:</p>
 <ul>
 <li>An outside audit.</li>
+<li>A council that signs, with most of its members from outside our team.</li>
 <li>A way out for an operator that signs alone and whose key is stolen, or that has lost its own key. Others can <a href="/docs/operator/#new-keys">replace keys</a>.</li>
 <li>A list of apps an operator serves, or a price. It pays Stellar's fees for anyone today.</li>
 <li>A fee on withdrawals, so that nobody can clog the queue.</li>

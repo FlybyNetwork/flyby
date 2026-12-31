@@ -42,7 +42,7 @@ pub trait Hub {
 <ul>
 <li><code>delegate</code> locks a record, and <code>request_undelegation</code> asks for its release. <code>key</code> is your name for the record.</li>
 <li><code>delegate</code> returns the delegation number, and <code>record</code> the last committed state, or nothing once the record is released.</li>
-<li><code>delegate_checked</code> does the same, and then <a href="#check">your contract is asked about every commit</a>.</li>
+<li><code>delegate_checked</code> does the same, and then <a href="#check">your contract is asked about each new state</a>.</li>
 <li>Your contract must not change a locked record.</li>
 </ul>
 <section id="record">
@@ -77,8 +77,8 @@ pub mod record;</code></pre>
 </ul>
 </section>
 <section id="check">
-<h2>Check each commit</h2>
-<p>The hub knows who signed a commit, not what your app allows. If you lock a record with <code>delegate_checked</code>, the hub calls this before each commit and before the release:</p>
+<h2>Check each new state</h2>
+<p>The hub knows who signed a commit, not what your app allows. If you lock a record with <code>delegate_checked</code>, the hub calls this before each commit or release that changes it:</p>
 <pre data-src="stellar/sdk/src/lib.rs"><code>/// Implemented by a contract that hands over records with [`Hub::delegate_checked`].
 #[contractclient(name = "CheckClient")]
 pub trait Check {

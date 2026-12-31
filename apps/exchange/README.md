@@ -9,7 +9,7 @@ sends the same offers to Stellar's own order book too.
 ## What the session adds
 
 - Whoever keeps offers in a book has to take them back when the price moves, or somebody trades on the old ones. Here a cancelled offer is
-  gone as soon as the session has the call.
+  gone as soon as a block has taken the call.
 - An offer costs nothing to place or cancel, and the page signs it without asking.
 - Say you move your offers four times a second. On Stellar 1 in 20 of those moves can take effect before the next one, and in a session all of
   them can, while few others trade.
