@@ -62,13 +62,28 @@ test("each call of the runs had an answer, as the list of the evidence says", ()
   assert.ok(unanswered.length > 80 && unanswered.every((none) => none === "0"));
 });
 
+test("what the list of the evidence says of ten makers is what was recorded", () => {
+  const log = text("evidence/book-makers.txt"), all = (what: RegExp) => [...log.matchAll(what)].map(([, n]) => Number(n));
+  const took = all(/took effect: \d+ \(([\d.]+)%\)/g), refused = all(/refused: (\d+) /g), offers = all(/^Ten makers with (\d+) offers/gm);
+  assert.deepEqual([took.length, refused], [4, [0, 0, 0, 0]]);
+  const row = line("evidence/README.md", "(book-makers.txt)");
+  for (const words of [
+    `${Math.min(...took)} to ${Math.max(...took)}% of the moves took effect, and none was refused`,
+    `came ${range(all(/answer: (\d+) ms at the median/g))} ms after a move was due at the median, and within ${range(all(/median, (\d+) ms at most for 95 of 100/g))} ms for 95 of 100`,
+    `Each had ${[...new Set(offers)].join(" or ")} offers`,
+  ]) assert.ok(row.includes(words), words);
+});
+
 test("each figure about calls that change the book is the recorded one", () => {
   const mixed = (calls = "") => `With 10 people who each moved an offer without a pause, ${quick.all} ${calls}ran a second, ${onDisk} of them the maker's. When the PC's disk was slower, ${slow.all} ran in all`;
   const [, offers] = /^A maker with (\d+) offers/m.exec(text("evidence/book-rate.txt"))!, [, looks] = /pollingIntervalMs = (\d+)/.exec(text("sdk/src/engine.ts"))!;
   const limits = text("evidence/engine-limits.txt"), [, atOnce, aSecond] = /^(\d+) calls at once that write one record: (\d+) a second/m.exec(limits)!, [, ran] = /SDK gives them, (\d+) ran/.exec(limits)!;
   const equal = range([...text("evidence/book-share.txt").matchAll(/equal share is ([\d.]+)%/g)].map(([, n]) => Number(n)));
+  // Of the maker beside 10 people, in the runs on a disk: all calls, and the maker's own.
+  const beside10 = [...text("evidence/book-rate.txt").matchAll(/^== run \d, disk,[^]*?^The maker beside 10 people.*\n([^]*?)^== run/gm)].map(([, said]) => [...said!.matchAll(/took (\d+) ms at the median/g)].map(([, n]) => Number(n)));
+  const waits = (which: number) => beside10.map((it) => it[which]!);
   const said: [where: string, words: string, sentences: string[]][] = [
-    ["README.md", flat("README.md"), [`one maker alone got ${rate(alone, "disk")} such calls a second on a quick disk. ${mixed()}.`]],
+    ["README.md", flat("README.md"), [`one maker alone got ${rate(alone, "disk")} such calls a second on a quick disk. ${mixed()}. On the quick disk a call took ${range(waits(0))} ms at the median, and ${range(waits(1))} ms for the maker.`]],
     ["Exchange's README", flat("apps/exchange/README.md"), [
       `one maker alone got ${rate(alone, "disk")} calls a second on a quick disk, each with all ${offers} offers. ${mixed()}.`, `placed the same offers again got ${none} of 100 calls`,
     ]],

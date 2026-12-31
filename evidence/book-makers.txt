@@ -1,0 +1,55 @@
+How ten market makers fare who each move all their offers four times a second in one book of Exchange, by evidence/book-rate.ts,
+31 December 2026.
+
+An Apple M1 Max with 10 cores and 64 GB of memory, macOS 26.6.2, on mains power, with Node 24.6.0. No test and no other engine of ours ran
+beside it, but the usual programs of a desktop were open. The load at the start is from what ran before. This is not the PC of the other
+book outputs, so don't compare the two. The contract is contracts/engine/exchange.rv32a, SHA-256
+67925ce885c9ccac7418da02e242a8dc47729ac9016d18dc46fb4f6a7f7226ee. The engine is our own build of Thruput's with our patches, flyby.3,
+and not Thruput's release.
+
+One run of `node evidence/book-rate.ts 60 9940 makers`, with the engine's folder on the Mac's disk. Each case comes twice, in one order and
+back. The calls go straight to the engine, with no gateway or network between, and the script runs on the same cores. A maker has one offer on
+each side or three, the most for which the book has room with ten of them. Each move has a new price, up to 0.04% higher than the lowest.
+A maker who has no answer yet when the next move is due leaves that one out. Nobody trades.
+
+The makers' moves are spread evenly, 25 ms apart. That is kinder than a market in which all ten move at the same moment: then nine of them
+would have to wait for a block of their own. That wasn't measured here.
+
+A block may wait less for the disk here than on Linux. The engine has two kinds of flush on macOS. One waits until the disk itself has
+stored the data, as the write of 5.76 ms below does. The other is fsync, which doesn't wait for that on macOS. How many of each a block
+takes wasn't measured.
+
+What follows is the log. Left out are only the lines with the machine, macOS, Node and the commit, which are above, and the path to the
+engine's folder, which is <TMPDIR> here. The commit was the one that adds the word makers to the script.
+
+== ten-makers, disk, starts 2026-12-31T03:18:16Z,  3:18  up  6:16, 4 users, load averages: 23.17 21.88 23.71
+2026-12-31T03:18:19.927Z, Apple M1 Max, load 24.1 22.1 23.8
+thruput 0.49.1 (commit e68283df) flyby.3 with hog-devnode 0.1.38-rc.2
+thruput SHA-256 e2a3ce430676f0ad625bb87a972999382b491517f769fbb3a28e7d1a4888d829
+hog-devnode SHA-256 df4e57e297e0be77c45b779301ee04ca4a69359c0ec09cb3169e53804303bbec
+The engine waits after each block until its folder has it. That is <TMPDIR>/flyby-book-knWkeN, on a disk, where a write of 4 KiB took 5.76 ms
+Ten makers with 2 offers each, who each move all of them four times a second for 60 s: 2400 moves were due
+  sent: 2400 (100.0%). The other 0 were left out, as the maker had no answer to its last one yet
+  took effect: 2400 (100.0%), and 2400 (100.0%) before the maker's next one was due
+  refused: 0 (0.0%)
+  the wait, from when a move was due until its answer: 12 ms at the median, 14 ms at most for 95 of 100, and 52 ms at the longest
+  of each maker's moves, 100.0% to 100.0% took effect. This script sent one 2 ms late at most, for 95 of 100
+Ten makers with 6 offers each, who each move all of them four times a second for 60 s: 2400 moves were due
+  sent: 2400 (100.0%). The other 0 were left out, as the maker had no answer to its last one yet
+  took effect: 2400 (100.0%), and 2400 (100.0%) before the maker's next one was due
+  refused: 0 (0.0%)
+  the wait, from when a move was due until its answer: 12 ms at the median, 14 ms at most for 95 of 100, and 27 ms at the longest
+  of each maker's moves, 100.0% to 100.0% took effect. This script sent one 3 ms late at most, for 95 of 100
+Ten makers with 6 offers each, who each move all of them four times a second for 60 s: 2400 moves were due
+  sent: 2395 (99.8%). The other 5 were left out, as the maker had no answer to its last one yet
+  took effect: 2395 (99.8%), and 2390 (99.6%) before the maker's next one was due
+  refused: 0 (0.0%)
+  the wait, from when a move was due until its answer: 12 ms at the median, 15 ms at most for 95 of 100, and 324 ms at the longest
+  of each maker's moves, 99.6% to 100.0% took effect. This script sent one 3 ms late at most, for 95 of 100
+Ten makers with 2 offers each, who each move all of them four times a second for 60 s: 2400 moves were due
+  sent: 2400 (100.0%). The other 0 were left out, as the maker had no answer to its last one yet
+  took effect: 2400 (100.0%), and 2400 (100.0%) before the maker's next one was due
+  refused: 0 (0.0%)
+  the wait, from when a move was due until its answer: 12 ms at the median, 14 ms at most for 95 of 100, and 50 ms at the longest
+  of each maker's moves, 100.0% to 100.0% took effect. This script sent one 3 ms late at most, for 95 of 100
+== ten-makers ended 2026-12-31T03:22:25Z, exit 0,  3:22  up  6:20, 4 users, load averages: 12.11 21.18 23.35
