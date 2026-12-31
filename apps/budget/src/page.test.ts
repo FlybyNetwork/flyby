@@ -324,10 +324,10 @@ test("an outside program that pays nothing has spent it all, is at the limit, or
   now = { ...running(), left: TOKEN / 200n };
   await again();
   assert.equal(text("pace"), "Less is left than the 0.01 XLM that a purchase costs, so your program can't buy anything more.");
-  // All of it can be spent now, and no less is shown than was signed.
+  // One purchase can be made of it.
   now = { ...running(), left: 150_000n, programs: [one({ per_minute: 150_000n })] };
   await again();
-  assert.deepEqual([text("left"), text("can"), text("now")], ["0.015", "0.015", "of 0.015 XLM it can spend now"]);
+  assert.deepEqual([text("left"), text("can"), text("now")], ["0.015", "0.01", "of 0.015 XLM it can spend now"]);
   now = { ...running(), programs: [one({ per_minute: 199_000n, full_at: at(1) })] };
   await again();
   assert.equal(text("can"), "0.01");
@@ -1216,6 +1216,22 @@ test("the page shows what each program of a budget spent and can spend, and neve
   now = running();
   await again();
   assert.equal(part("each").hidden, true, "with one program the figures above say it");
+});
+
+test("what can be spent now is what single programs can buy with, and the page says when the next one can go", async () => {
+  const slow = (...waits: number[]) => ({ ...running(), left: 3n * TOKEN / 100n, spent: TOKEN / 50n, total: TOKEN / 20n, programs: waits.map((wait, i) => one({ agent: address(i + 1), per_minute: TOKEN / 100n, spent: TOKEN / 100n, full_at: at(wait) })) });
+  await visit(slow(24.5, 24.6), { ...mine, keys: [1, 2].map(address) });
+  await again();
+  assert.deepEqual([text("can"), text("now")], ["0.00", "of 0.02 XLM they can spend now, 0.01 more in 25 s"]);
+  now = slow(0, 24.5);
+  await again();
+  assert.deepEqual([text("can"), text("now")], ["0.01", "of 0.02 XLM they can spend now, 0.01 more in 25 s"]);
+  now = slow(0, 0);
+  await again();
+  assert.deepEqual([text("can"), text("now")], ["0.02", "of 0.02 XLM they can spend now"]);
+  now = { ...slow(24.5, 24.6), ends: at(20) };
+  await again();
+  assert.equal(text("now"), "of 0.02 XLM they can spend now", "none comes before it ends");
 });
 
 test("all programs of a budget that run here start and stop together, also once one of them is refused", async () => {

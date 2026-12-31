@@ -20,6 +20,7 @@ import { CONFIRM, payable } from "../../trust.ts";
 import { budget } from "./budget.ts";
 import { isWaiting, Owner, type Place } from "./owner.ts";
 import { all, priceOf } from "./buyer.ts";
+import { ready as readyOf } from "./limits.ts";
 import { budgets } from "./out.ts";
 import { startWeb } from "./web.ts";
 import { clockOf, exact, Life, MOST_OPEN, missedOf, PRICE, purchases, settled, type Sign, signAt, type Sold, soldTo } from "./shop.ts";
@@ -203,12 +204,12 @@ const { on, say, draw } = buttons(() => [
 
   // Before there is a budget, the board shows the one they are filling in.
   const amount = open ? now!.left + now!.spent : plan("amount"), limit = open ? sum(now!.programs.map(({ per_minute }) => per_minute)) : BigInt(planned());
-  const rest = open ? now!.left : amount, most = Number(rest < limit ? rest : limit);
-  const can = !open ? most : secs ? allowed(now!) : 0;
-  const isMany = many();
-  // In full once it no longer grows, and rounded down until then.
-  $("can").textContent = (can < most ? Math.floor(can / 1e5) / 100 : most / Number(TOKEN)).toLocaleString("en", { minimumFractionDigits: 2, maximumFractionDigits: 7 });
-  $("now").textContent = open ? `of ${exact(limit)} XLM ${isMany ? "they" : "it"} can spend now` : `XLM ${isMany ? "they" : "it"} could spend at once`;
+  const { count, next } = !open ? readyOf({ programs: rows.map(({ limit }) => ({ per_minute: orNone(limit.value), full_at: 0n })), left: amount }, 0) : secs ? readyOf(now!, clock.now()) : { count: 0 };
+  const can = count * Number(PRICE), isMany = many();
+  $("can").textContent = coins(can);
+  // One that would come after the end never does.
+  const more = open && next !== undefined && next < Number(now!.ends / 1_000_000n) - clock.now() ? `, ${xlm(PRICE)} more in ${Math.ceil(next / 1000)} s` : "";
+  $("now").textContent = open ? `of ${exact(limit)} XLM ${isMany ? "they" : "it"} can spend now${more}` : `XLM ${isMany ? "they" : "it"} could spend at once`;
   each(secs);
   const missed = missedOf(sold);
   $("got").textContent = `${sold?.count ? `This budget has bought ${all(sold)}. ` : ""}${missed ? `${counted(missed)} ${missed === 1 ? "was" : "were"} missed while the shop was away, and ${missed === 1 ? "isn't" : "aren't"} paid back.` : ""}`.trim();
@@ -291,7 +292,7 @@ function pace() {
   if (isWaiting(now)) return "";
   if (length) return count;
   if (left() <= 0) return "The budget's time is up.";
-  return now.left < PRICE ? (now.left ? `Less is left than the ${xlm(PRICE)} XLM that a purchase costs, so your ${programs()} can't buy anything more.` : `Your ${isMany ? "programs have" : "program has"} spent the budget.`) : allowed(now) < Number(PRICE) ? (isMany ? "Your programs are at their limits, which refill over a minute." : "Your program is at the limit, which refills over a minute.") : `Waiting for your ${programs()} to pay.`;
+  return now.left < PRICE ? (now.left ? `Less is left than the ${xlm(PRICE)} XLM that a purchase costs, so your ${programs()} can't buy anything more.` : `Your ${isMany ? "programs have" : "program has"} spent the budget.`) : !readyOf(now, clock.now()).count ? (isMany ? "Your programs are at their limits, which refill over a minute." : "Your program is at the limit, which refills over a minute.") : `Waiting for your ${programs()} to pay.`;
 }
 
 const value = (id: string) => $<HTMLInputElement>(id).value;
@@ -353,15 +354,8 @@ $("another").onclick = () => {
   rows.at(-1)!.limit.focus();
 };
 
-/** What one program may spend at this moment by its own limit, counted as `pay` in contract/src/lib.rs does. */
-function free({ per_minute, full_at }: NonNullable<typeof now>["programs"][number]) {
-  const wait = Math.max(0, Number(full_at / 1_000_000n) - clock.now());
-  return Math.max(0, Number(per_minute) * (1 - wait / 60_000));
-}
-/** What all of them may spend together: never more than what is left. */
-function allowed({ programs, left }: NonNullable<typeof now>) {
-  return Math.min(programs.reduce((sum, one) => sum + free(one), 0), Number(left));
-}
+/** With two places at least, as amounts beside each other. */
+const coins = (amount: number) => (amount / Number(TOKEN)).toLocaleString("en", { minimumFractionDigits: 2 });
 
 /** What each program has spent and can spend now. With only one, the figures above have it. */
 function each(secs: number) {
@@ -376,11 +370,11 @@ function each(secs: number) {
     on(stop.id, "Getting it ready", () => stopOne(i));
   }
   all.forEach((one, i) => {
-    const can = secs ? Math.floor(Math.min(free(one), Number(now!.left)) / 1e5) / 100 : 0;
+    const { count } = secs ? readyOf({ programs: [one], left: now!.left }, clock.now()) : { count: 0 };
     const [, name, spent, next, stop] = list.children[i]!.children;
     name!.textContent = `Program ${i + 1}`;
     spent!.textContent = exact(one.spent);
-    next!.textContent = one.per_minute ? `${can.toLocaleString("en", { minimumFractionDigits: 2 })} now` : "stopped";
+    next!.textContent = one.per_minute ? `${coins(count * Number(PRICE))} now` : "stopped";
     (stop as HTMLElement).hidden = !one.per_minute;
   });
 }
@@ -436,7 +430,7 @@ function board(all: bigint, spent: bigint[], can: number) {
   // Rounded together, so that the shares add up.
   let so = 0n;
   const ends = spent.map((one) => Math.round(Number(so += one) / Number(cell))), gone = ends.at(-1) ?? 0, lit = can / Number(cell);
-  // The one that fills up is lit in part.
+  // One that stands for several purchases is lit in part while not all of them can go.
   [...svg.children].forEach((one, i) => {
     one.setAttribute("class", i < gone ? `spent by${ends.findIndex((end) => i < end) + 1}` : i < gone + lit ? "now" : "");
     (one as SVGElement).style.opacity = i < gone + lit && i > gone + lit - 1 ? String(0.3 + 0.7 * (lit % 1 || 1)) : "";
