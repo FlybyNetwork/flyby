@@ -991,15 +991,42 @@ test("whatever a member finds wrong is held against the session only if its own 
     assert.match(member.why!, says, name);
     assert(!log.slice(before).some((e: any) => e.name === "judge" && e.kind === "disagrees"), name);
   }
-  // Nor does it have to come past a block that nobody made.
-  back("judge-good");
-  rmSync(join(dir, "differs.json"), { force: true });
-  tamper = (blocks) => blocks.map((b) => (b.height > top ? { ...b, height: b.height + 5_000_000 } : b));
-  const far = await watch("judge", 9668, { session: `${shown}lies/` });
-  await until("the missing block", () => far.why).finally(() => far.stop());
-  tamper = (blocks) => blocks;
-  assert.match(far.why!, /Block 101 is missing/);
-  assert.equal(JSON.parse(readFileSync(join(dir, "differs.json"), "utf8")).last.block, top);
+  // Blocks in a wrong order have to come right too, but it goes by none of their numbers.
+  const orders: [name: string, first: number, lie: (blocks: any[]) => any[], says: RegExp][] = [
+    ["one missing in a new folder", 51, (blocks) => blocks.filter((b) => b.height !== 51), /Block 51 is missing/],
+    ["numbers that nobody made", top + 1, (blocks) => blocks.map((b) => (b.height > top ? { ...b, height: b.height + 5_000_000 } : b)), /Block 101 is missing/],
+    ["the same one again", top + 1, (blocks) => blocks.map((b) => (b.height > top ? { ...b, height: top } : b)), /Block 101 is missing/],
+    ["back in time", top + 1, (blocks) => blocks.map((b) => (b.height === top + 1 ? { ...b, time: "0" } : b)), /Block 101 can't be run/],
+  ];
+  for (const [name, first, lie, says] of orders) {
+    back("judge-good");
+    const file = join(dir, "differs.json");
+    rmSync(file, { force: true });
+    if (first < top) {
+      const db = new DatabaseSync(join(dir, "seen.db"));
+      db.exec("INSERT OR REPLACE INTO note VALUES ('spoiled', 'yes')");
+      db.close();
+    }
+    tamper = lie;
+    const member = await watch("judge", 9668, { session: `${shown}lies/` });
+    await until(name, () => member.why).finally(() => member.stop());
+    tamper = (blocks) => blocks;
+    assert.match(member.why!, says, name);
+    const { last } = JSON.parse(readFileSync(file, "utf8"));
+    assert(last.block >= first && last.block <= first + 100, `${name}: until ${last.block}`);
+    shownTo = first - 1;
+    const again = await watch("judge", 9668, { session: `${shown}moved/` });
+    try {
+      await until(`${name}, the block before`, () => again.report().block === shownTo);
+      assert.match(again.report().why!, says, name);
+      shownTo = Infinity;
+      await until(`${name}, once it came right`, () => JSON.parse(readFileSync(file, "utf8")).isPast);
+      assert(again.report().block >= last.block, name);
+    } finally {
+      await again.stop();
+      shownTo = Infinity;
+    }
+  }
   // Nor does that end what it found wrong before. Something really wrong does that only in a later block.
   for (const [folder, block] of [["old", top + 60], ["new", top + 160]] as const) {
     back("judge-good");

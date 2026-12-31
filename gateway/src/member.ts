@@ -409,7 +409,7 @@ export async function startMember(options: MemberOptions) {
   const differsFile = join(dir, "differs.json");
   const kept: { first: Differs; last: Differs; newest?: Differs; isPast?: boolean } | undefined = existsSync(differsFile) ? load(differsFile) : undefined;
   let differs = kept?.isPast ? undefined : kept?.last;
-  /** The last block that it was given to run, after those before it. */
+  /** The last block that it was given to run. That goes by how many came, as their own numbers may be wrong. */
   let given = seen.height;
   /** It has all but the session's last few blocks, and still counts what players won in them. */
   let isNear = false;
@@ -920,8 +920,8 @@ export async function startMember(options: MemberOptions) {
       coming = after(upTo, isBehind ? 0 : options.isWitness ? WITNESS_LOOK_MS : LOOK_MS);
       isNear = blocks.length < MOST_BLOCKS;
       if (blocks.length) {
+        given = height + blocks.length;
         checkOrder(blocks, height, newestTime);
-        given = upTo;
         newestTime = BigInt(blocks.at(-1)!.time);
         await untilTime(blocks);
         past = seen.keep(blocks, past);
