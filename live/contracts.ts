@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 import { pageOf } from "../apps/explorer.ts";
 import { APPS } from "../apps/preview.ts";
 import { FILES } from "../site/src/homes.ts";
+import { isSession } from "../site/src/last.ts";
 
 const readme = new URL("../README.md", import.meta.url), HEAD = "| Contract | On Stellar | Contract | On Stellar |\n|---|---|---|---|\n";
 /** Where our public session and its apps are. */
@@ -14,19 +15,22 @@ export const at = Object.fromEntries([...readFileSync(new URL("compose.yaml", im
 const PENDING = "XLM: not open yet";
 async function get(url: string): Promise<Record<string, unknown> | undefined> {
   const answer = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(20_000) });
-  if (answer.status === 404 && url === `${at.tapline}/market-xlm.json`) return;
+  const isPending = url === `${at.tapline}/market-xlm.json`;
+  if (answer.status === 404 && isPending) return;
   if (!answer.ok) throw new Error(`${url} says ${answer.status}`);
-  return answer.json();
+  const says = await answer.json();
+  if (!says && !isPending) throw new Error(`${url} says ${says}`);
+  return says;
 }
 
 /** The table's rows as they should be now. */
 export async function now() {
-  const { hub } = (await get(`${at.gateway}/status`))!;
-  /** What an app has on Stellar beside the hub. During an update it can still be on the hub before. */
+  const session: { hub?: string; operator?: number } = (await get(`${at.gateway}/status`))!, { hub } = session;
+  /** What an app has on Stellar beside the hub. During an update it can still be on the session before. */
   const contracts = async (url: string) => {
     const says = await get(url);
     if (!says) return [PENDING];
-    if (says.hub !== hub) throw new Error(`${url} is on another hub than the session: ${says.hub}`);
+    if (!isSession(says, session)) throw new Error(`${url} is on another session than ours: operator ${says.operator} of the hub ${says.hub}`);
     const found = Object.values(says).filter((one): one is string => typeof one === "string" && /^C[A-Z2-7]{55}$/.test(one) && one !== hub);
     if (!found.length) throw new Error(`${url} names no contract`);
     return found;

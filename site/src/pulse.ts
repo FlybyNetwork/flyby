@@ -1,6 +1,7 @@
 // How fast the session and Stellar are going, worked out from what they answer.
 
 import type { Status } from "@flyby/sdk";
+import { isSession } from "./last.ts";
 import { heard, perSecond, type Reading } from "./pace.ts";
 import { still } from "./still.ts";
 import { Way } from "./way.ts";
@@ -136,7 +137,7 @@ async function readSession() {
       answered();
       const status = (await answer.json()) as Status;
       const at = performance.now();
-      readings = heard(readings, { at, block: status.block });
+      readings = heard(latest && isSession(latest.status, status) ? readings : [], { at, block: status.block });
       latest = {
         status,
         block: status.block,

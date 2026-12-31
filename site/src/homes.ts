@@ -12,7 +12,7 @@ export async function homes(apps: Record<string, string>, session: Session, foun
   const left: Record<string, string> = {};
   let isBehind = false;
   await Promise.all(Object.entries(apps).flatMap(([app, at]) => (FILES[app] ?? ["app.json"]).map(async (file) => {
-    const says: Partial<Session> & { app?: unknown } = await fetch(`${at}/${file}`, { cache: "no-store", signal: AbortSignal.timeout(5000) }).then((r) => r.json()).catch(() => ({}));
+    const says: Partial<Session> & { app?: unknown } = await fetch(`${at}/${file}`, { cache: "no-store", signal: AbortSignal.timeout(5000) }).then(async (r) => (await r.json()) ?? {}).catch(() => ({}));
     if (typeof says.app === "string") found(says.app, app);
     for (const value of Object.values(says)) if (typeof value === "string" && /^C[A-Z2-7]{55}$/.test(value) && value !== says.hub) found(value, app);
     if (isSession(says, session)) return;
