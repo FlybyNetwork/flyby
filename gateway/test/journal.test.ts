@@ -342,8 +342,10 @@ test("Ctrl-C before a new block came keeps what the engine has, on a slow line t
       "--port", String(port), "--rpc", `http://127.0.0.1:${(stellar.address() as AddressInfo).port}`], { detached: true, stdio: ["ignore", "pipe", "pipe"] });
     for (const from of [child.stdout, child.stderr]) from.on("data", (part) => (said += part));
     const ended = once(child, "exit");
-    for (let i = 0; !is.asked || is.from < from; i++) {
-      assert(i < 1800 && child.exitCode === null, `it asked from ${is.from}`);
+    // A slow disk may take long for all of them, but not for the next ones.
+    for (let i = 0, last = 0; !is.asked || is.from < from; i++) {
+      if (is.from > last) [i, last] = [0, is.from];
+      assert(i < 600 && child.exitCode === null, `it asked from ${is.from}`);
       await sleep(50);
     }
     process.kill(-child.pid!, "SIGINT");
