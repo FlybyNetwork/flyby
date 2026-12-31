@@ -32,10 +32,18 @@ const dir = mkdtempSync(join(tmpdir(), "flyby-second-"));
 const second = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", "maker/main.ts", "--dir", dir, "--gateway", gateway, "--app", market.app],
   { cwd: new URL("../apps/exchange/", import.meta.url), stdio: ["ignore", "pipe", "inherit"] });
 const ended = once(second, "exit");
-process.once("SIGINT", () => second.kill("SIGINT"));
-try {
-  const address = await new Promise<string>((ready, fail) => {
-    void ended.then(() => fail(new Error("The second maker ended")));
+// Each time, or a second Ctrl-C would leave the folder with its keys.
+process.on("SIGINT", () => second.kill("SIGINT"));
+const wallet = flyby.wallet(randomBytes(32)), me = wallet.account.address;
+let isOver = false, sent: Promise<unknown> | undefined;
+/** Puts these offers of the person in the place of their last ones. */
+function offer(orders: { buy: boolean; price: bigint; lots: bigint; rest: boolean; until: bigint }[]) {
+  const answer = run(wallet, place.invocation(app, gas(), { orders, replace: true }), place);
+  sent = answer;
+  return answer;
+}
+async function watch() {
+  const address = await new Promise<string>((ready) => {
     createInterface(second.stdout).on("line", (line) => {
       console.log(`  the second maker says: ${line}`);
       const said = / (\{.*\})$/.exec(line);
@@ -43,8 +51,6 @@ try {
       if (kind === "ready") ready(maker);
     });
   });
-  ended.catch(() => {});
-  const wallet = flyby.wallet(randomBytes(32)), me = wallet.account.address;
   await flyby.faucet(me);
   for (const token of [xlm, dollar]) await flyby.approve(wallet, token, app, 1n << 100n);
   const makers = [engineAddress(market.maker), engineAddress(address)], names = new Map([[market.maker, "the first maker"], [address, "the second maker"]]);
@@ -74,7 +80,8 @@ try {
     const at = await price();
     if (performance.now() >= fresh) {
       const next = [true, false].map((buy) => ({ buy, price: BigInt(Math.round(at * (buy ? 1 - AWAY : 1 + AWAY))), lots: SIZE, rest: true, until: 0n }));
-      const got = answers((await run(wallet, place.invocation(app, gas(), { orders: next, replace: true }), place)).receipt);
+      if (isOver) return;
+      const got = answers((await offer(next)).receipt);
       placed += got.length;
       own = got.map(({ id }) => ({ id, lots: SIZE }));
       fresh = performance.now() + 60_000;
@@ -105,10 +112,15 @@ try {
   console.log(`The person placed ${placed} offers. They were there, whole, in ${there} of ${looks} looks (${((100 * there) / looks).toFixed(1)}%)`);
   console.log(`Looks at which a maker had no offers on a side: the first ${without[0]}, the second ${without[1]}, of ${looks / 2}`);
   console.log(ends.size ? [...ends].map(([what, { times, lots }]) => `${times} times ${what}, ${(lots / LOTS_PER_XLM).toFixed(0)} XLM in all`).join("\n") : "Nobody traded, and no offer was pushed out");
-  await run(wallet, place.invocation(app, gas(), { orders: [], replace: true }), place);
+}
+try {
+  await Promise.race([watch(), ended.then(() => Promise.reject(new Error("The second maker has ended, so this run ends too")))]);
 } finally {
+  isOver = true;
   second.kill("SIGINT");
   await ended;
   rmSync(dir, { recursive: true, force: true });
+  // They have no end, and nobody else has the person's key.
+  if (sent) await sent.catch(() => {}).then(() => offer([]));
 }
 process.exit();
