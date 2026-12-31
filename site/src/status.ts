@@ -111,7 +111,8 @@ let highest = { sequence: 0, at: 0 };
 let rose = () => {};
 onLedger((l, stands) => {
   const isNext = l && l.sequence > highest.sequence && isFresh(highest.at);
-  if (l && (isNext || !isFresh(highest.at))) highest = { sequence: l.sequence, at: Date.now() };
+  // Never lower, or two servers that stand still and answer in turn look new each time. A network that began again needs a reload.
+  if (l && (isNext || !isFresh(highest.at))) highest = { sequence: Math.max(l.sequence, highest.sequence), at: Date.now() };
   if (isNext) {
     roseAt = Date.now();
     rose();

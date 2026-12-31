@@ -338,9 +338,14 @@ for (const [name, health] of Object.entries({
     assert.deepEqual(shown(), FULL);
   });
 
-test("two Stellar servers that stand still and answer in turn look like a new ledger only once", async (t) => {
+test("two Stellar servers that stand still and answer in turn never look like a new ledger after the first time", async (t) => {
   const { stellar, after, shown } = await opened(t, "in-turn");
-  stellar.health = () => healthy(Date.now() % 2000 ? 7 : 8, 1_799_996_400_000);
+  const turns = [7, 8, 7, 7, 8, 8, 7];
+  let asked = 0;
+  stellar.health = () => healthy(turns[asked++ % turns.length]!, 1_799_996_400_000);
   await after(65);
-  await after(300, () => assert.deepEqual(shown(), UNREAD));
+  await after(600, () => assert.deepEqual(shown(), UNREAD));
+  stellar.health = goingOn;
+  await after(12);
+  assert.deepEqual(shown(), FULL);
 });
