@@ -198,7 +198,7 @@ const { on, say, draw } = buttons(() => [
   if (signIn.who) link("yours", signIn.who.address);
   $("there").hidden = !isElsewhere() || (isEmpty && isTheirs());
   $("there").textContent = open ? "This budget pays a shop that isn't there any more. End it to get the rest back." : "This budget paid a shop that isn't there any more. What it bought doesn't show here.";
-  $("run").textContent = `${isOn() ? "Stop" : "Start"} the ${programs()}`;
+  $("run").textContent = isOn() ? "Pause buying here" : goOn();
   $("run").hidden = !isOurs() || (isTaken && !isOn());
   $("pace").textContent = pace();
 
@@ -241,6 +241,8 @@ function missing() { return isOpen() ? now!.total - now!.left - now!.spent : 0n;
 const canAny = () => now!.programs.some(({ per_minute }) => per_minute);
 /** Whether this tab's program spends it now. */
 function isOn() { return !!running && running.session === session; }
+/** What the button says that lets the programs here buy. */
+const goOn = () => (now?.spent ? "Resume buying" : "Start buying");
 /** The budget to show next, also if another tab opened one since: what its program spends, or else the last one here. */
 const toShow = () => running ?? me.place;
 /** Whether the program that spends it runs in this browser. */
@@ -364,7 +366,7 @@ function each(secs: number) {
   while (list.children.length > all.length) list.lastElementChild!.remove();
   while (list.children.length < all.length) {
     const row = document.createElement("li"), i = list.children.length, stop = document.createElement("button");
-    Object.assign(stop, { id: `stop${i + 1}`, type: "button", textContent: "Stop", ariaLabel: `Stop program ${i + 1} for good` });
+    Object.assign(stop, { id: `stop${i + 1}`, type: "button", textContent: "Stop for good", ariaLabel: `Stop for good: program ${i + 1}` });
     row.append(...["i", "span", "b", "span"].map((name) => document.createElement(name)), stop);
     list.append(row);
     on(stop.id, "Getting it ready", () => stopOne(i));
@@ -383,13 +385,13 @@ async function stopOne(i: number) {
   isOfBudget = true;
   const place = shown!, { session } = place, { agent } = now!.programs[i]!;
   const who = await signIn.need();
-  say(`Stopping program ${i + 1} on Stellar: ${confirm(who)}`);
+  say(`Stopping program ${i + 1} for good on Stellar: ${confirm(who)}`);
   const { arrival, isNew } = await sure(me.stop(who, place, agent));
   say(`${isNew ? "Stellar has your request" : "Your first request is still on its way"}. Waiting for the session to act on it`);
   const how = await me.stopped(session, agent, arrival);
   const isStill = `Until this page shows it as stopped, program ${i + 1} can go on within its limit. Ending the budget stops them all.`;
   if (!how) return `Stellar has your request, but the session hasn't acted on it, and may still send it back. ${isStill}`;
-  if (how === "refused") return `Program ${i + 1} isn't stopped: the session sent your request back, as it does when it's full. Press Stop again in a minute. ${isStill}`;
+  if (how === "refused") return `Program ${i + 1} isn't stopped: the session sent your request back, as it does when it's full. Press Stop for good again in a minute. ${isStill}`;
   await again();
   return isOpen() ? `Program ${i + 1} is stopped for good. What's left is for the others.` : "";
 }
@@ -680,16 +682,16 @@ on("add", "Adding to the budget", async () => {
   // What it changed is read while the next button works again.
   void again();
   if (session !== place.session) return "The money is in the budget that you added it to. This page now shows one that another tab opened since.";
-  return isOn() || !isOurs() || isTaken ? `The ${many() ? "programs have" : "program has"} more to spend now.` : `The money is in. Start the ${programs()} to go on.`;
+  return isOn() || !isOurs() || isTaken ? `The ${many() ? "programs have" : "program has"} more to spend now.` : `The money is in. Press ${goOn()}.`;
 });
 on("run", "", async () => {
   isOfBudget = true;
   if (!isOn()) return start(shown!);
   stop();
   // One payment may still be on its way.
-  say(`Stopping the ${programs()}`);
+  say("Pausing");
   await spending;
-  return `The ${many() ? "programs have" : "program has"} stopped buying.`;
+  return "Buying here has paused.";
 });
 on("close", "Taking back what's left", async () => {
   isOfBudget = true;
