@@ -23,7 +23,7 @@ import { Unproven } from "../../passkey.ts";
 import { WalletError } from "../../wallet.ts";
 import { brief } from "../../who.ts";
 import { count, dollarsOf, farOf, partOf, priceOf, readAmount, readPrice, shortOf, shortXlm, worth, xlmOf } from "./amount.ts";
-import { foresee, forget, inTheWay, isMakers, type Level, limit, meet, type Offer, rejoin, rows, shareOf, type Trade, withNew } from "./book.ts";
+import { foresee, forget, inTheWay, isMakers, type Level, limit, meet, type Offer, programs, programsAt, rejoin, rows, shareOf, type Trade, withNew } from "./book.ts";
 import { type Candle, earlier, finder, followed, inParallel, joined, keptRanges, type Point } from "./candles.ts";
 import { Chart, clock, SHOWN } from "./chart.ts";
 import { Depth } from "./depth.ts";
@@ -48,13 +48,13 @@ const EVERY = { "5s": 5000, "1m": 60_000, "5m": 300_000, "15m": 900_000 };
 interface Seen extends Trade {
   id: string;
   block: number;
-  ours: boolean;
+  /** The accounts of whoever had the offer and whoever took it. */
+  offered: string;
+  took: string;
   /** The player's own side of it, if they were in it. */
   side?: "bought" | "sold";
   /** It was their offer that somebody took. */
   taken: boolean;
-  /** Who traded: not our market maker, and if there are two, the one who took the other's offer. */
-  who: string;
 }
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -287,6 +287,34 @@ $("book").addEventListener("keydown", (e) => {
 
 /** What our market maker offers, once it is known. */
 let ours: Record<"asks" | "bids", Level[]> | undefined;
+/** What each market maker of a friend offers. */
+let friends: Record<"asks" | "bids", Level[]>[] = [];
+/** The accounts of the market makers that run our program: ours, and those that friends of ours run. */
+const makers = { ours: "", friends: [] as string[] };
+/** What friends.json said last. An operator writes it on the server, so it has a file of its own, and no mistake in it holds the page up. */
+let listed = "[]";
+let named: Promise<void> | undefined;
+async function readFriends() {
+  try {
+    const text = await fetch("/friends.json", { cache: "no-store", signal: AbortSignal.timeout(5000) }).then((r) => r.text());
+    if (text === listed) return;
+    listed = text;
+    const good = (JSON.parse(text) as unknown[]).map((one) => String(one).trim()).filter((one) => {
+      try {
+        return engineAddress(one);
+      } catch (e) {
+        console.warn("Passed over in friends.json:", e);
+      }
+    });
+    makers.friends = [...new Set(good)].filter((one) => one !== makers.ours);
+    if (trades.length) showTrades();
+  } catch (e) {
+    console.warn("Could not read friends.json:", e);
+  } finally {
+    // Only now, or an answer that comes late would bring an old list back.
+    setTimeout(readFriends, 15_000);
+  }
+}
 /** Offers of theirs to add to what the book says. */
 const unread = () => (isPractising() ? practice.offers : mine);
 function showBook() {
@@ -299,25 +327,29 @@ function showBook() {
       const level = sides[side][i];
       row.value = level ? String(level.price) : "";
       row.disabled = !level;
-      const isOurs = !!level && !!ours && isMakers(level, ours[side]);
-      row.className = level?.mine ? "mine" : isOurs ? "ours" : "";
+      const theirs = friends.map((one) => one[side]);
+      const by = level && ours && isMakers(level, [...ours[side], ...theirs.flat()]) && programsAt([{ levels: [level], ours: ours[side], friends: theirs }]);
+      row.className = level?.mine ? "mine" : by ? "ours" : "";
       const texts = level ? [priceOf(level.price), shortXlm(level.lots), shortXlm(level.total)] : ["", "", ""];
       texts.forEach((text, k) => {
         const cell = row.children[k]!;
         if (cell.textContent !== text) cell.textContent = text;
       });
       row.style.setProperty("--part", String(level ? level.total / most : 0));
-      row.title = level?.mine ? `${xlmOf(level.mine)} XLM of it is ${yours}` : isOurs ? "Offered by our market maker" : "";
-      row.ariaLabel = level ? `${priceOf(level.price)}, ${xlmOf(level.lots)} XLM${level.mine ? `, ${xlmOf(level.mine)} of it ${yours}` : isOurs ? ", our market maker's" : ""}. Use this price` : "Empty";
+      row.title = level?.mine ? `${xlmOf(level.mine)} XLM of it is ${yours}` : by ? `Offered by ${by}` : "";
+      row.ariaLabel = level ? `${priceOf(level.price)}, ${xlmOf(level.lots)} XLM${level.mine ? `, ${xlmOf(level.mine)} of it ${yours}` : !by ? "" : by === "our market maker" ? ", our market maker's" : `, offered by ${by}`}. Use this price` : "Empty";
     });
   }
   const [bid, ask] = [bids[0]?.price, asks[0]?.price];
   put("middle", bid && ask ? priceOf((bid + ask) / 2) : "–");
   put("spread", bid && ask ? `Spread ${priceOf(ask - bid)}, ${(((ask - bid) * 200) / (ask + bid)).toFixed(2)}%` : isBookRead ? "One side has no offers" : "");
   if (ours) {
-    const share = shareOf([...bids, ...asks], [...ours.bids, ...ours.asks]);
-    put("whose", share === undefined ? "Nobody has an offer in the book now." : `Marked: our market maker's program, ${share}% of the offers at the best prices.`);
-    $("whose").classList.toggle("known", share !== undefined);
+    const its = ours;
+    // Of the real book, without what the visitor practises.
+    const both = ([["asks", asks], ["bids", bids]] as const).map(([side, levels]) => ({ levels: levels.slice(0, LADDER), ours: its[side], friends: friends.map((one) => one[side]) }));
+    const [share, by] = [shareOf(both), programsAt(both)];
+    put("whose", share === undefined ? "Nobody has an offer in the book now." : !by ? "None of the best offers are our market maker's." : `Marked: ${by === "our market maker" ? "our market maker's program" : by}, ${share}% of the offers at the best ${LADDER} prices on each side.`);
+    $("whose").classList.toggle("known", !!by);
   }
   depth.wake();
 }
@@ -863,7 +895,14 @@ function drawMine() {
 const span = (text: string, className = "") => Object.assign(document.createElement("span"), { textContent: text, className });
 const word = (side: "buy" | "sell") => span(side === "buy" ? "Buy" : "Sell", side);
 
+/** The market makers with our program that were in these trades. */
+function programsIn(some: Seen[]) {
+  const isIn = (account: string) => some.some((t) => t.offered === account || t.took === account);
+  return programs(isIn(makers.ours), makers.friends.filter(isIn).length);
+}
+
 function showTrades() {
+  const isProgram = (account: string) => account === makers.ours || makers.friends.includes(account);
   const today = new Date().toDateString();
   $("trades").replaceChildren(...trades.slice(-LISTED).reverse().map((t) => {
     const item = document.createElement("li");
@@ -871,15 +910,18 @@ function showTrades() {
     // Their own trades from their own side, which is the other one when somebody took their offer.
     const bought = t.side ? t.side === "bought" : t.buy;
     const when = !t.at ? "" : new Date(t.at).toDateString() === today ? clock(t.at, true) : new Date(t.at).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-    item.append(span(when), word(bought ? "buy" : "sell"), nameTag(t.who), span(priceOf(t.price), bought ? "buy" : "sell"), span(shortXlm(t.lots)));
-    item.title = `${t.side ? `You ${t.side}` : t.ours ? "With our market maker" : "Between two traders"}: ${xlmOf(t.lots)} XLM${t.at ? `, ${new Date(t.at).toLocaleString("en-GB")}` : ""}`;
+    // Of two, the one who took the other's offer, unless that is such a program and the other isn't.
+    const who = isProgram(t.took) ? t.offered : t.took;
+    item.append(span(when), word(bought ? "buy" : "sell"), isProgram(who) ? span("Market maker", "maker") : nameTag(who), span(priceOf(t.price), bought ? "buy" : "sell"), span(shortXlm(t.lots)));
+    item.title = `${t.side ? `You ${t.side}` : !programsIn([t]) ? "Between two traders" : `${isProgram(who) ? "Between" : "With"} ${programsIn([t])}`}: ${xlmOf(t.lots)} XLM${t.at ? `, ${new Date(t.at).toLocaleString("en-GB")}` : ""}`;
     return item;
   }));
-  const [all, ours] = [trades.length, trades.filter((t) => t.ours).length];
+  const [all, ours] = [trades.length, trades.filter((t) => programsIn([t])).length];
+  const by = programsIn(trades) ?? "our market maker";
   const last = all === 1 ? "this trade" : `the last ${all} trades`;
   const those = !ours || all === 1 ? last : ours < all ? `${ours} of ${last}` : all === 2 ? "both trades" : `all of ${last}`;
   $("share").textContent = all
-    ? `Our market maker took ${ours ? "" : "no "}part in ${those}.`
+    ? `${by[0]!.toUpperCase()}${by.slice(1)}${by.includes(",") ? "," : ""} took ${ours ? "" : "no "}part in ${those}.`
     : "No trades lately. New ones show here.";
   chart.wake();
 }
@@ -1052,12 +1094,13 @@ function showSaved() {
 async function open() {
   const market = await fetch("/market.json", { cache: "no-store" }).then((r) => r.json() as Promise<{ hub: string; operator: number; app: string; maker: string; home?: string }>);
   startOver("/market.json", market.app);
+  makers.ours = market.maker;
+  named ??= readFriends();
   // Deposits go to the hub this page was made for, whatever answers at the gateway's address.
   const flyby = await openFlyby(GATEWAY, { expect: market });
   opened(flyby);
   const { client, status } = flyby;
   const app = engineAddress(market.app);
-  const maker = engineAddress(market.maker).join();
   const feed = engineAddress(status.feeds.find((f) => f.name === FEED)!.engine);
   const { PriceEvent } = flyby_engine.v0_1;
   const { BookEvent, PushedOutEvent, TradeEvent } = exchange.v0_1;
@@ -1075,24 +1118,23 @@ async function open() {
     return {
       id: `${block}/${order}/${took}/${lots}`,
       block, at, buy, price: Number(price), lots: Number(lots),
-      ours: offered === maker || took === maker,
+      offered: toBase58(event.topics.maker), took: toBase58(event.topics.taker),
       side: bought === undefined ? undefined : bought ? "bought" : "sold",
       taken: offered === me,
-      who: toBase58(took === maker ? event.topics.maker : event.topics.taker),
     };
   };
 
   const readBook = keeping(async () => {
     await flyby.turn();
-    const [{ value }, makers] = await Promise.all([
+    const [{ value }, its, ...theirs] = await Promise.all([
       Exchange.v0_1.depth.view({ client, address: app, args: undefined }),
-      Exchange.v0_1.orders.view({ client, address: app, args: { owner: engineAddress(market.maker) } }),
+      ...[market.maker, ...makers.friends].map((one) => Exchange.v0_1.orders.view({ client, address: app, args: { owner: engineAddress(one) } })),
     ]);
     const side = (levels: { price: bigint; lots: bigint }[]) => levels.map((l) => ({ price: Number(l.price), lots: Number(l.lots) }));
     [bids, asks] = [side(value.bids), side(value.asks)];
     // Those whose time is over are still in there, but nobody can take them.
     const lasting = (orders: { price: bigint; lots: bigint; until: bigint }[]) => side(orders.filter((o) => !o.until || Number(o.until) * 1000 > engineNow()));
-    ours = { bids: lasting(makers.value.bids), asks: lasting(makers.value.asks) };
+    [ours, ...friends] = [its!, ...theirs].map((one) => ({ bids: lasting(one.value.bids), asks: lasting(one.value.asks) }));
     isBookRead = true;
     bookAt = performance.now();
     if (isPractising()) showPractised(practice.look(bids, asks));
@@ -1141,6 +1183,8 @@ async function open() {
       while (next < points.length && points[next]!.block < trade.block) next++;
       if (next > 0 || points[0]?.block === trade.block) trade.at = (points[next] ?? points.at(-1)!).at;
     }
+    // Or a friend's market maker would be called a trader first.
+    await named;
     trades = rejoin(old, before, trades).slice(-COUNTED);
     showTrades();
     // For those from before that the price right before them says it.

@@ -112,7 +112,7 @@
             <li>Its offers end after ten seconds unless it makes them again.</li>
             <li>It stops for the day once its trades have lost 5% of its funds, at the price it sees. When that price jumps by 2%, it takes its offers away for a minute.</li>
             <li>It trades with test money only: XLM from Stellar's test faucet and TESTUSD from ours. When either runs low it fetches more, and the 5% are then of all it has after that.</li>
-            <li>The trading page shows how much of the book and the trades is its own.</li>
+            <li>The trading page shows how much of the book and the trades is this program's.</li>
           </ul>
           <p>The same program can quote on this book for you, with test money it fetches itself. In a copy of Flyby's repository, after <code>npm install</code>:</p>
           <p><code id="join">npm run maker -w @flyby/exchange -- --dir data/mine --gateway https://session.flyby.network --app ADDRESS</code></p>
@@ -135,7 +135,7 @@
           <li>One operator runs the session. It decides which order goes first, so it could hold yours back or act before you.</li>
           <li>Stellar holds the tokens, and a withdrawal needs the operator's signature. Stellar doesn't check its work, but never pays out more of a token than was deposited.</li>
           <li>If it goes silent or the session is cleared, you can <a href="http://localhost:5172/security/#money">get your balance and the money in your offers from Stellar yourself</a>, about a day after asking. For that you need the file that “Your money” saves. The last few minutes' trades don't count.</li>
-          <li>The operator, the market maker and this page are all ours. Nearly every offer in the book is from our own program.</li>
+          <li>The operator and this page are ours. Nearly every offer in the book is from our program, run by us or by friends.</li>
           <li>This is an unaudited prototype on a test network. Use test money only.</li>
           <li>TESTUSD is our own test token. You can withdraw it to Stellar and add it here again.</li>
         </ul>

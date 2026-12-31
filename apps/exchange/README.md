@@ -28,6 +28,11 @@ Stellar's own order book is the better one for real money: validators check each
 | `maker/` | Our market maker, and the program that saves the record |
 | `src/` | The page |
 
+A friend's market maker that runs our program is marked as that once `friends.json` has its account on the session, as in `["4vJ9..."]`: a list
+of addresses in base58. Each build of the page takes the list from `apps/exchange/data/friends.json`, or from `public/` if that can't be used.
+Open pages read the served one, `dist/exchange/friends.json`, about every 15 seconds. On a new book the friend's market maker starts in a new folder with
+a new key, so put its new account in the list then.
+
 ## Join the book
 
 Our market maker calls the contract like anybody else, and it can quote on a book that isn't its own. This starts yours beside ours, after
@@ -84,7 +89,7 @@ After a change to `contract/`, run `npm run contracts -- exchange`.
 ## Limits
 
 - **The operator** orders the calls, so it could act before you or hold your order back. Stellar holds the tokens, and a withdrawal needs the
-  operator's signature. The market maker is ours too, and nearly every offer is from it.
+  operator's signature. Nearly every offer is from market makers that we or friends run.
 - **If the operator goes silent**, users [get their money from Stellar themselves](https://flyby.network/security/#money), about a day after
   asking, with the file that "Your money" saves. The money in their offers counts too. The last few minutes' trades don't.
 - **The record** is the operator's word. Small trades between two accounts can set its prices and volume. Nothing on Stellar uses it yet, and each
