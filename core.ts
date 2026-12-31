@@ -42,6 +42,7 @@ const CUTS: Record<string, [from: string | RegExp, to: string][]> = {
     [/import .* from "\.\.\/\.\.\/apps\/deposit\.ts";\n/, ""],
     [/\ntest\("a deposit that was approved and ran out is told as that, [^]*?\n\}\);\n/, ""],
   ],
+  "gateway/test/member-main.test.ts": [[/\ntest\("a member takes the line of [^]*?\n\}\);\n/, ""]],
   "gateway/test/node.test.ts": [[/\ntest\("the engine that a member's image and the operator page name [^]*?\n\}\);\n/, ""]],
   "gateway/test/server.test.ts": [
     [/import .* from "\.\.\/\.\.\/site\/.*\n/, ""],
@@ -77,6 +78,7 @@ export function coreFiles(all: string[], read = (file: string) => readFileSync(j
     const text = changed(file, read(file));
     const named = [
       ...[...text.matchAll(/\b(?:from |import |import\(|URL\()"(\.\.?\/[^"?]+)"/g)].map(([, path]) => join(dirname(file), path!)),
+      ...[...text.matchAll(/\bjoin\(root, "([^"]+)"\)/g)].map(([, path]) => path!),
       ...[...text.matchAll(/\bengineCode\("(\w+)"\)/g)].map(([, name]) => `contracts/engine/${name}.rv32a`),
       ...[...text.matchAll(/"(flyby_\w+)"/g)].map(([, name]) => `contracts/stellar/${name}.wasm`),
     ];

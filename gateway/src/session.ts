@@ -65,7 +65,6 @@ const CLOSED = "This session's operator was closed on Stellar, as nothing came f
 const CAP = 1_000_000n * TOKEN;
 /** All the XLM there is. On a test network it is worth nothing, and the faucet brings more of it for as long as people come. */
 const ALL_XLM = 100_000_000_000n * TOKEN;
-/** A test asset of the operator's own, worth nothing. */
 /** What the faucet keeps, and what it gives each time. */
 const STOCK = 1_000_000n * TOKEN;
 const GIFT = 1000n * TOKEN;

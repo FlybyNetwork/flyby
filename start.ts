@@ -19,7 +19,7 @@ import { ORPHANED } from "./apps/orphaned.ts";
 import { olderMarket } from "./apps/tapline/keeper/older.ts";
 import { hasBuild, ourBuild } from "./gateway/src/build.ts";
 import { about, findEngine, freeOf, getEngine, tools, unfit } from "./gateway/src/install.ts";
-import { handedOn, once } from "./gateway/src/options.ts";
+import { checkOptions, handedOn } from "./gateway/src/options.ts";
 import { isAnswered } from "./gateway/src/ports.ts";
 import { membersHere } from "./live/members.ts";
 
@@ -47,7 +47,8 @@ const { values, tokens } = parseArgs({
     apps: { type: "string" },
   },
 });
-once(tokens, ["cap"]);
+// live/compose.yaml always names these two.
+checkOptions(tokens, ["cap"], ["council", "keep-hours"]);
 handedOn(values);
 const { network, host, hub, live } = values;
 if (values.release && process.env.FLYBY_ENGINE) {

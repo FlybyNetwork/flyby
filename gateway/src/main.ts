@@ -25,7 +25,7 @@ import { startNames } from "./names.ts";
 import { checkForCouncil, neededBy, neededIn } from "./node.ts";
 import { calm, type CalmSource, canMark, careful, postPrices, type PriceSource, shown, stoppedIn, together, unless } from "./prices.ts";
 import { installUntil } from "./install.ts";
-import { handedOn, LAST_PORT, once, whole } from "./options.ts";
+import { checkOptions, handedOn, LAST_PORT, whole } from "./options.ts";
 import { reflector } from "./reflector.ts";
 import { endsEarly, lasting, type Room, roomIn, shortOf } from "./space.ts";
 import { GIFT, newAccount, setBack, startServer } from "./server.ts";
@@ -59,7 +59,7 @@ const { values, tokens } = parseArgs({
     "cash-outs": { type: "string" },
   },
 });
-once(tokens, ["feed", "cap"]);
+checkOptions(tokens, ["feed", "cap"], ["keep-hours"]);
 const { network } = values;
 if (network !== "local" && network !== "testnet") throw new Error(`Unknown network ${network}`);
 const stellar = { ...NETWORKS[network], ...(values.rpc && { rpcUrl: values.rpc }) };

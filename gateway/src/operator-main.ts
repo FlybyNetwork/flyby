@@ -22,11 +22,11 @@ import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import { engineAddress, NETWORKS, openHub, openRpc, TOKEN } from "@flyby/sdk";
 import { goBack, ledgerOf } from "./backup.ts";
 import { asOwner } from "./operator.ts";
-import { once } from "./options.ts";
+import { atMost, checkOptions } from "./options.ts";
 import { hubCalls, lacksCall } from "./stellar.ts";
 import { load, save } from "./text.ts";
 
-const { values, tokens, positionals: [what, given] } = parseArgs({
+const { values, tokens, positionals } = parseArgs({
   tokens: true,
   allowPositionals: true,
   options: {
@@ -40,7 +40,7 @@ const { values, tokens, positionals: [what, given] } = parseArgs({
     to: { type: "string" },
   },
 });
-once(tokens, []);
+const [what, given] = positionals;
 /** npm starts this in the gateway's folder, and a file is named from where the operator is. */
 const named = (path: string) => resolve(process.env.INIT_CWD ?? ".", path);
 const LEDGERS_AN_HOUR = 720;
@@ -53,6 +53,8 @@ const whole = (text: string | undefined, why: string) => Number(need(/^\d{1,9}$/
 const account = (text: string | undefined) => need(StrKey.isValidEd25519PublicKey(text ?? "") && text, `Name an account as G…, not ${text}`);
 
 async function main() {
+  checkOptions(tokens);
+  atMost(["show", "accept", "before-going-back"].includes(what!) ? 1 : 2, positionals);
   if (what === "new-key") {
     const file = named(need(given, "Name the file for the new key"));
     if (existsSync(file)) throw new Error(`${file} is there already`);

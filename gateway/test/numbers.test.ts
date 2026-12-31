@@ -770,6 +770,23 @@ test("wherever a kill comes, a healthy session starts again", async (t) => {
   check();
 });
 
+test("after writes that failed, as on a full disk, a healthy session starts again", async (t) => {
+  const { names, start, image, check } = await atWork(t);
+  const running = start();
+  t.after(running.stop);
+  running.owe();
+  await running.sign();
+  for (const name of names) {
+    const db = new DatabaseSync(name);
+    t.after(() => db.close());
+    db.exec("CREATE TRIGGER full BEFORE UPDATE ON written BEGIN SELECT RAISE(FAIL, 'database or disk is full'); END");
+  }
+  assert.throws(running.owe, /disk is full/);
+  await assert.rejects(running.sign(), /could not be kept: .*disk is full/);
+  running.write();
+  check(image());
+});
+
 test("a session from an earlier version starts, and its files are compared from then on", async (t) => {
   const { file, owed, signed, names, start, image, bringBack, check } = await atWork(t);
   await start().stop();

@@ -1,14 +1,21 @@
 import { hours } from "./text.ts";
 
-/** Refuses an option that is given twice, as the last would count without a word. Of those in `many` each has another name. */
-export function once(tokens: { kind: string; name?: string; value?: string }[], many: string[]) {
+/** Refuses an option that is given twice, as the last would count without a word, and one with nothing behind it, as from a variable that
+ * isn't set. Of those in `many` each has another name, and those in `blank` may be left empty. */
+export function checkOptions(tokens: { kind: string; name?: string; value?: string }[], many: string[] = [], blank: string[] = []) {
   const seen = new Set<string>();
   for (const { kind, name, value } of tokens) {
     if (kind !== "option") continue;
-    const what = `--${name}${many.includes(name!) ? ` ${value!.split("=")[0]}` : ""}`;
+    const what = `--${name}${many.includes(name!) ? ` ${value!.split(/[=@]/)[0]}` : ""}`;
     if (seen.has(what)) throw new Error(`${what} is given twice`);
     seen.add(what);
+    if (value === "" && !blank.includes(name!)) throw new Error(`--${name} is given, but empty`);
   }
+}
+
+/** Refuses what a command would leave out without a word. */
+export function atMost(count: number, given: string[]) {
+  if (given.length > count) throw new Error(`This command would ignore ${given[count]}, so it did nothing`);
 }
 
 /** The number that an option was given. */
@@ -23,7 +30,7 @@ export function whole(name: string, given: string | undefined, most = 999_999_99
 /** What needs the port after its own too can't take the last. */
 export const LAST_PORT = 65_534;
 
-/** The symbol of a session's test dollar. */
+/** A test asset of the operator's own, worth nothing. */
 export const DOLLAR = "TESTUSD";
 
 /** Refuses a limit on a token that no session of ours has. */
