@@ -23,7 +23,7 @@ import { Unproven } from "../../passkey.ts";
 import { WalletError } from "../../wallet.ts";
 import { brief } from "../../who.ts";
 import { count, dollarsOf, farOf, partOf, priceOf, readAmount, readPrice, shortOf, shortXlm, worth, xlmOf } from "./amount.ts";
-import { foresee, forget, inTheWay, isMakers, type Level, limit, meet, type Offer, rejoin, rows, type Trade, withNew } from "./book.ts";
+import { foresee, forget, inTheWay, isMakers, type Level, limit, meet, type Offer, rejoin, rows, shareOf, type Trade, withNew } from "./book.ts";
 import { type Candle, earlier, finder, followed, inParallel, joined, keptRanges, type Point } from "./candles.ts";
 import { Chart, clock, SHOWN } from "./chart.ts";
 import { Depth } from "./depth.ts";
@@ -314,11 +314,10 @@ function showBook() {
   const [bid, ask] = [bids[0]?.price, asks[0]?.price];
   put("middle", bid && ask ? priceOf((bid + ask) / 2) : "–");
   put("spread", bid && ask ? `Spread ${priceOf(ask - bid)}, ${(((ask - bid) * 200) / (ask + bid)).toFixed(2)}%` : isBookRead ? "One side has no offers" : "");
-  const lotsOf = (levels: Level[]) => levels.reduce((sum, l) => sum + l.lots, 0);
-  const all = lotsOf([...bids, ...asks]);
-  if (ours && all) {
-    put("whose", `Marked: our market maker's program, ${Math.min(100, Math.floor((lotsOf([...ours.bids, ...ours.asks]) / all) * 100))}% of all offers.`);
-    $("whose").classList.add("known");
+  if (ours) {
+    const share = shareOf([...bids, ...asks], [...ours.bids, ...ours.asks]);
+    put("whose", share === undefined ? "Nobody has an offer in the book now." : `Marked: our market maker's program, ${share}% of the offers at the best prices.`);
+    $("whose").classList.toggle("known", share !== undefined);
   }
   depth.wake();
 }

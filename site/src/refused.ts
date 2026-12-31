@@ -40,7 +40,7 @@ export function linkNow(link: NonNullable<Status["link"]>): [good: boolean | nul
     over && `The commits of ${over === 1 ? "1 app" : `${over.toLocaleString("en")} apps`} wait for up to a day, as ${over === 1 ? "it has" : "they have"} cost today's share of fees`,
     results?.putOff && `The next results are posted ${inAbout(results.putOff)}, as the last ones cost much`,
   ].filter(Boolean).join(". ");
-  return [isLate || over || results?.putOff ? null : true, (text || "All saved") + own];
+  return [isLate || over || results?.putOff ? null : true, (text || (own ? "All else is saved" : "All saved")) + own];
 }
 
 function inAbout(seconds: number) {
@@ -48,12 +48,13 @@ function inAbout(seconds: number) {
   return hours < 1 ? "within the hour" : `in about ${hours} ${hours === 1 ? "hour" : "hours"}`;
 }
 
-/** What the status page says of records whose own app refuses them, or whose changes break a rule that it has on Stellar. */
+/** What the status page says of records that are held back, or whose changes break a rule that their app has on Stellar. The gateway doesn't
+ * say why it holds one back. */
 export function recordsRefused({ refused, againstRules = 0 }: NonNullable<Status["link"]>) {
   const records = (n: number) => (n === 1 ? "1 record" : `${n.toLocaleString("en")} records`);
   const other = refused - againstRules;
   return [
-    other > 0 && `${records(other)} ${other === 1 ? "is" : "are"} refused by their own app`,
+    other > 0 && `${records(other)} ${other === 1 ? "isn't saved now: its app refuses it, or its commit is" : "aren't saved now: their app refuses them, or their commits are"} over a limit for fees or size`,
     againstRules && `The session's changes to ${records(againstRules)} break a rule of their app, so Stellar keeps the last good state`,
   ].filter(Boolean).map((text) => `. ${text}`).join("");
 }

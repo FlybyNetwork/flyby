@@ -270,7 +270,7 @@ function follow(delegation?: bigint) {
 function aboard(flying: Trip) {
   hero.away();
   follow(flying.delegation);
-  after("Your counter is on Flyby.", "Use it", () => {
+  after("Your counter is on Flyby.", "Go to your counter", () => {
     $("go").hidden = true;
     $("aboard").hidden = false;
   });

@@ -21,9 +21,17 @@ test("the page tells the market as Stellar has it, also without word of the comm
   assert.deepEqual(await readKept(flyby, contract(4), home(undefined), silent), { market: undefined, commit: undefined });
 });
 
+test("the commit is the one that brought the market as it was read, not one that came just after", async () => {
+  const at = (ledger: number, txHash: string) => ({ ledger, txHash, ledgerClosedAt: "2026-12-27T20:00:00Z" });
+  const server = { getEvents: async () => ({ events: [at(980, "aa"), at(1000, "bb"), at(1001, "cc")] }) } as never;
+  assert.equal((await readKept(flyby, contract(4), home(market), server)).commit?.tx, "bb");
+});
+
 test("a price is in dollars for an XLM, and what is held never reads as more than it is", () => {
   assert.deepEqual(rowsOf(market), ["0.11430", "1,253", "40,012 / 40,000", "1 / 0"]);
   assert.equal(rowsOf({ ...market, trades: 0n })[0], "None yet");
+  const small = { ...market, base_held: 2_299999n, base_owed: 1n, quote_held: 999_9999999n, quote_owed: 1000_9900000n };
+  assert.deepEqual(rowsOf(small).slice(2), ["0.22 / under 0.01", "999.99 / 1,000"]);
 });
 
 test("the time since a save is told in one unit", () => {

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { past } from "../../past.ts";
 import { readFileSync } from "node:fs";
-import { foresee, forget, inTheWay, isMakers, limit, meet, type Offer, reach, rejoin, rows } from "./book.ts";
+import { foresee, forget, inTheWay, isMakers, limit, meet, type Offer, reach, rejoin, rows, shareOf } from "./book.ts";
 
 const own = (price: number, lots: number, buy = true): Offer => ({ id: 1n, buy, price, lots });
 
@@ -111,4 +111,13 @@ test("the depth chart reaches over the book, but not to one small offer far away
 test("a price is the market maker's only while nobody else offers there", () => {
   const makers = [{ price: 11, lots: 5 }, { price: 11, lots: 3 }, { price: 12, lots: 9 }];
   assert.deepEqual([{ price: 11, lots: 8 }, { price: 11, lots: 9 }, { price: 13, lots: 1 }].map((level) => isMakers(level, makers)), [true, false, false]);
+});
+
+test("the market maker's share counts only its offers at the prices that are shown", () => {
+  const makers = [{ price: 11, lots: 5 }, { price: 11, lots: 3 }, { price: 12, lots: 9 }, { price: 40, lots: 1000 }];
+  assert.equal(shareOf([{ price: 11, lots: 10 }, { price: 12, lots: 9 }, { price: 13, lots: 1 }], makers), 85);
+  // One that was taken since the maker's own offers were read.
+  assert.equal(shareOf([{ price: 11, lots: 4 }, { price: 13, lots: 4 }], makers), 50);
+  assert.equal(shareOf([{ price: 12, lots: 9 }], makers), 100);
+  assert.equal(shareOf([], makers), undefined);
 });
