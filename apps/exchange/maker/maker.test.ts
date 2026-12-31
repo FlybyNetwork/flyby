@@ -20,6 +20,8 @@ let puts = 0;
 let full = false;
 /** What happens each time the maker looks at its offers. */
 let looked = () => {};
+/** What happens just before its next offers are in the book. */
+let landing = () => {};
 const locks = (o: Order) => (o.buy ? ([DOLLAR, o.price * o.lots] as const) : ([XLM, o.lots * BigInt(LOT)] as const));
 
 /** Bids of others. An offer at their price or below takes them whole. */
@@ -46,6 +48,7 @@ const price = () => ({ price: priced, at: BigInt(pricedAt()) * 1_000_000n, fast:
 const sdk = await import("@flyby/sdk");
 mock.module("@flyby/sdk", {
   namedExports: { ...sdk, lasting: async () => {}, run: async (_: unknown, orders: Omit<Order, "id">[]) => {
+    if (orders.length) landing();
     const receipt = Object.assign(replace(orders), { blockHeight: height });
     if (!orders.length && !isStill) height++;
     return { receipt };
@@ -555,6 +558,17 @@ test("new offers hold what the last ones did, until somebody trades with it", as
   const after = sums();
   await move();
   assert.deepEqual(sums(), after);
+  // Somebody trades while its next offers are on the way, which hold the same once more. Those after them don't.
+  landing = () => {
+    landing = () => {};
+    const ask = side(false)[0]!;
+    ask.lots -= 100n;
+    balances[DOLLAR]! += 100n * ask.price;
+  };
+  await move();
+  assert.deepEqual(sums(), after);
+  await move();
+  assert.notEqual(sums()[1], after[1]);
 });
 
 test("it says when others leave its offers no room, and quotes again when there is some", async (t) => {

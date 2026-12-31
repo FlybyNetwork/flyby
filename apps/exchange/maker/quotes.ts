@@ -103,30 +103,38 @@ export function level(wanted: Offer[], open: Offer[], price: number, funds: Fund
     const side = wanted.filter((o) => o.buy === buy);
     const goal = locked(open.filter((o) => o.buy === buy));
     const near = side.map((o) => ({ ...o, lots: Math.floor(o.lots * (goal / locked(side))) }));
-    const add = shares(near, goal - locked(near));
-    const next = near.map((o, i) => ({ ...o, lots: o.lots + (add[side.length - 1 - i] ?? 0) }));
-    const isFit = locked(next) === goal && next.every((o, i) => o.lots >= LEAST && Math.abs(o.lots - side[i]!.lots) <= side[i]!.lots / 50);
-    return isFit && next.reduce((sum, o) => sum + o.lots * price, 0) <= budget(buy, price, funds, settings) ? next : side;
+    const most = budget(buy, price, funds, settings);
+    for (const add of shares(near, goal - locked(near))) {
+      const next = near.map((o, i) => ({ ...o, lots: o.lots + (add[side.length - 1 - i] ?? 0) }));
+      const isFit = locked(next) === goal && next.every((o, i) => o.lots >= LEAST && Math.abs(o.lots - side[i]!.lots) <= side[i]!.lots / 50);
+      if (isFit && next.reduce((sum, o) => sum + o.lots * price, 0) <= most) return next;
+    }
+    return side;
   });
 }
 
 /** 0, 1, -1, 2, -2 and so on, up to 100. */
 const STEPS = Array.from({ length: 201 }, (_, n) => (n % 2 ? (n + 1) / 2 : 0 - n / 2));
 
-/** The lots to add to each offer of a side, the largest first, to come to `due` more. None if there is no way. */
-function shares(side: Offer[], due: number): number[] {
+/** Ways to come to `due` more: the lots to add to each offer of a side, the largest first. */
+function* shares(side: Offer[], due: number): Generator<number[]> {
   const [first, second, ...others] = side.toReversed();
-  if (!first?.buy) return [due];
-  // Prices with a common divisor don't come to every sum, so the third offer can be any of the others.
-  for (const [i, third] of others.entries()) {
-    for (const b of STEPS) {
+  if (!first?.buy) return yield [due];
+  if (!second) return;
+  const gap = second.price - first.price;
+  for (const more of STEPS.slice(0, 5)) {
+    // Prices with a common divisor don't come to every sum, so the third offer can be any of the others.
+    for (const [i, third] of others.entries()) {
       for (const c of STEPS) {
-        const rest = due - b * second!.price - c * third.price;
-        if (rest % first.price === 0) return Object.assign(Array(side.length).fill(0), { 0: rest / first.price, 1: b, [i + 2]: c });
+        const rest = due - c * third.price;
+        // So many lots for the first two together. Each that is the second's and not the first's adds the gap between their prices.
+        const both = Math.round(rest / first.price) + more;
+        const b = (rest - both * first.price) / gap;
+        // Far more than `level` takes isn't worth a look.
+        if (Number.isInteger(b) && Math.abs(b) <= second.lots / 25 && Math.abs(both - b) <= first.lots / 25) yield Object.assign(Array(side.length).fill(0), { 0: both - b, 1: b, [i + 2]: c });
       }
     }
   }
-  return [];
 }
 
 /** Whether what is in the book is still close enough to what should be. Offers far out may be off by more, or a small change

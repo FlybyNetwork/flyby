@@ -181,9 +181,9 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
     if (isEmptyNoted) store();
   }
 
-  /** What it placed last. Once the book has anything else of its own, somebody traded with it. */
+  /** What it placed last, and all it had then. Once either is another, somebody traded with it, maybe while its call was on the way. */
   let placed = "";
-  const amounts = (list: Offer[]) => JSON.stringify(list.map(({ buy, price, lots }) => [buy, price, lots]));
+  const amounts = (list: Offer[], funds: Funds) => JSON.stringify([list.map(({ buy, price, lots }) => [buy, price, lots]), Math.round(funds.base * LOT), funds.quote]);
 
   /** Says how many of the new offers found no room. */
   async function put(wanted: Offer[], until = 0) {
@@ -197,7 +197,6 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
       place,
     );
     putAt = receipt.blockHeight;
-    placed = amounts(wanted);
     if (!wanted.length) emptyAt = putAt;
     return answers(receipt).filter((o) => !o.open && !o.traded).length;
   }
@@ -427,8 +426,12 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
     const second = Number(latest.at / 1_000_000_000n);
     const last = open.every((o) => o.until - second > LASTS / 2);
     const same = last && close(open, wanted, price, edgeAt(price, move, settings));
-    const next = amounts(open) === placed ? level(wanted, open, price, funds, settings) : wanted;
-    const out = same ? 0 : await put(next, second + LASTS);
+    let out = 0;
+    if (!same) {
+      const next = amounts(open, funds) === placed ? level(wanted, open, price, funds, settings) : wanted;
+      out = await put(next, second + LASTS);
+      placed = amounts(next, funds);
+    }
     if (out) now("no room in the book", { offers: out });
     else now("quoting", { price });
   }

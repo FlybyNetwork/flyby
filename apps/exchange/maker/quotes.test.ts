@@ -106,7 +106,7 @@ test("while nobody trades, moved offers hold what the last ones did, within ever
   const random = () => (seed = (seed * 48_271) % 2_147_483_647) / 2_147_483_647;
   const stock = { base: Number(STOCK.base) / LOT, quote: Number(STOCK.quote) };
   // Even, as it starts, at the most it may hold of one, and next to nothing.
-  for (const [funds, start, least] of [[even, PRICE, 0.9], [stock, PRICE, 0.9], [stock, 25_000, 0.9], [{ base: 1_600_000, quote: 420_000 * PRICE }, PRICE, 0], [{ base: 9000, quote: 9000 * PRICE }, PRICE, 0]] as [Funds, number, number][]) {
+  for (const [funds, start, least] of [[even, PRICE, 0.9], [stock, PRICE, 0.9], [stock, 25_000, 0.9], [stock, 40_000, 0.9], [{ base: 5_000_000, quote: 5_000_000 * 100_000 }, 100_000, 0.9], [{ base: 1_600_000, quote: 420_000 * PRICE }, PRICE, 0], [{ base: 9000, quote: 9000 * PRICE }, PRICE, 0]] as [Funds, number, number][]) {
     let price = start, open = quotes(price, 0, funds, DEFAULTS), same = 0;
     for (let i = 0; i < 1000; i++) {
       price *= 1 + (random() - 0.5) * 0.0008;
