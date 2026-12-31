@@ -130,6 +130,7 @@ export class Payments {
     this.#db.prepare("UPDATE share SET until = MIN(until, ?)").run(now + 2 * DAY_MS);
     this.#db.prepare(`UPDATE payment SET due = MIN(due, ?) WHERE why = ${SPACED}`).run(now + DAY_MS);
     this.#db.prepare("UPDATE payment SET next = MIN(next, ?) WHERE next > 0").run(now + DAY_MS);
+    this.#keepTotals();
   }
 
   /** Says when one more payout may go: at once, or within a day. It counts, unless it has to wait and `goesAlong` with one that waits already. */
@@ -235,6 +236,35 @@ export class Payments {
   unpaid() {
     const rows = this.#db.prepare("SELECT token, SUM(size - shown) AS size FROM payment WHERE tries = refusals GROUP BY token HAVING SUM(size - shown) > 0").all();
     return new Map(rows.map(({ token, size }) => [String(token), BigInt(Math.floor(Number(size) * (1 - 1e-9)))]));
+  }
+
+  /** All that waits, to the last unit and also if it may have been paid already, for each of these tokens. */
+  sums(tokens: string[]) {
+    const one = this.#db.prepare("SELECT amount FROM total WHERE token = ?");
+    return Object.fromEntries(tokens.map((token) => [token, { amount: "0", ...(one.get(token) as { amount: string } | undefined) }]));
+  }
+
+  /** Keeps the sum of each token up to date with every change, as counting a million rows takes seconds in which nobody is served. They are
+   * counted once at each start. Whatever is rolled back is so here too. In text, as SQLite's own numbers end at 64 bits. */
+  #keepTotals() {
+    const totals = new Map<string, bigint>();
+    for (const { token, amount } of this.#db.prepare("SELECT token, amount FROM payment NOT INDEXED").iterate() as Iterable<Row>) totals.set(token, (totals.get(token) ?? 0n) + BigInt(amount));
+    this.#db.function("moved", (total, off, on) => `${BigInt(total as string) - BigInt(off as string) + BigInt(on as string)}`);
+    this.#db.exec(`
+      CREATE TEMP TABLE total (token TEXT PRIMARY KEY, amount TEXT NOT NULL);
+      CREATE TEMP TRIGGER came AFTER INSERT ON payment BEGIN
+        INSERT OR IGNORE INTO total VALUES (NEW.token, '0');
+        UPDATE total SET amount = moved(amount, '0', NEW.amount) WHERE token = NEW.token;
+      END;
+      CREATE TEMP TRIGGER changed AFTER UPDATE OF amount ON payment WHEN OLD.amount <> NEW.amount BEGIN
+        UPDATE total SET amount = moved(amount, OLD.amount, NEW.amount) WHERE token = NEW.token;
+      END;
+      CREATE TEMP TRIGGER gone AFTER DELETE ON payment BEGIN
+        UPDATE total SET amount = moved(amount, OLD.amount, '0') WHERE token = OLD.token;
+      END;
+    `);
+    const add = this.#db.prepare("INSERT INTO total VALUES (?, ?)");
+    for (const [token, total] of totals) add.run(token, `${total}`);
   }
 
   /** Who waits for the most, and of which token. */

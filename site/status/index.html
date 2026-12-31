@@ -26,7 +26,7 @@
         <div data-check="xlm"><dt>XLM/USD price</dt><dd>Asking</dd></div>
         <div data-check="link"><dt>Saving to Stellar</dt><dd>Asking</dd></div>
         <div data-check="cashouts"><dt>Withdrawals</dt><dd>Asking</dd></div>
-        <div data-check="money"><dt>Money behind it</dt><dd>Asking</dd></div>
+        <div data-check="money"><dt><a href="#money">Money behind it</a></dt><dd>Asking</dd></div>
         <div data-check="disk"><dt>Room for history</dt><dd>Asking</dd></div>
         <div data-check="memory"><dt>Room for what apps store</dt><dd>Asking</dd></div>
         <div data-check="council"><dt><a href="#councils">Its council</a></dt><dd>Asking</dd></div>
@@ -43,6 +43,11 @@
         <div data-check="coinflip"><dt>Coin flip</dt><dd>Asking</dd></div>
         <div data-check="dice"><dt>Dice</dt><dd>Asking</dd></div>
       </dl>
+      <section id="money">
+        <h2>Money behind it</h2>
+        <p>The hub on Stellar has to hold what the accounts in the session have, and what waits to be paid out comes on top. Your browser reads the first two from Stellar and from the session, and the line above compares them. What waits is what the session says, and a payout that was just made can stay in it until the session has asked the hub. The columns are read one after the other, so they can differ for a moment while money moves.</p>
+        <div class="wide"><table class="reach" id="books"><thead><tr><th>Token</th><th>In the hub's books</th><th>Accounts have</th><th>Waits to be paid out</th></tr></thead><tbody></tbody></table></div>
+      </section>
       <div id="councils"></div>
       <p class="after">Each member signs what it says here with its own key, and your browser checks that, and that the hub on Stellar has these keys. It compares times with your device's clock. A member's name and who runs it are its own word. <a href="/docs/council/#run">Run a member</a></p>
       <p class="after" id="elsewhere" hidden>This page checks the session in Europe, which runs every app. Of the session in the US it shows only the council. <a data-app="holdfast">Holdfast</a> shows whether each of them answers.</p>

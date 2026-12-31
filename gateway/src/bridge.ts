@@ -260,6 +260,7 @@ export function startBridge(options: BridgeOptions) {
     bridge.loop("Stellar to engine", 500, () => bridge.bringIn()),
     bridge.loop("requests from Stellar", 1000, () => bridge.readAhead()),
     bridge.loop("engine to Stellar", 100, () => bridge.collect()),
+    bridge.loop("age of what waits", 1000, () => bridge.dateCashOuts()),
     ...Array.from({ length: MOST_OUT }, () => bridge.loop("commits", 100, () => bridge.sendCommits())),
     bridge.loop("cash-outs", 100, () => bridge.sendCashOuts()),
     bridge.loop("asking who was paid", 10_000, () => bridge.clearPaid()),
@@ -273,7 +274,7 @@ export function startBridge(options: BridgeOptions) {
     await Promise.all(loops);
     bridge.saveChanges(true);
   };
-  return { stop, health: () => bridge.health(), late: (seconds: number) => bridge.late(seconds), closed: () => bridge.closedFor(), shut: bridge.shut, clearPaid: () => bridge.clearPaid() };
+  return { stop, health: () => bridge.health(), late: (seconds: number) => bridge.late(seconds), closed: () => bridge.closedFor(), age: () => bridge.age(), shut: bridge.shut, clearPaid: () => bridge.clearPaid() };
 }
 
 class Bridge {
@@ -324,6 +325,9 @@ class Bridge {
   private heardAt: number;
   private readAt: number;
   private landedAt: number;
+  /** The newest blocks, once a second, whose cash-outs aren't yet in the sum of what waits, and when the newest one that is was made. */
+  private uncounted: { height: bigint; at: number }[] = [];
+  private countedAt?: number;
   private readonly clock: Clock;
   private readonly settled: Promise<number>;
   /** The ledger of the last transaction from before the start, of the last commit that landed, and by contract, that of the last whose code ran. */
@@ -764,6 +768,20 @@ class Bridge {
     this.read.block = upTo + 1n;
     this.readAt = this.clock.now();
     this.changed = true;
+  }
+
+  async dateCashOuts() {
+    // Not by the time in the blocks, which stands still after the computer's clock was set back.
+    const at = this.clock.now();
+    const { blockHeight: height } = await this.o.client.getChainTip();
+    if (height > (this.uncounted.at(-1)?.height ?? -1n)) this.uncounted.push({ height, at });
+    this.countedAt = this.uncounted.findLast((seen) => seen.height < this.read.block)?.at ?? this.countedAt;
+    this.uncounted = this.uncounted.filter((seen) => seen.height >= this.read.block);
+  }
+
+  /** How many seconds ago that block was made, whatever holds up the later ones. */
+  age() {
+    return this.countedAt === undefined ? undefined : Math.ceil((this.clock.now() - this.countedAt) / 1000);
   }
 
   /** The app whose last try is longest ago, and the contracts whose code it may run. Every other time it is one that lets a record go

@@ -19,7 +19,7 @@ const KEYS = [`*-${"[A-Za-z0-9]".repeat(32)}*.json*`, "key.json*", "keys.json*",
 export const isKey = (file: string) => KEYS.some((name) => new RegExp(`^${name.replaceAll(".", "\\.").replaceAll("*", ".*")}$`, "i").test(file));
 
 /** What a project's git leaves out. */
-export const IGNORED = ["node_modules/", "dist/", "target/", "test_snapshots/", ".tools/", ".env", ".env.*", "# Keys", "data/", "apps/*/public/app.json", "apps/*/public/alive.json", "apps/*/public/app-kept.json"];
+export const IGNORED = ["node_modules/", "dist/", "target/", "test_snapshots/", ".tools/", ".env", ".env.*", "# Keys", "data/", "apps/*/public/app.json", "apps/*/public/alive.json", "apps/*/public/app-kept.json", "apps/*/public/*.new"];
 
 /** From here on the process stays to tidy up when somebody stops it. What it returns runs a command and gives what that wrote to a pipe,
  * or throws if it failed or was stopped, with what it wrote to `stderr`. In a terminal the command gets the signal by itself too. */

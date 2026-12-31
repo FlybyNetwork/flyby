@@ -8,19 +8,23 @@ interface Answer {
   error?: unknown;
 }
 
-/** Asks the extension, which hears what this window posts to itself and answers the same way. */
-function ask(type: string, more: object = {}, signal?: AbortSignal) {
+/** Asks the extension, which hears what this window posts to itself and answers the same way. Without `within` a person may take their time. */
+function ask(type: string, more: object = {}, within?: number) {
   const messageId = Date.now() + Math.random();
   return new Promise<Answer>((done, fail) => {
     const ended = new AbortController();
+    const timer = within === undefined ? undefined : setTimeout(() => {
+      ended.abort();
+      fail(new Error(`LOBSTR said nothing in ${within} ms`));
+    }, within);
     addEventListener("message", ({ source, data }: MessageEvent) => {
       // The extension spells it `messagedId`.
       if (source !== window || data?.source !== "LOBSTR_EXTERNAL_MSG_RESPONSE" || data.messagedId !== messageId) return;
       ended.abort();
+      clearTimeout(timer);
       if (data.error) fail(data.error);
       else done(data);
-    }, { signal: signal ? AbortSignal.any([signal, ended.signal]) : ended.signal });
-    signal?.addEventListener("abort", () => fail(signal.reason));
+    }, { signal: ended.signal });
     window.postMessage({ source: "LOBSTR_EXTERNAL_MSG_REQUEST", messageId, type, version: 1, ...more }, location.origin);
   });
 }
@@ -37,9 +41,9 @@ export class Lobstr implements ModuleInterface {
   #connection = "";
 
   /** The kit waits a second for this. */
-  async isAvailable() {
+  async isAvailable(within = 900) {
     if ((window as { lobstrSignerExtension?: boolean }).lobstrSignerExtension) return true;
-    return ask("REQUEST_CONNECTION_STATUS", {}, AbortSignal.timeout(900)).then((a) => !!a.isConnected, () => false);
+    return ask("REQUEST_CONNECTION_STATUS", {}, within).then((a) => !!a.isConnected, () => false);
   }
 
   async getAddress() {

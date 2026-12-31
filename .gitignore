@@ -20,6 +20,7 @@ owner.json*
 *.crt
 test_snapshots/
 *.log
+*.new
 apps/tapline/public/market.json
 apps/tapline/public/market-xlm.json
 apps/tapline/public/income.json

@@ -6,7 +6,7 @@ import { basename, join, matchesGlob } from "node:path";
 import { test } from "node:test";
 import { build, isFileServingAllowed, resolveConfig, type Rolldown } from "vite";
 import { IGNORED, isKey } from "../sdk/src/project.ts";
-import { license } from "./preview.ts";
+import { BLANK, license } from "./preview.ts";
 
 const root = join(import.meta.dirname, "..");
 const pages = ["site", ...readdirSync(join(root, "apps")).map((name) => `apps/${name}`)].filter((at) => existsSync(join(root, at, "index.html")));
@@ -44,6 +44,7 @@ test("no page of ours, nor what the SDK gives a page, uses what only Node has, o
     const listed = String(list?.source ?? "");
     for (const [, named] of listed.matchAll(/^## (\S+ - \d.*)$/gm)) if (!OURS_TO_NAME.includes(named!) && !/\((?!.*GPL).+\)$/.test(named!)) unclear.push(`${at}: ${named}`);
     if (listed.includes(XBULL)) assert.match(listed, /^## @creit\.tech\/xbull-wallet-connect - 0\.4\.0 \(AGPL-3\.0-or-later\)\n\nCopyright \(C\) 2021 Creit Tech[^]*connect\/tree\/0\.4\.0\n[^]*?GNU AFFERO GENERAL PUBLIC LICENSE\n +Version 3/m, at);
+    assert.deepEqual([...listed.matchAll(BLANK)].map(([, name]) => name), [], `${at} doesn't have the licence's text of these`);
     // A worker comes as one piece.
     for (const file of output) for (const [id, code] of file.type === "chunk" ? Object.entries(file.modules).map(([id, { code }]) => [id, code] as const) : file.fileName.endsWith(".js") ? [[file.fileName, String(file.source)] as const] : []) {
       // Packages look whether it's there first.
@@ -85,10 +86,10 @@ test("a file with keys stays out of git, the image and the dev server, wherever 
   const kept = files.map((file) => file.replace("/old/", "/data/dev/"));
   assert.deepEqual(ignored(project, [...files, ...own, ...kept]), kept);
   // Nor does it keep what its setup and its program write beside the page.
-  const beside = ["app.json", "app-kept.json", "alive.json"].map((name) => `apps/garden/public/${name}`);
+  const beside = ["app.json", "app-kept.json", "alive.json", "app.json.new", "app-kept.json.new", "alive.json.new"].map((name) => `apps/garden/public/${name}`);
   assert.deepEqual(ignored(project, beside), beside);
   assert.deepEqual([...files, ...own].filter((file) => isKey(basename(file))), files);
-  const lines = readFileSync(join(root, ".dockerignore"), "utf8").trim().split("\n");
+  const lines = readFileSync(join(root, ".dockerignore"), "utf8").trim().split("\n").filter((line) => !/^[#!]/.test(line));
   const tracked = spawnSync("git", ["ls-files"], { cwd: root, encoding: "utf8" }).stdout.trim().split("\n");
   assert(tracked.length > 500);
   assert.deepEqual(ignored(root, tracked), [], "git leaves out a file that it has");
@@ -96,6 +97,29 @@ test("a file with keys stays out of git, the image and the dev server, wherever 
   assert.deepEqual([...files, ...own].filter((file) => lines.some((line) => matchesGlob(file, line))), files);
   const config = await resolveConfig({ root: join(root, "apps/budget"), configFile: join(root, "apps/budget/vite.config.ts"), logLevel: "silent" }, "serve");
   assert.deepEqual([...files, ...own].filter((file) => !isFileServingAllowed(config, `/@fs${join(root, file)}`)), files);
+});
+
+test("the image takes along no log and nothing that a program wrote for this machine's session, and lacks no file that a page needs", { skip: noGit }, () => {
+  const lines = readFileSync(join(root, ".dockerignore"), "utf8").trim().split("\n").filter((line) => !line.startsWith("#"));
+  // Docker leaves out all that is in a folder too, and the last line that fits a file decides, where ! takes it back in.
+  const leftOut = (file: string) => {
+    const last = lines.findLast((line) => [line, `${line}/**`].some((one) => matchesGlob(file, one.replace("!", ""))));
+    return !!last && !last.startsWith("!");
+  };
+  const git = readFileSync(join(root, ".gitignore"), "utf8").split("\n");
+  const written = git.filter((line) => /^(apps|site)\/.*public\//.test(line)).map((line) => line.replace("apps/*", "apps/auction").replace("/*-", "/oracle-").replace(/\/$/, "/item.json"));
+  assert(written.length > 9);
+  // Copies of a session's folder, by `npm run backup -- save monday` here or in the gateway's, and what a session writes in one that is put elsewhere.
+  const session = ["session", "keys", "accounts", "banned-names", "change", "copied", "differs", "members", "names", "newest", "numbers", "numbers-commits", "settings", "stopped-feeds", "usual-prices", "ways-out"].map((name) => `${name}.json`);
+  session.push("refused.jsonl", "payments-8402.db-wal", "blocks/1.zst", "accounts/own.json", "cache/1", "chain/1", "chain.next/1", "index-before/1", "index-next/1", "index-next.made/1", "state/0-123.snap", "orphan-committed-1.outbox");
+  const copied = [...["", "gateway/", "site/", "apps/auction/"].flatMap((at) => session.map((name) => `${at}monday/${name}`)), "gateway/anything", "gateway/monday/anything"];
+  assert.deepEqual([...written, ...copied, "npm-debug.log", "gateway/run.log", "apps/auction/public/app.json.new"].filter((file) => !leftOut(file)), []);
+  const tracked = spawnSync("git", ["ls-files"], { cwd: root, encoding: "utf8" }).stdout.trim().split("\n");
+  assert.deepEqual(tracked.filter(leftOut), []);
+  // The build takes these where they are, and else makes plain shapes without a word on the page.
+  assert(!leftOut("apps/holdfast/game/page/packs/index.json"));
+  // The operator's guide has the engine there, and without it a server doesn't start.
+  assert.deepEqual([".engine/thruput", ".engine/hog-devnode"].filter(leftOut), []);
 });
 
 test("what lets people use a wallet or a passkey brings no GPL code along but for the one we name", async () => {

@@ -7,7 +7,7 @@ test("a page that was refused, not answered or hidden says nothing of the way it
   registerHooks({
     load(url, context, next) {
       const file = next(url, context);
-      return url.endsWith("/pulse.ts") ? { ...file, source: `import.meta.env = {}; ${file.source}` } : file;
+      return /\/pulse\.ts(\?|$)/.test(url) ? { ...file, source: `import.meta.env = {}; ${file.source}` } : file;
     },
   });
   const heard: (() => void)[] = [];
@@ -74,4 +74,38 @@ test("a page that was refused, not answered or hidden says nothing of the way it
   page.hidden = true;
   for (const run of heard) run();
   assert.equal(way.text(100), "", "hidden");
+});
+
+test("a Stellar server that stands still is told from one whose answer is missed", async (t) => {
+  (globalThis.document as { hidden: boolean }).hidden = false;
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let went = 0;
+  t.mock.method(performance, "now", () => went);
+  const healthy = (latestLedger: number) => () => Response.json({ result: { latestLedger, latestLedgerCloseTime: "1" } });
+  let answer: () => Response = healthy(1);
+  t.mock.method(globalThis, "fetch", async (url: string) => (url === "stellar" ? answer() : Response.json({ block: 1, network: { rpcUrl: "stellar" } })));
+  const { onLedger, onSession }: typeof import("./pulse.ts") = await import(`./pulse.ts${"?ledgers"}`);
+  let told: unknown;
+  onSession(() => {}, 1000);
+  onLedger((l, stands) => (told = l ? l.sequence : { stands }));
+  const says = async (seconds: number) => {
+    for (told = undefined; seconds > 0; seconds--) {
+      went += 1000;
+      t.mock.timers.tick(1000);
+      await new Promise((done) => setImmediate(done));
+    }
+    return told;
+  };
+  assert.equal(await says(3), 1);
+  for (const missed of [() => { throw new TypeError("Failed to fetch"); }, () => new Response("", { status: 503 }), () => Response.json({ error: "Too many calls" }, { status: 429 })]) {
+    answer = missed;
+    assert.deepEqual(await says(1), { stands: false });
+  }
+  // What it says once its newest ledger is over 30 seconds old.
+  answer = () => Response.json({ error: { code: -32603, message: "latency (31s) since last known ledger closed is too high (>30s)" } });
+  assert.deepEqual(await says(1), { stands: true });
+  answer = healthy(2);
+  assert.equal(await says(1), 2);
+  assert.equal(await says(25), undefined);
+  assert.deepEqual(await says(10), { stands: true });
 });

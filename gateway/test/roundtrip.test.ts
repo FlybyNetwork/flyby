@@ -373,6 +373,8 @@ test("the faucet's test dollars go back out to Stellar", async () => {
     const { noTrustline, tooLittle } = session.cashOuts();
     return noTrustline === 1 && tooLittle === 1;
   });
+  // Under the same name as in the session's list of tokens, and to the last unit.
+  assert.deepEqual(session.cashOuts().unpaid, Object.fromEntries(session.tokens.map(({ stellar }) => [stellar, { amount: stellar === dollar.stellar ? "1" : stellar === xlm.stellar ? `${TOKEN / 2n}` : "0" }])));
   await exit(xlm.engine, fresh, TOKEN / 2n);
   const { hash } = await server.sendTransaction(trust);
   assert.equal((await server.pollTransaction(hash)).status, "SUCCESS");

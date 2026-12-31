@@ -177,7 +177,7 @@ test("each arrival is taken in once and in order, though it stops in the middle"
       clock: realClock,
       stellar: { getEvents: async (query: object) => (asked.push(query), { events: [], cursor: "430000000000-1" }) } as never,
       calls: { operator: 1, hub: { spec: { eventTopicFilter: () => [] }, options: { contractId: "hub" } } } as never,
-      client: { getEvents: async () => ({ events: [], latestIndexedBlockHeight: 1n, nextCursor: null }), getChainTip: async () => ({}) } as never,
+      client: { getEvents: async () => ({ events: [], latestIndexedBlockHeight: 1n, nextCursor: null }), getChainTip: async () => ({}), getBlockByHeight: async () => null } as never,
       wallet: wallet as never, port: new Uint8Array(32) as never, tokens: [{ stellar: xlm, engine: new Uint8Array(32).fill(3) as never }], progress: saved, missed, payments,
       save: (p: Progress) => (saved = structuredClone(p)), report: () => {},
     });

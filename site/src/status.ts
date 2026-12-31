@@ -1,6 +1,6 @@
 // Asks every part of Flyby whether it works, for as long as the page is open.
 
-import { connect, engineAddress, isCrowded, readBacking, type Status } from "@flyby/sdk";
+import { connect, engineAddress, isCrowded, readBacking, type Backing, type Status, TOKEN } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { AWAY, type Council, NOBODY, readCouncil, seatText, trustText, UNREAD, works } from "./council.ts";
 import { type Good, headline } from "./headline.ts";
@@ -24,21 +24,63 @@ function show(name: string, good: Good, text: string) {
   const row = rows.find((r) => r.dataset.check === name)!;
   results.set(name, good);
   row.className = good === true ? "good" : good === false ? "bad" : "";
-  row.querySelector("dd")!.textContent = text;
+  const said = row.querySelector("dd")!;
+  // Or what somebody has selected there, such as the hub's address, is lost.
+  if (said.textContent !== text) said.textContent = text;
   const verdict = headline(rows.map((r) => ({ name: r.querySelector("dt")!.textContent!, good: results.get(r.dataset.check!) })));
   const title = document.getElementById("verdict")!;
   if (title.textContent !== verdict) title.textContent = verdict;
 }
 
+/** What is said of the money was asked for in the last half minute. A reading takes a second or so, every five seconds. */
+const OLD_MS = 30_000;
+/** By the clock on the wall, as the other one can stand still while the computer sleeps. Set back by a few seconds, it keeps a figure for as much longer. */
+const isFresh = (at: number) => Math.abs(Date.now() - at) < OLD_MS;
+/** The last reading of the money, and when it began. */
+let books: { of: Status; at: number; good: boolean; text: string; sums: Backing[] } | undefined;
+const table = document.getElementById("books") as HTMLTableElement;
+/** To the last unit, where a number would round it. */
+const cell = (units?: bigint | string) => (units === undefined ? "Unknown" : `${(BigInt(units) / TOKEN).toLocaleString("en")}.${String(BigInt(units) % TOKEN).padStart(7, "0")}`);
+
+/** Only here it is decided what stands there of the money, by the time of the last reading and of the session's last answer, whyever there is no newer one. */
+function drawMoney() {
+  const last = status && books && isSession(status, books.of) && isFresh(books.at) ? books : undefined;
+  const unpaid = status && isFresh(heard) ? status.cashOuts?.unpaid : undefined;
+  const heads = [...table.tHead!.rows[0]!.cells].map(({ textContent }) => textContent!);
+  // The engine has let go of what waits, and only the operator knows how much that is.
+  const lines = ((status ?? books?.of)?.tokens ?? []).map(({ symbol, stellar }, i) => [symbol, cell(last?.sums[i]?.held), cell(last?.sums[i]?.owed), cell(unpaid?.[stellar]?.amount)]);
+  if (table.dataset.now !== String(lines)) {
+    table.dataset.now = String(lines);
+    table.tBodies[0]!.replaceChildren(...lines.map((line) => {
+      const row = document.createElement("tr");
+      row.append(...line.map((text, i) => {
+        const made = document.createElement("td");
+        made.dataset.in = heads[i];
+        made.textContent = text;
+        return made;
+      }));
+      return row;
+    }));
+  }
+  // Of a session that is away its own row speaks.
+  const isNew = isFresh(since);
+  if (status) show("money", last ? last.good : isNew ? undefined : "unread", last?.text ?? (isNew ? "Asking" : "Unknown, as it can't be read now"));
+}
+
 let status: Status | undefined;
+/** Of when the session's sum of what waits is, and since when it is this session and somebody looks. */
+let [heard, since] = [0, 0];
 /** What the checks need is known once the session was asked. */
 let begin!: () => void;
 const begun = new Promise<void>((done) => (begin = done));
 onSession((s, crowded) => {
   const isOther = !isSession(status ?? {}, s?.status ?? {});
   status = s?.status;
+  heard = s ? s.asked - (s.status.cashOuts?.unpaidAge ?? Infinity) * 1000 : 0;
+  if (isOther) since = Date.now();
   // What an app was on the session before says nothing of it on this one.
   if (isOther) for (const name of Object.keys(APPS)) show(name, undefined, "Asking");
+  drawMoney();
   begin();
   if (!s) {
     show("session", crowded ? undefined : false, crowded ? "Too many calls from your network. Trying again" : "It isn't answering");
@@ -61,9 +103,29 @@ onSession((s, crowded) => {
   if (memory === undefined) show("memory", null, "It doesn't say");
   else show("memory", memory <= LOW_MEMORY, `${memory <= LOW_MEMORY ? "" : "Little left. "}${memory < 0.01 ? "Under 1" : Math.round(memory * 100)}% of the engine's memory is in use`);
 });
-onLedger((l) =>
-  show("stellar", Boolean(l), l ? `Ledger ${l.sequence.toLocaleString("en")}` : "The Stellar node isn't answering, or has no new ledgers"),
-);
+/** What Stellar's server says of the hub is as old as its newest ledger, and the first one that a page hears can be hours old. It goes on if a
+ * higher one follows within half a minute. When it last did, and how often it was found to stand still. */
+let [roseAt, stops] = [0, 0];
+let highest = { sequence: 0, at: 0 };
+/** Called when it goes on. */
+let rose = () => {};
+onLedger((l, stands) => {
+  const isNext = l && l.sequence > highest.sequence && isFresh(highest.at);
+  // Never lower, or two servers that stand still and answer in turn look new each time. A network that began again needs a reload.
+  if (l && (isNext || !isFresh(highest.at))) highest = { sequence: Math.max(l.sequence, highest.sequence), at: Date.now() };
+  if (isNext) {
+    roseAt = Date.now();
+    rose();
+  }
+  // An answer that is only missed says nothing of what was read a moment ago.
+  if (stands) {
+    roseAt = 0;
+    stops++;
+    if (books) books.at = 0;
+  }
+  drawMoney();
+  show("stellar", Boolean(l), l ? `Ledger ${l.sequence.toLocaleString("en")}` : "The Stellar node isn't answering, or has no new ledgers");
+});
 
 let client: Awaited<ReturnType<typeof connect>> | undefined;
 const moved = new Map<string, { at: bigint; seen: number }>();
@@ -93,27 +155,27 @@ async function price(name: string, feed: string) {
   }
 }
 
-let short = 0;
+/** The session whose last reading had too little. */
+let short: Status | undefined;
 /** Read from Stellar and from the session by this browser, so nobody has to believe the operator's sums. Which hub it is the session says
  * itself, so its address stands there, to compare with the one that the operator has made known. */
 async function money() {
+  if (!isFresh(roseAt)) await new Promise<void>((done) => (rose = done));
   if (!status) return;
+  const of = status, at = Date.now(), before = stops;
   try {
     client ??= await connect(`${GATEWAY}/rpc?background`, { timeoutMs: ANSWER_MS });
-    const all = await readBacking({ ...status, network: serverOf(status.network) }, client);
-    const lacks = all.find((t) => t.held < t.owed);
+    const all = await readBacking({ ...of, network: serverOf(of.network) }, client);
+    if (!status || !isSession(status, of) || stops > before) return;
+    const lacks = all.find((t) => t.held < t.owed), isFirst = !short || !isSession(short, of);
+    short = lacks && of;
     // Once can be a Stellar server that is a ledger behind.
-    short = lacks ? short + 1 : 0;
-    if (lacks && short === 1) return;
-    const whole = (n: bigint) => (n / 10_000_000n).toLocaleString("en");
-    const say = (t: (typeof all)[number]) => `${whole(t.held)} ${t.symbol} in the hub's books for ${whole(t.owed)} in the session`;
-    // The engine has let go of these, and only the operator knows for how much.
-    const { waiting, failed, spaced = 0 } = status.cashOuts;
-    const many = waiting + failed + spaced;
-    const besides = many ? `. Not counted: ${many} withdrawal${many > 1 ? "s" : ""} that wait${many > 1 ? "" : "s"} to be paid` : "";
-    show("money", !lacks, `${lacks ? `Only ${say(lacks)}` : all.map(say).join(", ")}${besides}. The hub is ${status.hub}`);
+    if (lacks && isFirst) return;
+    const says = lacks ? `Only ${cell(lacks.held)} ${lacks.symbol} in the hub's books for ${cell(lacks.owed)} in the session` : "The hub's books have all that the accounts in the session have";
+    books = { of, at, good: !lacks, text: `${says}. What waits to be paid out comes on top and stands in its own column. The hub is ${of.hub}`, sums: all };
+    drawMoney();
   } catch (e) {
-    if (status && !isCrowded(e)) show("money", false, "It can't be read");
+    console.warn("The money can't be read:", e);
   }
 }
 
@@ -196,3 +258,8 @@ document.getElementById("elsewhere")!.hidden = !import.meta.env.VITE_HOLDFAST_RE
 const checks = [() => price("btc", "BTC/USD"), () => price("xlm", "XLM/USD"), money, council, ...Object.keys(APPS).map((name) => () => app(name))];
 void watchChange(document.getElementById("keys")!, onSession);
 for (const check of checks) void begun.then(() => often(check));
+setInterval(drawMoney, 1000);
+document.addEventListener("visibilitychange", () => {
+  since = Date.now();
+  drawMoney();
+});
