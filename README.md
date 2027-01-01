@@ -18,8 +18,9 @@ It's an unaudited prototype on testnet, and [one operator has to be trusted](#tr
 **A council checks the operator.** Its members run every block again on their own servers, and refuse to sign if theirs comes out differently. On our
 public session in Europe a commit or a payout needs our signature and those of three of its four members. Two of them are ours, and
 [two are run by friends of ours, outside our team](https://flyby.network/status/#councils). In our test, with four members of our own, the operator signed a
-theft of every deposit. They refused, and [so did Stellar](evidence/council.txt). We plan to give
-the outside seats to people whom the Stellar community knows and trusts. [Run a member](https://flyby.network/docs/council/#run) with one command.
+theft of every deposit. They refused, and [so did Stellar](evidence/council.txt). In case both friends' servers are lost, one friend has signed a
+switch back to our own in advance. It would take about a day, and only our word keeps us from using it earlier. We plan to
+give the outside seats to people whom the Stellar community knows and trusts. [Run a member](https://flyby.network/docs/council/#run) with one command.
 
 ## Who it's for
 
@@ -82,6 +83,7 @@ http://localhost:5175. `npm start` alone starts all eleven apps. The terminal pr
 - With all apps it takes 8 GB of memory, well over 10 GB of free disk, and right after the start about 6 processor threads. The site, Tapline
   and Exchange alone used [about 2.1 GB of memory](evidence/small-start.txt) on our PC, and up to 4.1 GB with the disk's cache.
 - With those three and one page in use, our PC made [86 blocks a second](evidence/pace-own.txt), one every 12 ms.
+  Limited to 5 processor threads and 6 GB, it made about 49.
   `node evidence/pace.mjs http://127.0.0.1:8787 3` counts yours.
 - Don't leave it on for days like that. It keeps its whole history, [about 2 GB a day](evidence/at-rest.txt) idle and far more in use, and on an ext4 disk the
   engine stops for good after [a day at full speed](https://flyby.network/docs/operator/#disk).

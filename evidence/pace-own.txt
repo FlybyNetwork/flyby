@@ -18,3 +18,18 @@ What the page's script printed at the end:
 pressed Add 1 244 times and Add 1 for practice 7 times. The page says: Your counter Your counter is on Flyby. Add 1 Add 20 on a timer Add a dice roll Save to Stellar Finish
 
 Some small programs of ours ran on that PC as well. Its load was 1.2 before the start. This is one run of one computer.
+
+1 January 2027. The same PC and the same command, from a new clone of release 0.1.2, in a container limited to 5 processor threads and 6 GB of memory.
+Counted three times from the same container, without a page in steady use:
+
+2027-01-01T11:27:29Z to 2027-01-01T11:28:29Z, blocks 9746 to 12682
+48.9 blocks a second, one every 20.5 ms
+Of 6 stretches of ten seconds: slowest 47.1 a second, middle 48.5, fastest 51.2
+
+2027-01-01T11:29:30Z to 2027-01-01T11:30:00Z, blocks 15587 to 17054
+48.9 blocks a second, one every 20.5 ms
+Of 3 stretches of ten seconds: slowest 47.0 a second, middle 48.7, fastest 50.9
+
+2027-01-01T11:40:41Z to 2027-01-01T11:41:11Z, blocks 37021 to 38454
+47.7 blocks a second, one every 21.0 ms
+Of 3 stretches of ten seconds: slowest 47.0 a second, middle 47.7, fastest 48.5
