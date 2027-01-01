@@ -13,7 +13,7 @@ Flyby lets a Stellar contract change many times a second. On Stellar itself a ch
    but not a payout. That's for the council below.
 4. **Release.** Your contract on Stellar gets the record back, as the session left it.
 
-It's an unaudited prototype on testnet, and [one operator has to be trusted](#trust). To try it, [open one of the apps](https://flyby.network/apps/) on our public session.
+It's an unaudited prototype on testnet, and [one operator has to be trusted](#trust). Mainnet is planned for Q2 2027. To try it, [open one of the apps](https://flyby.network/apps/) on our public session.
 
 **A council checks the operator.** Its members run every block again on their own servers, and refuse to sign if theirs comes out differently. On our
 public session in Europe a commit or a payout needs our signature and those of three of its four members. Two of them are ours, and
@@ -178,6 +178,8 @@ Our public session's contracts, [as it names them now](live/contracts.ts):
 
 ### Unfinished
 
+- We plan to go to Stellar's mainnet in Q2 2027. [What has to come first](https://flyby.network/docs/project/#real-money), such as an outside audit,
+  isn't done yet.
 - Two of the four members on the council of our public session in Europe are our own.
   [What that leaves to trust](https://flyby.network/docs/council/#who). Our session in the US has no council.
 - If any two of the four are off, commits, payouts and results wait. If they stay off, [anyone can close the session for good](https://flyby.network/security/#money)
